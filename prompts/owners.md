@@ -1,0 +1,16 @@
+# Mainfast Owners: CODEOWNERS drift
+
+```text
+Create a skill called "mainfast-owners" that checks CODEOWNERS:
+
+1. Run `npx mainfast audit owners --json` from the repository root. With a GitHub origin
+   remote and GITHUB_TOKEN or GH_TOKEN it runs the full audit (owners who left or lost write
+   access, missing teams, dead patterns, dormant owners). Without a token, or with
+   `--offline`, it runs the offline lint of the file.
+2. Summarise the errors first, then the warnings, with the CODEOWNERS line for each.
+3. Suggest the smallest CODEOWNERS edit that fixes each error. Don't apply it unless I ask.
+
+It posts nothing to GitHub.
+```
+
+In CI, use the Action instead: `mainfast/owners@v0` (see [owners/README.md](../owners/README.md)).

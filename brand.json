@@ -1,0 +1,88 @@
+{
+  "_comment": "Single source of every brand string in the Mainfast suite. Edit here, then run `npm run brand:sync` at the suite root: it rewrites each package's action.yml, package.json, LICENSE pointer and example workflows. TypeScript reads this file directly through @mainfast/shared/brand. Prose (README.md, docs/, prompts/) is not rewritten: grep for the old value after a rename. `npm run brand:check` (and test/brand.test.ts) fails when a generated file drifts.",
+  "suite": {
+    "name": "Mainfast",
+    "version": "0.1.0",
+    "author": "Mainfast authors",
+    "copyrightYear": "2026",
+    "license": "FSL-1.1-ALv2",
+    "licenseUrl": "https://github.com/mainfast/mainfast/blob/main/LICENSE",
+    "githubOrg": "mainfast",
+    "githubRepo": "mainfast",
+    "homepageUrl": "https://github.com/mainfast/mainfast",
+    "docsUrl": "https://github.com/mainfast/mainfast#readme",
+    "issuesUrl": "https://github.com/mainfast/mainfast/issues",
+    "pricingUrl": "https://mainfast.dev/pricing",
+    "appUrl": "https://github.com/apps/mainfast",
+    "dashboardUrl": "https://app.mainfast.dev",
+    "npmScope": "@mainfast",
+    "configFile": ".mainfast.yml",
+    "configFileAlt": ".mainfast.yaml",
+    "schemaUrl": "https://raw.githubusercontent.com/mainfast/mainfast/main/schema/mainfast.schema.json",
+    "envPrefix": "MAINFAST"
+  },
+  "products": {
+    "intact": {
+      "productName": "Mainfast Intact",
+      "tagline": "prove merge commits did not silently drop changes from main",
+      "description": "Checks that merge commits did not silently drop changes from main (dropped hunks, evil merges).",
+      "npmName": "@mainfast/intact",
+      "cliName": "mainfast",
+      "configSection": "intact",
+      "checkName": "Mainfast Intact",
+      "commentMarker": "<!-- mainfast-intact:sticky -->",
+      "actionRef": "mainfast/intact@v0",
+      "branding": { "icon": "git-merge", "color": "blue" }
+    },
+    "migrations": {
+      "productName": "Mainfast Migrations",
+      "tagline": "database migration guard",
+      "description": "Fails a PR whose database migrations would fork the migration history once merged into main (Alembic, Django, Prisma, Rails, Flyway, Drizzle), and re-checks open PRs with a blocking commit status when main moves.",
+      "npmName": "@mainfast/migrations",
+      "cliName": "mainfast-migrations",
+      "configSection": "migrations",
+      "checkName": "Mainfast Migrations",
+      "commentMarker": "<!-- mainfast-migrations:sticky -->",
+      "statusContext": "mainfast/migrations",
+      "staleLabel": "mainfast: migrations stale",
+      "actionRef": "mainfast/migrations@v0",
+      "branding": { "icon": "database", "color": "blue" }
+    },
+    "rollcall": {
+      "productName": "Mainfast Rollcall",
+      "tagline": "required-check integrity audit",
+      "description": "Finds required status checks that do not protect anything (never ran, skipped but counted as passing, renamed, path-filtered, merged while pending, drift) by comparing branch protection and rulesets with what recent PRs reported. Keeps one tracking issue open while something is wrong.",
+      "npmName": "@mainfast/rollcall",
+      "cliName": "mainfast-rollcall",
+      "configSection": "rollcall",
+      "checkName": "Mainfast Rollcall",
+      "commentMarker": "<!-- mainfast-rollcall:sticky -->",
+      "actionRef": "mainfast/rollcall@v0",
+      "branding": { "icon": "check-square", "color": "blue" }
+    },
+    "owners": {
+      "productName": "Mainfast Owners",
+      "tagline": "CODEOWNERS drift check",
+      "description": "Finds CODEOWNERS drift: unowned files a PR touches, owners who left the org or lost write access, missing teams, dead patterns and dormant owners.",
+      "npmName": "@mainfast/owners",
+      "cliName": "mainfast-owners",
+      "configSection": "owners",
+      "checkName": "Mainfast Owners",
+      "commentMarker": "<!-- mainfast-owners:sticky -->",
+      "actionRef": "mainfast/owners@v0",
+      "branding": { "icon": "users", "color": "blue" }
+    },
+    "evidence": {
+      "productName": "Mainfast Evidence",
+      "tagline": "proof, not review, for pull requests written by coding agents",
+      "description": "Proof, not review, for pull requests written by coding agents: checks that tests ran on the head commit, required checks passed and tests were not weakened. Posts an evidence card per head commit.",
+      "npmName": "@mainfast/evidence",
+      "cliName": "mainfast-evidence",
+      "configSection": "evidence",
+      "checkName": "Mainfast Evidence",
+      "commentMarker": "<!-- mainfast-evidence:sticky -->",
+      "actionRef": "mainfast/evidence@v0",
+      "branding": { "icon": "check-square", "color": "green" }
+    }
+  }
+}

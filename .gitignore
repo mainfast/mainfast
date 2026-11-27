@@ -1,0 +1,9 @@
+node_modules/
+coverage/
+*.log
+
+# reports the Action writes when run outside a runner
+mainfast-*.json
+
+# cli/LICENSE while npm packs (cli/scripts/pack-license.mjs)
+cli/.LICENSE.pointer
