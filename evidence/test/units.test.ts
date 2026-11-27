@@ -41,7 +41,7 @@ describe("provenance catalog", () => {
     ["Cursor agent email", snap({}, [c("x", { authorEmail: "cursoragent@cursor.com" })]), "Cursor agent"],
     ["Devin bot", snap({ authorLogin: "devin-ai-integration[bot]" }), "Devin"],
     ["Dawnfix branch", snap({ headRef: "dawnfix/3f9c2a1b" }), "Dawnfix"],
-    ["old Dawnpatch branch", snap({ headRef: "dawnpatch/fix-null-deref" }), "Dawnfix"],
+    ["Dawnfix co-author trailer", snap({}, [c("fix\n\nCo-authored-by: dawnfix <dawnfix@users.noreply.github.com>")]), "Dawnfix"],
     ["Aider commit prefix", snap({}, [c("aider: refactor parser")]), "Aider"],
   ];
   for (const [name, s, agent] of cases)

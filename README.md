@@ -95,13 +95,13 @@ Code: `claude mcp add mainfast -- npx -y mainfast mcp`. Cursor and most other cl
 VS Code, Codex and the token setup: [`docs/mcp.md`](docs/mcp.md).
 
 `mainfast init` sets up the Actions. The hosted GitHub App is the other option, as part of
-[Enterprise](#free-and-open-source-and-enterprise): it needs no workflow files.
+[Enterprise](#plans): it needs no workflow files.
 
 ## Use it from your coding agent
 
 [`prompts/`](prompts/) has one short prompt per check and one for the CLI. Paste one into any
 coding agent to turn the invocation into a reusable skill or command, for example "Create a
-skill that runs `npx mainfast audit owners --json` and summarises the errors". The MCP server
+skill that runs `npx mainfast audit owners --json` and summarizes the errors". The MCP server
 ([`docs/mcp.md`](docs/mcp.md)) gives the agent the same commands as tools. Agents working in this
 repository: [`AGENTS.md`](AGENTS.md).
 
@@ -127,13 +127,14 @@ evidence:
   apply_to: agents
 ```
 
-## Free and open source, and Enterprise
+## Plans
 
 There are two plans.
 
-**Free and open source**: all of the code. The five GitHub Actions and the CLI run in your own
-CI and on your own machine, for everyone, at any size. No key, no account, no plan check, and
-nothing about licensing ever changes a result. Org-wide shared config (`extends:`) is included.
+**Free & source available**: all of the code, under [FSL-1.1-ALv2](#licence). The five GitHub
+Actions, the CLI and the MCP server run in your own CI and on your own machine, for everyone, at
+any size. No key, no account, no plan check, and nothing about licensing ever changes a result.
+Org-wide shared config (`extends:`) is included.
 
 **Enterprise**: the parts we host for you, sold per organization as a monthly subscription.
 [Contact us](https://mainfast.dev/pricing) to set it up.

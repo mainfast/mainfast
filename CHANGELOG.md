@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 (unreleased)
+## 0.2.0 (2026-11-27)
 
 - Licence: from this version on, the code is under FSL-1.1-ALv2 (Functional Source License, Version 1.1, Apache 2.0 Future License). Versions released before 27 November 2026 (v0.1.3 and earlier) stay MIT.
 - The Actions and the CLI are free with no key: the plan notice, the contributor count, the `license` input and the `MAINFAST_LICENSE` key check are gone. A workflow that still passes `license:` gets GitHub's "unexpected input" warning and runs as before; remove the line.

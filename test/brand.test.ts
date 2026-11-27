@@ -28,7 +28,7 @@ describe("brand.json is the one brand source", () => {
     expect(action.name).toBe(p.productName);
     expect(action.author).toBe(SUITE.author);
     expect(action.runs).toEqual({ using: "node24", main: "dist/index.cjs" });
-    // Free and open source: no key, no plan gate, so no `license` input.
+    // Free & source available: no key, no plan gate, so no `license` input.
     expect(Object.keys(action.inputs)).not.toContain("license");
     // GitHub evaluates expressions anywhere in action.yml and rejects `secrets` there, even in a
     // description: the action then fails to load. actionlint does not catch it.

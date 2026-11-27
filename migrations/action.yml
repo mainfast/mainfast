@@ -1,6 +1,6 @@
 # Generated fields (name, description, author, branding, runs.main) come from ../brand.json via `npm run brand:sync`.
 name: "Mainfast Migrations"
-description: "Fails a PR whose database migrations would fork the migration history once merged into main (Alembic, Django, Prisma, Rails, Flyway, Drizzle), and re-checks open PRs with a blocking commit status when main moves."
+description: "Fails a PR whose database migrations would fork the migration history once merged, and re-checks open PRs when main moves."
 author: "Mainfast authors"
 branding:
   icon: "database"

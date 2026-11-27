@@ -63,7 +63,7 @@ results keyed by commit sha.
 
 ## Enterprise
 
-The Actions and the CLI are free and open source, need no key and never block over licensing.
+The Actions and the CLI are free and source available under FSL-1.1-ALv2. They need no key and never block over licensing.
 The App is what Enterprise sells: a monthly subscription per organization, set up by agreement
 ([contact us](https://mainfast.dev/pricing)). There is no checkout in the App.
 

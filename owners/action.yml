@@ -1,6 +1,6 @@
 # Generated fields (name, description, author, branding, runs.main) come from ../brand.json via `npm run brand:sync`.
 name: "Mainfast Owners"
-description: "Finds CODEOWNERS drift: unowned files a PR touches, owners who left the org or lost write access, missing teams, dead patterns and dormant owners."
+description: "Finds CODEOWNERS drift: unowned files a PR touches, owners who left or lost write access, missing teams and dead patterns."
 author: "Mainfast authors"
 branding:
   icon: "users"

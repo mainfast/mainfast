@@ -8,7 +8,7 @@ and keeps **one tracking issue** open while something is wrong (closed
 automatically once it is fixed).
 
 Part of the [Mainfast suite](../README.md). Free for everyone, with no key, under
-[FSL-1.1-ALv2](../README.md#licence); see [the plans](../README.md#free-and-open-source-and-enterprise).
+[FSL-1.1-ALv2](../README.md#licence); see [the plans](../README.md#plans).
 
 ## Why
 

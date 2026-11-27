@@ -7,7 +7,7 @@ export const AUDIT_CHECKS = ["rollcall", "owners", "migrations", "evidence"] as 
 export type AuditCheck = (typeof AUDIT_CHECKS)[number];
 
 export const AUDIT_NEEDS: Record<AuditCheck, string> = {
-  rollcall: "A GitHub origin remote. A private repository also needs GITHUB_TOKEN or GH_TOKEN, and reading branch protection needs Administration: read. No checkout needed.",
+  rollcall: "A GitHub origin remote. A private repository also needs GITHUB_TOKEN or GH_TOKEN. No checkout and no administration permission needed.",
   owners: "Nothing for the offline lint. With a GitHub origin remote and a token it runs the full audit, which also checks that each owner exists and has write access.",
   migrations: "A checkout with the main branch fetched. No token needed.",
   evidence: "A checkout with the main branch fetched; this local run skips the evidence that comes from CI checks. To evaluate a pull request: a GitHub origin remote and a token.",

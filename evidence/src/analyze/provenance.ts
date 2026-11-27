@@ -97,17 +97,17 @@ export const AGENT_CATALOG: AgentDef[] = [
     bodyMarkers: [/\b(?:app|preview)\.devin\.ai\/sessions\//i, /\blink to devin run\b/i],
   },
   {
-    // Dawnfix (formerly Dawnpatch): its fix job opens draft PRs from `dawnfix/<fingerprint>` branches.
+    // Dawnfix: its fix job opens draft PRs from `dawnfix/<fingerprint>` branches.
     id: "dawnfix",
     name: "Dawnfix",
-    logins: ["dawnfix[bot]", "dawnpatch[bot]"],
-    branchPrefixes: ["dawnfix/", "dawnpatch/"],
-    trailers: [/^co-authored-by:\s*(?:dawnfix|dawnpatch)\b/im],
+    logins: ["dawnfix[bot]"],
+    branchPrefixes: ["dawnfix/"],
+    trailers: [/^co-authored-by:\s*dawnfix\b/im],
     emails: [],
     bodyMarkers: [],
   },
   {
-    // UNVERIFIED (from memory, not re-checked in this pass).
+    // UNVERIFIED: the aider/ branch prefix and both trailer forms.
     id: "aider",
     name: "Aider",
     logins: [],

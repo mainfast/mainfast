@@ -32,4 +32,5 @@ other clients:
 VS Code, Codex and tokens: [docs/mcp.md](https://github.com/mainfast/mainfast/blob/main/docs/mcp.md).
 Copy-paste prompts for coding agents: [prompts/](https://github.com/mainfast/mainfast/tree/main/prompts).
 
-Report problems in [GitHub issues](https://github.com/mainfast/mainfast/issues).
+Free and source available under [FSL-1.1-ALv2](https://github.com/mainfast/mainfast/blob/main/LICENSE), with no key
+and no account. Report problems in [GitHub issues](https://github.com/mainfast/mainfast/issues).

@@ -6,7 +6,7 @@ moves, it re-checks every open PR and blocks the ones that went stale with a
 commit status.
 
 Part of the [Mainfast suite](../README.md). Free for everyone, with no key, under
-[FSL-1.1-ALv2](../README.md#licence); see [the plans](../README.md#free-and-open-source-and-enterprise).
+[FSL-1.1-ALv2](../README.md#licence); see [the plans](../README.md#plans).
 
 ## The problem
 

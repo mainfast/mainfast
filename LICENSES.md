@@ -24,7 +24,7 @@ MIT. From v0.2.0 on the code is under FSL-1.1-ALv2.
 
 The Actions and the CLI need no key and check no plan. Enterprise is the hosted GitHub App and
 its dashboard, alerts and support, which we run for you; it is not a condition of the licence.
-See [README.md](README.md#free-and-open-source-and-enterprise).
+See [the plans in README.md](README.md#plans).
 
 ## Third-party code
 
