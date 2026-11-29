@@ -71,13 +71,15 @@ describe('M11: every changed file up to GitHub maximum, and fail closed past it'
   });
 });
 
-describe('M5: the example workflows keep the org token out of pull_request runs', () => {
+describe('M5: the example workflows keep the org token out of PR runs, which run the default branch file', () => {
   for (const name of ['owners.yml', 'owners-app-token.yml']) {
     it(name, () => {
       const text = readFileSync(join(ROOT, 'examples', name), 'utf8');
       const wf = parse(text) as { on: Record<string, unknown>; jobs: Record<string, { if?: string; environment?: string; steps: Array<{ uses?: string; with?: Record<string, string> }> }> };
       const pr = wf.jobs.pr!;
-      expect(pr.if).toBe("github.event_name == 'pull_request'");
+      expect(pr.if).toBe("github.event_name == 'pull_request_target'");
+      expect(Object.keys(wf.on)).not.toContain('pull_request'); // the PR could edit that job
+      expect(JSON.stringify(pr.steps)).not.toMatch(/checkout/);
       expect(JSON.stringify(pr)).not.toMatch(/secrets\.|org-token|create-github-app-token/);
       const audit = wf.jobs.audit!;
       expect(audit.if).not.toMatch(/pull_request/);
