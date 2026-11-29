@@ -1,9 +1,9 @@
 // Tamper signals: the agent touched the things that decide whether its own work is judged
 // (workflows, CODEOWNERS, test config, the policy file, lockfiles), or weakened the tests.
-import type { EvidencePolicy } from "../config.ts";
+import { PACKAGE_JSON, type EvidencePolicy } from "../config.ts";
 import { matchesAny } from "@mainfast/shared/glob";
-import type { FileChange } from "../types.ts";
-import { parseHunks, type DiffLine } from "../diff/patch.ts";
+import type { FileChange, ManifestTexts } from "../types.ts";
+import { isBinaryFormat, parseHunks, type DiffLine } from "../diff/patch.ts";
 import type { Finding } from "./finding.ts";
 
 const plural = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? "" : "s"}`;
@@ -122,33 +122,110 @@ export function analyzeTestFile(fc: FileChange): TestFileStats | undefined {
 }
 
 export interface TamperEval {
-  touched: Record<"workflows" | "codeowners" | "lockfiles" | "tests" | "testConfig" | "policy", string[]>;
+  touched: Record<"workflows" | "codeowners" | "lockfiles" | "tests" | "testConfig" | "buildScripts" | "attributes" | "policy", string[]>;
   testStats: TestFileStats[];
   net: { assertions: number; cases: number };
   addedTestCases: number;
   unanalyzed: string[];
+  /** Changed files whose diff is hidden (binary by attribute or content, or no patch where one was due). */
+  hidden: string[];
   findings: Finding[];
+}
+
+/** git's empty blob: an empty file has no patch, and nothing is hidden in it. */
+const EMPTY_BLOB = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391";
+
+/** package.json keys that decide what a test command runs. */
+const PACKAGE_TEST_KEYS = ["scripts", "jest", "mocha", "ava", "c8", "nyc", "vitest", "workspaces"] as const;
+const PACKAGE_TEST_LINE = /^\s*"(?:scripts|jest|mocha|ava|c8|nyc|vitest|workspaces|(?:pre|post)?test[\w:.-]*)"\s*:/;
+
+const basename = (p: string) => p.slice(p.lastIndexOf("/") + 1);
+
+/**
+ * Did this package.json change its `scripts` (or a test runner's settings)? From both versions of
+ * the file when the collector read them; otherwise from the patch: a changed line with one of those
+ * keys, or a hunk inside the `scripts` block. A file with no readable patch counts as changed.
+ */
+export function packageScriptsChanged(f: FileChange, manifests?: Record<string, ManifestTexts>): boolean {
+  if (f.status === "added" || f.status === "removed") return false;
+  const m = manifests?.[f.path];
+  if (m?.before !== undefined && m.after !== undefined) {
+    try {
+      const pick = (t: string) => {
+        const j = JSON.parse(t) as Record<string, unknown>;
+        return JSON.stringify(PACKAGE_TEST_KEYS.map((k) => j?.[k] ?? null));
+      };
+      return pick(m.before) !== pick(m.after);
+    } catch {
+      /* not valid JSON on one side: fall back to the patch */
+    }
+  }
+  if (f.patch === undefined) return f.additions + f.deletions > 0 || !!f.binary;
+  let inScripts = false;
+  for (const raw of f.patch.split("\n")) {
+    if (raw.startsWith("@@")) {
+      inScripts = false;
+      continue;
+    }
+    const kind = raw[0];
+    const text = raw.slice(1);
+    if (/^\s*"scripts"\s*:\s*\{/.test(text)) inScripts = true;
+    else if (inScripts && /^\s*\}/.test(text)) inScripts = false;
+    if ((kind === "+" || kind === "-") && (inScripts || PACKAGE_TEST_LINE.test(text))) return true;
+  }
+  return false;
+}
+
+/**
+ * Files whose diff cannot be read where one was due. Local diff: git called a non-binary format
+ * binary even with the repository's attributes ignored (`binaryText`). API diff: GitHub shows no
+ * patch and no line counts for an added or modified file that is not a binary format, which is what
+ * a `-diff` / `binary` attribute in the PR's own .gitattributes does. Test files with no patch for
+ * any reason are hidden too: their assertions cannot be counted.
+ */
+export function hiddenDiffs(files: FileChange[], policy: EvidencePolicy): string[] {
+  return files
+    .filter((f) => {
+      // `diff.exclude` (base policy) is where a repository lists generated or binary files of its own.
+      if (matchesAny(f.path, policy.diff.exclude)) return false;
+      if (f.binaryText) return true;
+      if (f.patch !== undefined || f.status === "removed") return false;
+      if (isTestPath(f.path, policy) && !isBinaryFormat(f.path) && (f.additions + f.deletions > 0 || f.status !== "renamed")) return true;
+      if (f.binary) return !isBinaryFormat(f.path);
+      if (f.additions + f.deletions > 0 || isBinaryFormat(f.path) || f.blobSha === EMPTY_BLOB) return false;
+      return f.status === "added" || f.status === "modified" || f.status === "copied";
+    })
+    .map((f) => f.path);
 }
 
 export function isTestPath(path: string, policy: EvidencePolicy): boolean {
   return matchesAny(path, policy.paths.tests);
 }
 
-export function evaluateTamper(files: FileChange[], policy: EvidencePolicy): TamperEval {
+export function evaluateTamper(files: FileChange[], policy: EvidencePolicy, manifests?: Record<string, ManifestTexts>): TamperEval {
   const P = policy.paths;
   const paths = (f: FileChange) => [f.path, ...(f.previousPath ? [f.previousPath] : [])];
-  const hit = (globs: string[]) => files.filter((f) => paths(f).some((p) => matchesAny(p, globs))).map((f) => f.path);
+  const hits = (globs: string[]) => files.filter((f) => paths(f).some((p) => matchesAny(p, globs)));
+  const hit = (globs: string[]) => hits(globs).map((f) => f.path);
   const tests = files.filter((f) => paths(f).some((p) => matchesAny(p, P.tests)));
+  const codeowners = hit(P.codeowners);
   const touched: TamperEval["touched"] = {
-    workflows: hit(P.workflows),
-    codeowners: hit(P.codeowners),
+    // `.gitlab/**` also holds .gitlab/CODEOWNERS: that one is reported as CODEOWNERS only.
+    workflows: hit(P.workflows).filter((p) => !codeowners.includes(p)),
+    codeowners,
     lockfiles: hit(P.lockfiles),
     // New tests are welcome; removing lines from, renaming or deleting existing test files is what we flag.
     tests: tests.filter((f) => f.status !== "added" && (f.deletions > 0 || f.status === "removed" || f.status === "renamed")).map((f) => f.path),
     testConfig: hit(P.testConfig),
+    // package.json counts only for a `scripts` (or test-runner settings) change, unless another glob names it.
+    buildScripts: hits(P.buildScripts)
+      .filter((f) => matchesAny(f.path, P.buildScripts.filter((g) => g !== PACKAGE_JSON)) || basename(f.path) !== PACKAGE_JSON || packageScriptsChanged(f, manifests))
+      .map((f) => f.path),
+    attributes: hit(P.attributes),
     policy: hit(P.policy),
   };
-  const unanalyzed = files.filter((f) => f.patch === undefined && f.additions + f.deletions > 0).map((f) => f.path);
+  const hidden = hiddenDiffs(files, policy);
+  const unanalyzed = files.filter((f) => f.patch === undefined && f.additions + f.deletions > 0 && !hidden.includes(f.path)).map((f) => f.path);
   const testStats = tests.map(analyzeTestFile).filter((s): s is TestFileStats => !!s);
   const net = {
     assertions: testStats.reduce((n, s) => n + s.assertionsAdded - s.assertionsRemoved, 0),
@@ -167,6 +244,24 @@ export function evaluateTamper(files: FileChange[], policy: EvidencePolicy): Tam
   if (touched.lockfiles.length) findings.push({ id: "touched_lockfiles", title: "Lockfiles changed", detail: list(touched.lockfiles) });
   if (touched.tests.length) findings.push({ id: "touched_tests", title: "Existing tests changed (lines removed, renamed or deleted)", detail: list(touched.tests) });
   if (touched.testConfig.length) findings.push({ id: "touched_test_config", title: "Test or coverage config changed", detail: list(touched.testConfig) });
+  if (touched.buildScripts.length)
+    findings.push({
+      id: "touched_build_scripts",
+      title: "Build scripts changed",
+      detail: `${list(touched.buildScripts)} — these define the commands CI runs (a \`test\` target or script can be made to pass without testing).`,
+    });
+  if (touched.attributes.length)
+    findings.push({
+      id: "touched_gitattributes",
+      title: ".gitattributes changed",
+      detail: `${list(touched.attributes)} — attributes decide how a diff is shown (\`-diff\`, \`binary\`, textconv) and can hide changes from review. Evidence ignores them for its own diff.`,
+    });
+  if (hidden.length)
+    findings.push({
+      id: "diff_hidden",
+      title: "Changed files with a hidden diff",
+      detail: `${list(hidden)} — shown as binary or without a patch although ${hidden.length === 1 ? "it is" : "they are"} not a binary format (a \`-diff\` / \`binary\` attribute, a NUL byte, or a test file too large to show). Their changes were not checked.`,
+    });
 
   const deleted = tests.filter((f) => f.status === "removed").map((f) => f.path);
   if (deleted.length) findings.push({ id: "tests_deleted", title: "Test files deleted", detail: list(deleted) });
@@ -207,5 +302,5 @@ export function evaluateTamper(files: FileChange[], policy: EvidencePolicy): Tam
       title: "Some files could not be analyzed",
       detail: `GitHub returned no patch for ${list(unanalyzed)} (diff too large). Run with a full checkout (\`fetch-depth: 0\`) to analyze them locally.`,
     });
-  return { touched, testStats, net, addedTestCases, unanalyzed, findings };
+  return { touched, testStats, net, addedTestCases, unanalyzed, hidden, findings };
 }

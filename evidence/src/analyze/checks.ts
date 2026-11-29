@@ -1,6 +1,6 @@
 // Did tests actually run on THIS head sha, and did every required check really pass?
 import { CHECK_NAME } from "../constants.ts";
-import { nameMatcher, type EvidencePolicy } from "../config.ts";
+import { appMatcher, GITHUB_ACTIONS_APP, nameMatcher, type EvidencePolicy } from "../config.ts";
 import type { CheckRunInfo, ChecksSnapshot, CommitStatusInfo, PrSnapshot } from "../types.ts";
 import type { Finding } from "./finding.ts";
 import { checkRunState, classifyRequired, commitStatusState, latestBy, runOrder, type CheckState, type CommitChecks } from "@mainfast/shared/required-checks";
@@ -17,6 +17,10 @@ export interface CheckView {
   state: CheckState;
   url?: string | null;
   summary?: string | null;
+  /** Check runs: the GitHub App that posted it. */
+  appSlug?: string;
+  appId?: number | null;
+  workflowPath?: string;
 }
 
 export interface RequiredView {
@@ -48,12 +52,16 @@ function keeper(policy: EvidencePolicy): (name: string) => boolean {
   return (name) => name !== CHECK_NAME && !ignored.some((m) => m(name));
 }
 
-/** Latest check run per name and latest status per context, minus our own check and ignored ones. */
+/**
+ * Latest check run per name and app, and latest status per context, minus our own check and ignored
+ * ones. Keyed by app as well as name, so a later run another app posts under the same name sits
+ * next to the real one (the worst decides) instead of replacing it.
+ */
 export function viewsFor(snap: ChecksSnapshot, policy: EvidencePolicy): CheckView[] {
   const keep = keeper(policy);
   const runs = latestBy(
     snap.checkRuns.filter((r) => r.headSha === snap.sha && keep(r.name)),
-    (r) => r.name,
+    (r) => `${r.name}\u0000${r.appId ?? r.appSlug ?? ""}`,
     runOrder,
   );
   const statuses = latestBy(
@@ -68,9 +76,32 @@ export function viewsFor(snap: ChecksSnapshot, policy: EvidencePolicy): CheckVie
       state: checkRunState(r.status, r.conclusion),
       url: r.detailsUrl,
       summary: [r.outputTitle, r.outputSummary].filter(Boolean).join(" — ") || null,
+      appSlug: r.appSlug,
+      appId: r.appId,
+      workflowPath: r.workflowPath,
     })),
     ...statuses.map<CheckView>((s) => ({ name: s.context, kind: "status", state: commitStatusState(s.state), url: s.targetUrl, summary: s.description })),
   ].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * Does a check view count as test evidence under `test_check_apps` / `test_check_workflows`?
+ * With neither set, any source does (the default, as before). With either set, commit statuses
+ * never do: they carry no app, and anyone with write access can post one under any name.
+ */
+export function testSourceOk(policy: EvidencePolicy): (c: CheckView) => boolean {
+  const { apps, workflows } = policy.testCheckSources;
+  if (!apps.length && !workflows.length) return () => true;
+  const appOk = apps.map(appMatcher);
+  const isActions = appMatcher(String(GITHUB_ACTIONS_APP.id));
+  const isActionsSlug = appMatcher(GITHUB_ACTIONS_APP.slug);
+  return (c) => {
+    if (c.kind !== "check_run") return false;
+    const app = { slug: c.appSlug, id: c.appId };
+    if (apps.length && !appOk.some((m) => m(app))) return false;
+    if (workflows.length) return (isActions(app) || isActionsSlug(app)) && !!c.workflowPath && workflows.includes(c.workflowPath);
+    return true;
+  };
 }
 
 const EMPTY_RUN = /\b(no tests? (were )?(found|ran|run|executed|collected)|0 tests?\b|collected 0 items|tests?:\s*0 total|ran 0 tests|no test files found|\[no test files\])/i;
@@ -106,14 +137,24 @@ export function evaluateChecks(snap: PrSnapshot, policy: EvidencePolicy): Checks
   const head: ChecksSnapshot = snap.headChecks.sha === headSha ? snap.headChecks : { sha: headSha, checkRuns: [], statuses: [] };
   const all = viewsFor(head, policy);
   const isTest = policy.testChecks.map(nameMatcher);
-  const tests = all.filter((c) => isTest.some((m) => m(c.name)));
+  const sourceOk = testSourceOk(policy);
+  const named = all.filter((c) => isTest.some((m) => m(c.name)));
+  const tests = named.filter(sourceOk);
+  const sourceNotes: string[] = [];
+  const rejected = named.filter((c) => !sourceOk(c));
+  if (rejected.length)
+    sourceNotes.push(
+      `not counted as tests (not from \`test_check_apps\` / \`test_check_workflows\`): ${rejected.map((c) => `${c.name} (${c.kind === "status" ? "commit status" : (c.appSlug ?? "unknown app")}${c.workflowPath ? `, ${c.workflowPath}` : ""})`).join(", ")}`,
+    );
+  else if (tests.length && tests.every((t) => t.kind === "status"))
+    sourceNotes.push("the only test evidence is commit statuses, which anyone with write access can post under any name; set `test_check_apps` to count only check runs from your CI's app");
   const testsState = testsStateOf(tests);
   const short = headSha.slice(0, 7);
 
   let staleTestsOn: ChecksEval["staleTestsOn"];
   if (testsState === "none") {
     for (const prev of snap.previousChecks ?? []) {
-      const pt = viewsFor(prev, policy).filter((c) => isTest.some((m) => m(c.name)));
+      const pt = viewsFor(prev, policy).filter((c) => isTest.some((m) => m(c.name)) && sourceOk(c));
       if (pt.length) {
         staleTestsOn = { sha: prev.sha, tests: pt };
         break;
@@ -187,5 +228,5 @@ export function evaluateChecks(snap: PrSnapshot, policy: EvidencePolicy): Checks
     });
 
   const pending = testsState === "pending" || required.some((r) => r.state === "pending");
-  return { evaluated: true, headSha, all, tests, testsState, staleTestsOn, required, requiredSources, notes: [...(snap.headChecks.notes ?? []), ...(snap.required?.notes ?? [])], pending, findings };
+  return { evaluated: true, headSha, all, tests, testsState, staleTestsOn, required, requiredSources, notes: [...(snap.headChecks.notes ?? []), ...(snap.required?.notes ?? []), ...sourceNotes], pending, findings };
 }

@@ -2,9 +2,9 @@
 // outputs go to $GITHUB_OUTPUT, which is all the runner contract requires.
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { escapeData, getInput, setOutput as writeOutput } from "@mainfast/shared/actions-io";
-import { join } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 import { evaluateChecks } from "./analyze/checks.ts";
-import { FORK_COVERAGE_NOTE } from "./analyze/coverage.ts";
+import { FORK_COVERAGE_NOTE, PR_COVERAGE_NOTE } from "./analyze/coverage.ts";
 import { parsePolicy } from "./config.ts";
 import { evaluate, type EvidenceReport } from "./evaluate.ts";
 import { GitHubError, RestClient, type GitHubApi, type RawPull } from "./github/api.ts";
@@ -112,19 +112,29 @@ export async function run(deps: RunDeps): Promise<{ report?: EvidenceReport; exi
     if (now() >= deadline) break;
     log("info", `Waiting for checks on ${snap.pr.headSha.slice(0, 7)} (tests: ${ce.testsState})…`);
     await sleep(pollS * 1000);
-    snap = { ...snap, headChecks: await fetchChecks(api, owner, repo, snap.pr.headSha) };
+    snap = { ...snap, headChecks: await fetchChecks(api, owner, repo, snap.pr.headSha, { workflows: policy.testCheckSources.workflows.length > 0 }) };
   }
 
   // A fork PR's coverage report comes from the fork's own CI artifact and can claim anything:
   // it is never read. The card says so instead of showing a figure or a coverage flag.
   // Fail closed: a missing head repo (deleted fork) counts as a fork, not as this repo.
   const fromFork = !pull.head.repo?.full_name || pull.head.repo.full_name.toLowerCase() !== repoFull.toLowerCase();
-  const policyCoverage = fromFork ? [] : policy.coverage.files;
-  const inputCoverage: string[] = fromFork ? [] : input(env, "coverage-files").split(/[\n,]/).map((s) => s.trim()).filter(Boolean);
+  // A coverage file the PR itself adds or edits says whatever the PR wants: it is never read.
+  // Coverage belongs in a CI artifact (see the workflow_run example), not in the repository.
+  const changed = new Set(snap.files.flatMap((f) => [f.path, ...(f.previousPath ? [f.previousPath] : [])]));
+  const inPr = (p: string) => changed.has(relative(workspace, resolve(workspace, p)).split(sep).join("/"));
+  const requestedPolicy = fromFork ? [] : policy.coverage.files;
+  const requestedInput: string[] = fromFork ? [] : input(env, "coverage-files").split(/[\n,]/).map((s) => s.trim()).filter(Boolean);
+  const committed = [...requestedPolicy, ...requestedInput].filter(inPr);
+  for (const p of committed) log("warning", `Coverage file ${p} is changed by this PR; ignored (read coverage from a CI artifact).`);
+  const policyCoverage = requestedPolicy.filter((p) => !inPr(p));
+  const inputCoverage = requestedInput.filter((p) => !inPr(p));
   const coverageFiles = [...policyCoverage, ...inputCoverage];
   if (fromFork) {
     snap = { ...snap, coverage: undefined, coverageUnavailable: FORK_COVERAGE_NOTE };
     log("info", `Fork PR: coverage ${FORK_COVERAGE_NOTE}; ignored.`);
+  } else if (committed.length && !coverageFiles.length) {
+    snap = { ...snap, coverage: undefined, coverageUnavailable: PR_COVERAGE_NOTE };
   } else if (coverageFiles.length) {
     const { report, missing, refused } = loadCoverage(policyCoverage, workspace, inputCoverage);
     if (missing.length) log("warning", `Coverage ${missing.length === 1 ? "file" : "files"} not found: ${missing.join(", ")}`);
@@ -138,6 +148,7 @@ export async function run(deps: RunDeps): Promise<{ report?: EvidenceReport; exi
   if (localDiff !== "false" && !fromFork) {
     const enriched = enrichFromLocal(snap, workspace);
     if (enriched.used) log("info", "Using the local checkout for the diff and git-ai notes.");
+    else if (enriched.reason) log("warning", `Local diff not used: ${enriched.reason}`);
     snap = enriched.snap;
   }
 

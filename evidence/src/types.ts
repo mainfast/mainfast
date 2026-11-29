@@ -41,6 +41,18 @@ export interface FileChange {
   deletions: number;
   /** Unified diff hunks for this file. Missing when GitHub truncates large or binary diffs. */
   patch?: string;
+  /** Local diff: git called the file binary (with the repository's attributes ignored). */
+  binary?: boolean;
+  /** Binary by content but not a binary format (a NUL byte in a source file): `patch` is its `--text` diff. */
+  binaryText?: boolean;
+  /** Blob sha at the head (API `sha`), when known. */
+  blobSha?: string;
+}
+
+/** Both versions of a changed manifest (package.json): at the merge base and at the head. */
+export interface ManifestTexts {
+  before?: string;
+  after?: string;
 }
 
 export interface CheckRunInfo {
@@ -57,6 +69,9 @@ export interface CheckRunInfo {
   outputTitle?: string | null;
   outputSummary?: string | null;
   detailsUrl?: string | null;
+  checkSuiteId?: number | null;
+  /** GitHub Actions: the workflow file that produced the run (`.github/workflows/ci.yml`), when read. */
+  workflowPath?: string;
 }
 
 export interface CommitStatusInfo {
@@ -100,6 +115,10 @@ export interface PrSnapshot {
   coverage?: CoverageReport;
   /** Why coverage is not used (fork PR: the report comes from the fork's own CI). Set means: no coverage findings. */
   coverageUnavailable?: string;
+  /** Changed package.json files at the merge base and the head, to tell a `scripts` change from a dependency bump. */
+  manifests?: Record<string, ManifestTexts>;
+  /** What GitHub says the PR has, when it lists fewer (250 commits / 3,000 files at most). */
+  totals?: { commits?: number; files?: number };
 }
 
 export interface LineCoverage {
@@ -137,6 +156,8 @@ export const FLAG_IDS = [
   "touched_tests",
   "touched_test_config",
   "touched_policy",
+  "touched_build_scripts",
+  "touched_gitattributes",
   "tests_deleted",
   "tests_removed",
   "assertions_dropped",
@@ -149,6 +170,8 @@ export const FLAG_IDS = [
   "diff_too_large",
   "secret_like_string",
   "diff_unanalyzed",
+  "diff_hidden",
+  "pr_not_fully_inspected",
 ] as const;
 
 export type FlagId = (typeof FLAG_IDS)[number];

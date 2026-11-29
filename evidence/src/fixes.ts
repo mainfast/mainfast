@@ -17,6 +17,8 @@ export const FLAG_FIXES: Record<FlagId, string> = {
   touched_lockfiles: "Check the dependency change is intended (`npm ci` / lockfile diff), or set `touched_lockfiles: off`.",
   touched_tests: "Check each removed or rewritten test line is intended; keep the old assertions unless the behavior changed.",
   touched_test_config: "Review the test-config change: coverage thresholds, excluded paths and test globs can switch tests off.",
+  touched_build_scripts: "Have a human review the build-script change (Makefile, justfile, package.json `scripts`, ...): it can change what the test job runs.",
+  touched_gitattributes: "Have a human review the `.gitattributes` change in its own PR: attributes decide how a diff is shown (binary, textconv) and can hide changes.",
   touched_policy: "Change `.mainfast.yml` in a separate, human-reviewed PR; this PR is judged by the base branch's policy anyway.",
   tests_deleted: "Restore the deleted test file, or explain in the PR why the behavior it covered is gone.",
   tests_removed: "Restore the removed test cases, or replace them with equivalent ones.",
@@ -29,5 +31,7 @@ export const FLAG_FIXES: Record<FlagId, string> = {
   claim_tests_pass_unbacked: "Wait for the test checks on this commit to pass, or correct the description.",
   diff_too_large: "Split the PR, or raise `diff.max_lines` / `diff.max_files` (generated files can go in `diff.exclude`).",
   secret_like_string: "Remove the value and rotate it if it is real; add a known fake to `secrets.allow` (anchored, `^…$`).",
+  diff_hidden: "Remove the `-diff` / `binary` attribute or the NUL byte that hides the file's diff, or have a human review the file directly.",
+  pr_not_fully_inspected: "Split the PR: GitHub lists at most 250 commits and 3,000 files per PR, and Evidence will not pass what it could not read.",
   diff_unanalyzed: "Run the Action in a full checkout (`fetch-depth: 0`) so the diff is computed locally, not from truncated API patches.",
 };

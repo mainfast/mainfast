@@ -9021,15 +9021,23 @@ var GitHub = class {
    * responses such as `{ total_count, check_runs: [...] }`.
    */
   async paginate(path, key) {
+    return (await this.paginatePages(path, { key })).items;
+  }
+  /**
+   * `paginate` with its own page cap, saying whether the list went on past it (`more`: GitHub
+   * still offered a next page). For lists that must not be judged on a silent prefix.
+   */
+  async paginatePages(path, opts = {}) {
     const out = [];
+    const max = opts.maxPages ?? this.maxPages;
     let next = path;
-    for (let page = 0; next && page < this.maxPages; page++) {
+    for (let page = 0; next && page < max; page++) {
       const res = await this.request("GET", next);
-      const items = key ? res.data[key] : res.data;
+      const items = opts.key ? res.data[opts.key] : res.data;
       if (Array.isArray(items)) out.push(...items);
       next = parseNextLink(res.headers.get("link"));
     }
-    return out;
+    return { items: out, more: next !== void 0 };
   }
   /**
    * A text file from the contents API at `ref` (default branch when omitted), or undefined

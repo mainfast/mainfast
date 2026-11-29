@@ -15,9 +15,14 @@ Part of the [Mainfast suite](../README.md). Free for everyone, with no key, unde
 1. Copy [`examples/workflows/evidence.yml`](examples/workflows/evidence.yml) to
    `.github/workflows/mainfast-evidence.yml`.
 2. Change `workflows: [CI]` to the name of your test workflow.
-3. To gate merges on it, require the `Mainfast Evidence` check in your ruleset or branch protection.
+3. To gate merges on it, require the `Mainfast Evidence` check in your ruleset or branch
+   protection, with **GitHub Actions** as its expected source (so no other app or status can
+   satisfy it under the same name).
+4. To gate every PR, not only those that say they come from an agent, set `apply_to: all`
+   ([why](#provenance-is-this-an-agent-pr)).
 
-The workflow has two jobs; [GitHub Action](#github-action) explains why.
+The workflow posts the verdict only from `pull_request_target` and `workflow_run`, which run the
+workflow file from the default branch; [GitHub Action](#github-action) explains why.
 
 ## What it posts
 
@@ -65,6 +70,14 @@ check run titled "Not an agent PR". `apply_to: all` gates every PR. Any one sign
 
 The card lists every signal and any commits in the PR with no agent signal (human fix-ups).
 
+**`apply_to: all` is the enforcing mode.** Every signal above is something the agent, or whoever
+runs it, controls: an agent working under a person's token, with trailers stripped and the branch
+renamed, shows no signal and gets "Not an agent PR". `apply_to: agents` is a convenience for
+repositories that want the gate on agent PRs only; it does not stop an agent that hides. GitHub
+lists at most 250 commits of a PR: when a PR has more, Evidence cannot read them all for signals,
+so it judges the PR as an agent PR and raises `pr_not_fully_inspected` (a full checkout reads every
+commit from git instead).
+
 ### Built-in agents: what is verified
 
 Last checked on 28 Oct 2026 against public docs and public PRs. A wrong signal can only miss an
@@ -96,12 +109,14 @@ Each flag that fires is one line on the card, with its fix.
 | `required_check_failed` | warn | a required check failed (GitHub already blocks on it) | Fix the failing required check; set `required_check_failed: fail` to show it as a failure here too. |
 | `coverage_below_threshold` | warn | changed-line coverage < `coverage.min_changed_lines` (lcov or Cobertura). Never raised on fork PRs: their report comes from the fork's own CI, so it is ignored and the card says "not available" | Add tests for the changed lines, or lower `coverage.min_changed_lines`. |
 | `coverage_missing` | off | no coverage report was provided (not raised on fork PRs, where coverage is ignored) | Upload lcov or Cobertura from CI and pass it as `coverage-files` (or `coverage.files`). |
-| `touched_workflows` | fail | `.github/workflows/**`, `.github/actions/**`, other CI configs | Have a human review the CI change, or move it to its own PR; agents should not edit what judges them. |
-| `touched_codeowners` | fail | `CODEOWNERS`, `.github/CODEOWNERS`, `docs/CODEOWNERS` | Have a code owner review the CODEOWNERS change in a separate, human-authored PR. |
+| `touched_workflows` | fail | `.github/workflows/**`, `.github/actions/**`, `.gitlab-ci.yml`, `.gitlab/**`, `bitbucket-pipelines.yml`, CircleCI, Buildkite, Azure, Jenkins, Travis, Drone, AppVeyor, Woodpecker, pre-commit | Have a human review the CI change, or move it to its own PR; agents should not edit what judges them. |
+| `touched_codeowners` | fail | `CODEOWNERS`, `.github/CODEOWNERS`, `docs/CODEOWNERS`, `.gitlab/CODEOWNERS`, `.bitbucket/CODEOWNERS`, `.bitbucket/teams.yaml` | Have a code owner review the CODEOWNERS change in a separate, human-authored PR. |
 | `touched_lockfiles` | warn | npm/yarn/pnpm/bun/poetry/uv/pdm/Pipfile/go.sum/Cargo/Gemfile/composer lockfiles | Check the dependency change is intended (`npm ci` / lockfile diff), or set `touched_lockfiles: off`. |
 | `touched_tests` | warn | an existing test file lost lines, was renamed or deleted (adding tests is fine) | Check each removed or rewritten test line is intended; keep the old assertions unless the behavior changed. |
-| `touched_test_config` | warn | jest/vitest/playwright/karma/mocha config, `pytest.ini`, `tox.ini`, coverage config | Review the test-config change: coverage thresholds, excluded paths and test globs can switch tests off. |
+| `touched_test_config` | warn | jest/vitest/playwright/karma/mocha config, `pytest.ini`, `tox.ini`, coverage config, and manifests that also hold test settings: `pyproject.toml`, `setup.cfg`, `pom.xml`, `build.gradle(.kts)` | Review the test-config change: coverage thresholds, excluded paths and test globs can switch tests off. |
 | `touched_policy` | fail | the PR edits `.mainfast.yml` (the base branch's policy is used regardless) | Change `.mainfast.yml` in a separate, human-reviewed PR; this PR is judged by the base branch's policy anyway. |
+| `touched_build_scripts` | fail | `Makefile`, `*.mk`, `justfile`, `Taskfile.yml`, `noxfile.py`, `Rakefile`, `setup.py`, and `package.json` when its `scripts` (or jest/mocha/ava/c8/nyc/vitest/workspaces settings) change; a dependency bump alone is not flagged | Have a human review the build-script change (Makefile, justfile, package.json `scripts`, ...): it can change what the test job runs. |
+| `touched_gitattributes` | fail | any `.gitattributes` | Have a human review the `.gitattributes` change in its own PR: attributes decide how a diff is shown (binary, textconv) and can hide changes. |
 | `tests_deleted` | fail | a test file was deleted | Restore the deleted test file, or explain in the PR why the behavior it covered is gone. |
 | `tests_removed` | fail | net test-case count across the diff dropped (moving tests between files nets to 0) | Restore the removed test cases, or replace them with equivalent ones. |
 | `assertions_dropped` | fail | net assertion count across test files dropped; tautologies do not count as assertions | Restore the dropped assertions; a test without them passes whatever the code does. |
@@ -114,6 +129,8 @@ Each flag that fires is one line on the card, with its fix.
 | `diff_too_large` | warn | changed lines or files above `diff.max_lines` / `diff.max_files` (lockfiles and `diff.exclude` not counted) | Split the PR, or raise `diff.max_lines` / `diff.max_files` (generated files can go in `diff.exclude`). |
 | `secret_like_string` | fail | AWS keys, GitHub/Anthropic/OpenAI/Slack/Stripe/Google/npm tokens, private keys, JWTs, high-entropy hard-coded credentials, in added lines only. Values are redacted in output. | Remove the value and rotate it if it is real; add a known fake to `secrets.allow` (anchored, `^…$`). |
 | `diff_unanalyzed` | warn | GitHub returned no patch for a text file (too large); use a full checkout | Run the Action in a full checkout (`fetch-depth: 0`) so the diff is computed locally, not from truncated API patches. |
+| `diff_hidden` | fail | a changed file shows as binary or with no patch although it is not a binary format (`-diff` / `binary` in `.gitattributes`, a NUL byte), or a test file has no patch for any reason. Images, archives, fonts and other binary formats are not flagged; list other genuinely binary files in `diff.exclude` | Remove the `-diff` / `binary` attribute or the NUL byte that hides the file's diff, or have a human review the file directly. |
+| `pr_not_fully_inspected` | fail | the PR has more commits (250) or files (3,000) than GitHub lists; the PR is also judged as an agent PR, since unread commits may carry the signal | Split the PR: GitHub lists at most 250 commits and 3,000 files per PR, and Evidence will not pass what it could not read. |
 
 Test-weakening rules cover JavaScript/TypeScript (jest, vitest, mocha, ava, node:test), Python
 (pytest, unittest) and Go (`testing`, testify).
@@ -127,7 +144,20 @@ Required checks are read with the same code Mainfast Rollcall uses
 (`GET /rules/branches/{branch}`), classic protection from "Get a branch" (contents: read; the
 admin-only endpoint only as a fallback, and a refusal there is a card note, not an error), latest
 run per name on the head sha, worst of check run + status, and app pins (a required check pinned to
-an app is not satisfied by a run another app posted under that name).
+an app is satisfied only by that app's runs: a same-named run from another app, or a commit status,
+neither satisfies nor hides it).
+
+**Where a test check comes from.** By default any check run or commit status whose name matches
+`test_checks` counts, and the latest run per name *and app* is read, so another app's later run
+cannot replace a failure. A commit status can be posted by anyone with write access (or an agent
+using their token) under any name, after path filters kept the real tests from running; the card
+notes when statuses are the only test evidence. To count only your CI, pin the source:
+
+```yaml
+evidence:
+  test_check_apps: [github-actions]               # app slugs or ids; statuses then never count
+  test_check_workflows: [.github/workflows/ci.yml] # only GitHub Actions runs of these files (needs actions: read)
+```
 
 ## Configuration: `.mainfast.yml`
 
@@ -144,8 +174,9 @@ evidence:
     labels: [ai-generated]
     trailers: ["^Agent-Session: "]
   test_checks: ["test", "/integration/"]
+  test_check_apps: [github-actions]   # only check runs from these apps count as tests
   required_checks: [test]
-  coverage: { files: [coverage/lcov.info], min_changed_lines: 80 }
+  coverage: { files: [coverage/lcov.info], min_changed_lines: 80 }   # a file the PR itself changes is never read
   diff: { max_lines: 1500, max_files: 60 }
   secrets: { allow: ["^AKIAIOSFODNN7EXAMPLE$"] }
   flags:
@@ -159,34 +190,43 @@ them (`^…$`) to allow exactly one known fake value.
 
 ## GitHub Action
 
-Full workflow: [`examples/workflows/evidence.yml`](examples/workflows/evidence.yml). Two jobs:
+Full workflow: [`examples/workflows/evidence.yml`](examples/workflows/evidence.yml). Two jobs,
+both on triggers that run the workflow file **from the default branch**, and neither checks out
+PR code:
 
 ```yaml
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, synchronize, reopened, edited, labeled, unlabeled, ready_for_review]
   workflow_run:
     workflows: [CI]   # the name of your test workflow
     types: [completed]
 permissions: {}
 jobs:
-  pr:   # same-repository PRs, every push
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
-    permissions: { contents: read, checks: write, pull-requests: write, statuses: read }
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with: { fetch-depth: 0, ref: "${{ github.event.pull_request.head.sha }}" }
-      - uses: mainfast/evidence@v0
-        with: { wait-for-checks: "600" }
-  ci:   # after CI finishes; also the only job that sees fork PRs. No checkout.
-    if: github.event_name == 'workflow_run'
+  pr:   # every PR event, forks included. No checkout.
+    if: github.event_name == 'pull_request_target'
     runs-on: ubuntu-latest
     permissions: { contents: read, checks: write, pull-requests: write, statuses: read, actions: read }
     steps:
-      - uses: mainfast/evidence@v0
+      - uses: mainfast/evidence@7e1487a5b915eb6d06197c16f5390ccd412d14a6 # v0.4.1
+        with: { local-diff: "false" }
+  ci:   # after CI finishes on the PR head. No checkout.
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions: { contents: read, checks: write, pull-requests: write, statuses: read, actions: read }
+    steps:
+      - uses: mainfast/evidence@7e1487a5b915eb6d06197c16f5390ccd412d14a6 # v0.4.1
         with: { local-diff: "false" }
 ```
+
+The action is pinned to the commit of its release, so a moved tag cannot change what runs with
+your write token; [`cli/src/pins.json`](../cli/src/pins.json) lists the current one. To follow
+every v0 release instead, write `uses: mainfast/evidence@v0`.
+
+**Do not run Evidence on `pull_request`.** That trigger runs the workflow file from the PR head:
+an agent could edit it to post "Mainfast Evidence: success" itself, and re-trigger it with a title
+edit after the real verdict. Earlier versions of this README did; move such a job to
+`pull_request_target` as above. Require the check with GitHub Actions as the expected source.
 
 ### Permissions
 
@@ -195,33 +235,36 @@ jobs:
 | `contents: read` | both | PR files and commits, `.mainfast.yml` at the base commit, "Get a branch" (classic required checks), rulesets for the branch |
 | `checks: write` | both | create / update the `Mainfast Evidence` check run on the head sha; read other check runs |
 | `pull-requests: write` | both | the sticky comment (issue-comment endpoints on a PR); find a fork PR by head sha (`GET /commits/{sha}/pulls`, `GET /pulls`) |
-| `actions: read` | `ci` | only to download the coverage artifact from the CI run |
+| `actions: read` | both | the coverage artifact from the CI run (`ci`); which workflow made which check run, for `test_check_workflows` |
 | `statuses: read` | both | commit statuses (for example `ci/circleci: …`) count as checks; without it the card notes that statuses were unreadable, and a status-only test or required check reads as missing |
 | `administration` | never | not needed; GITHUB_TOKEN cannot have it. Classic protection is read from "Get a branch" |
 
 ### `workflow_run`, forks and what runs where
 
-- `pull_request` runs the workflow file **from the PR** with an ordinary token. For a fork PR that
-  token is read-only, so Evidence could not post. The example skips forks in the `pr` job.
-- `workflow_run` runs the workflow file **from the default branch**, with the base repository's
-  token (write, per `permissions:`) and its secrets, even when the run that triggered it came from
-  a fork. An agent that edits the Evidence workflow in its PR cannot switch this copy off (and
-  `touched_workflows` flags the edit). Because this job holds a write token:
-  - the example never checks out PR code in it (no `actions/checkout` at all) and has no `run:`
-    step; the diff comes from the API (`local-diff: "false"`);
-  - the Action runs no code from the PR in any job: it reads the API, parses text, and in the `pr`
-    job runs `git` on the checked-out objects (diff, notes) — never a script, hook, build or test;
+- `pull_request_target` and `workflow_run` both run the workflow file **from the default
+  branch**, with the base repository's token (write, per `permissions:`) and its secrets, even for
+  a fork PR. An agent that edits the Evidence workflow in its PR cannot change this copy (and
+  `touched_workflows` flags the edit). Because these jobs hold a write token:
+  - the example never checks out PR code (no `actions/checkout` at all) and has no `run:` step;
+    the diff comes from the API (`local-diff: "false"`). If you add a checkout for something
+    else, set `persist-credentials: false` and never run anything from it;
+  - the Action runs no code from the PR: it reads the API and parses text. When it does diff a
+    local checkout (the CLI, or a job you wrote with one), git runs with the repository's
+    `.gitattributes` ignored (`--attr-source` set to the empty tree, no textconv, no external
+    diff; git 2.42 or later, else the Action falls back to the API diff and the CLI stops with an
+    error), so a PR cannot make its own changes show as binary;
   - the policy is `.mainfast.yml` **at the PR's base commit**, read through the API; the fork's
     (or branch's) own `.mainfast.yml` is never read, on any trigger;
   - nothing in the workflow passes a secret to PR content; the Action's only secret is the token,
-    used for API calls. Add no secret-using steps to this job;
+    used for API calls. Add no secret-using steps to these jobs;
   - for a fork, event text (branch names, PR titles, commit messages) is chosen by whoever opened
     the PR: never put `${{ github.event.workflow_run.head_branch }}` or similar into a `run:` step;
-  - the coverage artifact is data the PR's CI run produced (a fork can write anything into it). For
-    a **same-repo** PR it is parsed as lcov / Cobertura and never executed. For a **fork** PR it is
-    ignored: coverage shows as "not available on fork PRs (artifact comes from the fork's own CI)"
-    on the card, with no `coverage_below_threshold` or `coverage_missing` flag either way (the CLI
-    `pr` command does the same for a fork PR).
+  - the coverage artifact is data the PR's CI run produced: the PR's own tests wrote it, so it is a
+    hint, not proof. For a **same-repo** PR it is parsed as lcov / Cobertura and never executed. A
+    coverage file that the PR itself adds or edits is never read (the card says why). For a
+    **fork** PR it is ignored: coverage shows as "not available on fork PRs (artifact comes from
+    the fork's own CI)" on the card, with no `coverage_below_threshold` or `coverage_missing` flag
+    either way (the CLI `pr` command does the same for a fork PR).
 - `workflow_run.pull_requests` is empty for fork PRs (GitHub behaves this way, though its docs
   do not say so). Evidence then looks the PR up by the run's head sha: `GET /commits/{sha}/pulls`, then
   open PRs filtered by `head=<fork owner>:<branch>`, then up to 300 open PRs. A candidate counts
@@ -230,8 +273,9 @@ jobs:
   skipped with a notice (the run for the new head evaluates it).
 - A first-time contributor's fork CI may wait for approval; until it runs, no `workflow_run`
   fires and the fork PR has no card (a required `Mainfast Evidence` check keeps it blocked).
-- With a full checkout (`fetch-depth: 0`, `pr` job) the diff is computed locally (no truncated
-  patches) and git-ai notes are fetched from `refs/notes/ai`. Fork PRs never use the checkout.
+- Without a checkout, patches GitHub truncates show as `diff_unanalyzed` (a warning; a test file
+  without a patch is `diff_hidden`, a failure), and git-ai notes are not read. A job with a full
+  checkout (`fetch-depth: 0`) diffs locally instead; fork PRs never use the checkout.
 - If the token cannot post, the job fails instead (`fail-job: auto`) and the card goes to the job
   summary.
 - The sticky comment is the one that starts with the marker **and** was written by the token's own

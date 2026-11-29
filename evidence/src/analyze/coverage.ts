@@ -103,6 +103,7 @@ export function lookup(report: CoverageReport, repoPath: string): LineCoverage |
 
 /** Shown on the card for a fork PR instead of a coverage figure. */
 export const FORK_COVERAGE_NOTE = "not available on fork PRs (artifact comes from the fork's own CI)";
+export const PR_COVERAGE_NOTE = "not used: the coverage file is changed by this PR, so it could claim anything (upload it from CI as an artifact instead)";
 
 export interface CoverageEval {
   present: boolean;

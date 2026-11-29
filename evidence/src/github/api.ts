@@ -24,6 +24,9 @@ export interface RawPull {
   head: { ref: string; sha: string; repo?: { full_name: string } | null };
   base: { ref: string; sha: string; repo: { full_name: string } };
   labels: Array<{ name: string }>;
+  /** Totals GitHub reports for the PR (the lists stop at 250 commits and 3,000 files). */
+  commits?: number;
+  changed_files?: number;
 }
 
 export interface RawCommit {
@@ -45,6 +48,7 @@ export interface RawFile {
   deletions: number;
   changes: number;
   patch?: string;
+  sha?: string;
 }
 
 export interface RawCheckRun {
@@ -59,6 +63,15 @@ export interface RawCheckRun {
   html_url?: string | null;
   output: { title: string | null; summary: string | null } | null;
   app: { id?: number; slug: string } | null;
+  check_suite?: { id: number } | null;
+}
+
+export interface RawWorkflowRun {
+  id: number;
+  check_suite_id?: number;
+  path?: string;
+  name?: string;
+  head_sha?: string;
 }
 
 export interface RawStatus {
@@ -89,6 +102,10 @@ export interface GitHubApi {
   /** `GET /repos/{o}/{r}/pulls?state=open[&head=user:branch]`, newest first, capped at `max`. */
   listOpenPulls(owner: string, repo: string, opts?: { head?: string; max?: number }): Promise<RawPull[]>;
   getFileContent(owner: string, repo: string, path: string, ref: string): Promise<string | undefined>;
+  /** `GET /repos/{o}/{r}/actions/runs?head_sha=` (actions: read): which workflow file made which check suite. */
+  listWorkflowRunsForSha?(owner: string, repo: string, sha: string): Promise<RawWorkflowRun[]>;
+  /** `GET /repos/{o}/{r}/compare/{base}...{head}` -> the merge base sha (what a PR diff is taken from). */
+  getMergeBase?(owner: string, repo: string, base: string, head: string): Promise<string | undefined>;
   listIssueComments(owner: string, repo: string, n: number): Promise<RawComment[]>;
   createIssueComment(owner: string, repo: string, n: number, body: string): Promise<RawComment>;
   updateIssueComment(owner: string, repo: string, id: number, body: string): Promise<RawComment>;
@@ -149,6 +166,14 @@ export class RestClient implements GitHubApi {
   }
   getFileContent(o: string, r: string, path: string, ref: string) {
     return this.gh.getFileText(o, r, path, ref);
+  }
+  listWorkflowRunsForSha(o: string, r: string, sha: string) {
+    return this.paginate<RawWorkflowRun>(`/repos/${enc(o)}/${enc(r)}/actions/runs?head_sha=${enc(sha)}`, (d) => (d as { workflow_runs: RawWorkflowRun[] }).workflow_runs, 300);
+  }
+  async getMergeBase(o: string, r: string, base: string, head: string): Promise<string | undefined> {
+    const { data } = await this.raw("GET", `/repos/${enc(o)}/${enc(r)}/compare/${enc(base)}...${enc(head)}?per_page=1`);
+    const sha = (data as { merge_base_commit?: { sha?: unknown } } | null)?.merge_base_commit?.sha;
+    return typeof sha === "string" ? sha : undefined;
   }
   async getAuthenticatedLogin(): Promise<string | undefined> {
     try {

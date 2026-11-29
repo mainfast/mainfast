@@ -44,6 +44,17 @@ export function removedLines(fc: FileChange): DiffLine[] {
   return parseHunks(fc.patch).filter((l) => l.kind === "del");
 }
 
+/**
+ * Formats that are binary by nature (images, archives, fonts, media, compiled objects). A changed
+ * file with no readable diff that is NOT one of these is reported: its diff was hidden.
+ */
+const BINARY_FORMAT =
+  /\.(?:png|jpe?g|gif|bmp|ico|icns|webp|avif|tiff?|psd|heic|pdf|zip|gz|tgz|bz2|xz|zst|7z|rar|tar|jar|war|ear|whl|egg|apk|aab|ipa|dmg|iso|woff2?|ttf|otf|eot|mp3|mp4|m4a|wav|ogg|oga|flac|webm|mov|avi|mkv|wasm|so|dylib|dll|exe|bin|o|a|lib|class|pyc|pyo|node|db|sqlite3?|keystore|jks|p12|pfx|der|xlsx?|docx?|pptx?|odt|ods|parquet|avro|orc|npy|npz|pt|onnx|h5|pb|tflite|glb|fbx|blend)$/i;
+
+export function isBinaryFormat(path: string): boolean {
+  return BINARY_FORMAT.test(path);
+}
+
 function unquote(p: string): string {
   if (p.startsWith('"') && p.endsWith('"')) {
     return p.slice(1, -1).replace(/\\(["\\tn])/g, (_, c: string) => (c === "t" ? "\t" : c === "n" ? "\n" : c));
@@ -102,6 +113,7 @@ export function parseGitDiff(text: string): FileChange[] {
       additions: parsed.filter((d) => d.kind === "add").length,
       deletions: parsed.filter((d) => d.kind === "del").length,
       patch: binary ? undefined : (patch ?? ""),
+      ...(binary ? { binary: true } : {}),
     });
   }
   return files;

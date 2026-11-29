@@ -10,7 +10,7 @@ inputs:
     description: Token with checks:write and pull-requests:write. The default GITHUB_TOKEN works for same-repository PRs.
     default: ${{ github.token }}
   pr-number:
-    description: "PR to evaluate. Defaults to the PR of the triggering event: pull_request, check_suite, or workflow_run (fork PRs, which workflow_run does not list, are found by head sha and checked against the PR record)."
+    description: "PR to evaluate. Defaults to the PR of the triggering event: pull_request_target, pull_request, check_suite, or workflow_run (fork PRs, which workflow_run does not list, are found by head sha and checked against the PR record)."
     required: false
   coverage-files:
     description: Comma or newline separated lcov / Cobertura files (paths relative to working-directory). Optional.
@@ -31,7 +31,7 @@ inputs:
     description: "true: fail this job when the evidence check fails. auto: fail it only when the check run could not be posted. false: never."
     default: auto
   local-diff:
-    description: "auto: use the local checkout (fetch-depth: 0) for full diffs and git-ai notes when both commits are present (never for fork PRs). false: use API patches only."
+    description: "auto: use the local checkout (fetch-depth: 0) for full diffs and git-ai notes when both commits are present (never for fork PRs; the checkout's .gitattributes is ignored, git 2.42+). false: use API patches only (the examples: they check out nothing)."
     default: auto
   working-directory:
     description: Repository checkout used for local diffs and coverage files.
