@@ -238,9 +238,12 @@ function findDrops(git: Git, ctx: DropCtx): Finding[] {
       }));
     }
 
-    // Binary by content of the side's or the base's version, never by the merge's: a merge that
-    // drops main's change and adds a NUL byte must still be compared line by line.
-    if (git.isBinaryBlob(parent, p) || git.isBinaryBlob(base, sf.oldPath ?? p)) {
+    // Binary only when the merge base's version is binary too (or, for a file the side added, the
+    // side's own version), never by the merge's: a NUL byte added on a branch or in the merge must
+    // not turn a line-by-line comparison into a blob comparison.
+    const basePath = sf.oldPath ?? p;
+    const inBase = git.blobId(base, basePath) !== undefined;
+    if (git.isBinaryBlob(parent, p) && (!inBase || git.isBinaryBlob(base, basePath))) {
       const mBlob = git.blobId(merge, mPath);
       const baseBlob = git.blobId(base, sf.oldPath ?? p);
       if (mBlob && mBlob === baseBlob) {
@@ -424,10 +427,17 @@ function findEvil(git: Git, ctx: EvilCtx): Finding[] {
     const fileDrops = drops.filter((d) => d.path === path || d.parentPath === path || d.path === af.oldPath);
     const wholeFileDrop = fileDrops.some((d) => !d.mergeLines);
 
-    if (git.isBinaryBlob(p1, path) || git.isBinaryBlob(p2, path)) {
+    // Binary only when every parent that has the file has it binary: one side making a text file
+    // look binary must not skip the line-by-line analysis.
+    const versions = [p1, p2].filter((rev) => git.blobId(rev, path) !== undefined);
+    if (versions.length > 0 && versions.every((rev) => git.isBinaryBlob(rev, path))) {
       const mb = git.blobId(merge, path);
-      if (!conflicted && !wholeFileDrop && mb && mb !== git.blobId(p1, path) && mb !== git.blobId(p2, path)) {
-        out.push(mk({ path, conflicted, message: "binary file differs from both parents and from the automatic merge" }));
+      if (!wholeFileDrop && mb && mb !== git.blobId(p1, path) && mb !== git.blobId(p2, path)) {
+        // A conflicted binary file can only be resolved by taking one side; a third version
+        // cannot be checked, so it is an error, not a silent skip.
+        out.push(conflicted
+          ? { ...mk({ path, conflicted, message: "conflicted binary file: the merge has neither parent's version, so it cannot be checked" }), level: "error" }
+          : mk({ path, conflicted, message: "binary file differs from both parents and from the automatic merge" }));
       }
       continue;
     }
