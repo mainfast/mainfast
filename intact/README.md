@@ -24,9 +24,7 @@ Add [`examples/mainfast-intact.yml`](examples/mainfast-intact.yml) as
 ```yaml
 name: Mainfast Intact
 on:
-  pull_request:
-  push:
-    branches-ignore: [main]   # your default branch: PR merges into it are clean by construction
+  pull_request:               # posts "Mainfast Intact" on every PR, also with no merge commits
 permissions:
   contents: read
   checks: write
@@ -40,16 +38,19 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: mainfast/intact@v0
         # with:
-        #   fail-on: warning                           # block instead of only reporting
+        #   fail-on: error                             # block instead of only reporting
 ```
 
 - `pull_request`: checks the merge commits in `base.sha..head.sha`.
-- `push`: checks `before..after`; on a new branch, `<main>..after`.
-- Needs only `GITHUB_TOKEN`. With `checks: write` it posts a check run with
-  annotations; without it (fork PRs) it writes the job summary and
-  workflow-command annotations instead.
+- `push` (optional, add it to check branches with no PR): checks `before..after`; on a new
+  branch, `<main>..after`. On a branch with an open PR it checks the same commit twice.
+- Needs only `GITHUB_TOKEN`. With `checks: write` it posts the `Mainfast Intact` check run on
+  every run, with annotations, and `success` ("No merge commits, nothing to check") when the
+  PR has no merge commits, so the check can be required. Without `checks: write` (fork PRs) it
+  writes the job summary and workflow-command annotations instead.
 - **Report-only by default.** Findings appear as annotations and a neutral check run, and
-  the job passes. Many flagged merges are harmless (code rewritten or moved in the same
+  the job passes. GitHub counts neutral as passing, so requiring `Mainfast Intact` blocks
+  nothing until you set `fail-on`. Many flagged merges are harmless (code rewritten or moved in the same
   file), so read a few before you block on them. `fail-on: error` fails the job on changes
   dropped outright. `fail-on: warning` also fails it on evil merges, partial drops, and
   dropped version bumps and generated files. A merge that could not be analyzed fails

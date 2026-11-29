@@ -58,6 +58,21 @@ jobs:
             echo "::error::cli/package.json says $version, the tag is $TAG"; exit 1
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
+      # init writes these SHAs into users' workflows: each must be that action repository's tag.
+      - name: cli/src/pins.json pins this release of each action
+        run: |
+          pinned=$(node -p 'require("./cli/src/pins.json").version')
+          if [ "v$pinned" != "$TAG" ]; then
+            echo "::error::cli/src/pins.json pins v$pinned, the tag is $TAG"; exit 1
+          fi
+          for slug in intact migrations rollcall owners evidence; do
+            want=$(node -p "require('./cli/src/pins.json').actions['$slug']")
+            # an annotated tag also lists its commit as <tag>^{}: that line wins
+            got=$(git ls-remote "https://github.com/mainfast/$slug.git" "refs/tags/$TAG" "refs/tags/$TAG^{}" | sort -k2 | awk 'END{print $1}')
+            if [ "$got" != "$want" ]; then
+              echo "::error::mainfast/$slug $TAG is ${got:-missing}, cli/src/pins.json says $want"; exit 1
+            fi
+          done
       - name: Not published yet
         run: |
           if npm view "mainfast@$VERSION" version 2>/dev/null | grep -q .; then

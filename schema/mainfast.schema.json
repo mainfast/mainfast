@@ -83,7 +83,8 @@
                 "prisma",
                 "rails",
                 "flyway",
-                "drizzle"
+                "drizzle",
+                "typeorm"
               ]
             },
             {
@@ -95,7 +96,8 @@
                   "prisma",
                   "rails",
                   "flyway",
-                  "drizzle"
+                  "drizzle",
+                  "typeorm"
                 ]
               }
             }
@@ -113,7 +115,8 @@
               "prisma",
               "rails",
               "flyway",
-              "drizzle"
+              "drizzle",
+              "typeorm"
             ]
           },
           "additionalProperties": {
@@ -164,7 +167,8 @@
                   "prisma",
                   "rails",
                   "flyway",
-                  "drizzle"
+                  "drizzle",
+                  "typeorm"
                 ]
               },
               "additionalProperties": {
@@ -182,9 +186,10 @@
             "prisma": "error",
             "rails": "warning",
             "flyway": "warning",
-            "drizzle": "error"
+            "drizzle": "error",
+            "typeorm": "warning"
           },
-          "description": "Severity of an ordering conflict: a branch migration that is not newer than main's latest (Prisma, Rails, Flyway) or a Drizzle journal fork. One value for all frameworks, or a map per framework. Defaults: Rails and Flyway warning (both can be told to apply out-of-order migrations), Alembic, Django, Prisma and Drizzle error."
+          "description": "Severity of an ordering conflict: a branch migration that is not newer than main's latest (Prisma, Rails, Flyway, TypeORM) or a Drizzle journal fork. One value for all frameworks, or a map per framework. Defaults: Rails, Flyway and TypeORM warning (all can apply out-of-order migrations), Alembic, Django, Prisma and Drizzle error."
         },
         "label": {
           "type": "string",

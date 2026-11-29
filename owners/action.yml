@@ -13,7 +13,7 @@ inputs:
     description: "Token for the repository: CODEOWNERS, .mainfast.yml, the tree, PR files, public user lookups, collaborator permission, GitHub's CODEOWNERS errors, search, the PR comment. GITHUB_TOKEN works with contents: read and pull-requests: write. No checkout is needed."
     default: ${{ github.token }}
   org-token:
-    description: "Optional token that can read the org (fine-grained PAT or GitHub App token with Organization > Members: read, plus Metadata: read on this repository). Enables org membership, team existence, team access and team-member dormancy checks. Without it those are skipped with one note. Never used for PRs from forks or from authors without write access."
+    description: "Optional token that can read the org (fine-grained PAT or GitHub App token with Organization > Members: read, plus Metadata: read on this repository). Enables org membership, team existence, team access and team-member dormancy checks. Without it those are skipped with one note. Never used for PRs from forks."
     default: ""
   config:
     description: "Path to a .mainfast.yml in the workspace. Default: .mainfast.yml read through the API from the PR's base branch (pr) or the default branch (audit)."
@@ -27,6 +27,9 @@ inputs:
   comment-author:
     description: "Login the token posts as (e.g. my-app[bot] for a GitHub App token). Only a comment that starts with the Mainfast marker and was written by this login is ever edited. Default: the token's own user (GET /user), else github-actions[bot]."
     default: ""
+  check-run:
+    description: "pr mode: auto posts a \"Mainfast Owners\" check run on the PR head (needs checks: write; without it the job result still stands), false posts none. Require that check, or the job, to block merges."
+    default: auto
   dormant-days:
     description: "audit mode: override owners.dormantDays (default 180; 0 turns the check off). Dormancy is never checked on pull requests."
     default: ""

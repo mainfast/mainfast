@@ -76,7 +76,12 @@ export async function publish(report: MigrationsReport, o: PublishOptions): Prom
     await o.gh.request('POST', `${base}/statuses/${report.head.sha}`, {
       state,
       context: STATUS_CONTEXT,
-      description: (stale ? `${plural(errors, "migration error")} against ${report.main.ref}` : `Migrations consistent with ${report.main.ref}`).slice(0, 140),
+      description: (stale
+        ? `${plural(errors, "migration error")} against ${report.main.ref}`
+        : report.roots.length
+          ? `Migrations consistent with ${report.main.ref}`
+          : 'No migrations found for a supported framework: nothing checked'
+      ).slice(0, 140),
       target_url: o.targetUrl,
     });
     result.status = state;

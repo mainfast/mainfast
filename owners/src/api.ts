@@ -204,7 +204,16 @@ export class OwnersApi {
    * backoff, and at most `maxSearches` requests are made per run. undefined = not checked.
    */
   reviewsSince(login: string, since: string): Promise<number | undefined> {
-    return this.memo(`reviews:${login.toLowerCase()}:${since}`, async () => {
+    return this.searchCount('reviewed-by', login, since);
+  }
+
+  /** PRs in this repo the user opened that were updated since `since` (same search budget as reviewsSince). */
+  authoredSince(login: string, since: string): Promise<number | undefined> {
+    return this.searchCount('author', login, since);
+  }
+
+  private searchCount(qualifier: 'reviewed-by' | 'author', login: string, since: string): Promise<number | undefined> {
+    return this.memo(`${qualifier}:${login.toLowerCase()}:${since}`, async () => {
       const s = this.search;
       for (let attempt = 0; ; attempt++) {
         if (s.stopped || s.made >= this.maxSearches) {
@@ -220,7 +229,7 @@ export class OwnersApi {
         if (wait > 0) await this.sleep(wait);
         s.made++;
         try {
-          const q = `repo:${this.owner}/${this.repo} type:pr reviewed-by:${login} updated:>=${since}`;
+          const q = `repo:${this.owner}/${this.repo} type:pr ${qualifier}:${login} updated:>=${since}`;
           const r = await this.gh.request<{ total_count: number }>('GET', `/search/issues?q=${enc(q)}&per_page=1`);
           const remaining = Number(r.headers.get('x-ratelimit-remaining') ?? NaN);
           const reset = Number(r.headers.get('x-ratelimit-reset') ?? NaN);

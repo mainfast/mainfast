@@ -7,8 +7,8 @@ import { FRAMEWORKS, type FrameworkId, type OrderPolicy } from './types.js';
 const POLICIES: readonly OrderPolicy[] = ['error', 'warning', 'off'];
 
 /**
- * Default severity of an ordering conflict per framework. Rails and Flyway can be told to
- * apply an older migration on databases that are past it (Rails always does; Flyway with
+ * Default severity of an ordering conflict per framework. Rails, Flyway and TypeORM can be told to
+ * apply an older migration on databases that are past it (Rails and TypeORM always do; Flyway with
  * outOfOrder=true), so it is a warning there. Prisma and Drizzle produce drift or a forked
  * journal: error. Alembic and Django ledgers are graphs with no version order; their forks
  * (multiple heads, conflicting leaves) are always errors and the entry is kept for symmetry.
@@ -20,6 +20,7 @@ export const DEFAULT_OUT_OF_ORDER: Readonly<Record<FrameworkId, OrderPolicy>> = 
   rails: 'warning',
   flyway: 'warning',
   drizzle: 'error',
+  typeorm: 'warning',
 };
 
 export interface MigrationsConfig {

@@ -53,6 +53,7 @@ export interface OwnersInput {
 /** One-line fix per finding code (README lists the same). */
 export const FIXES: Record<string, string> = {
   'unowned-files': 'Add a CODEOWNERS line for these paths (see the suggested lines), or list them under `owners.ignore`.',
+  'owned-after-merge': 'Nothing to do: the CODEOWNERS line in this PR covers these paths once merged. Until then GitHub requests no code owner review for them.',
   'unknown-user': 'The account was deleted or renamed: put the current login or a team in its place.',
   'owner-left-org': 'Remove the owner or replace them with a current member or team.',
   'owner-no-write': 'Give the owner write access (directly or through a team), or replace them; GitHub skips owners without write.',
@@ -285,8 +286,11 @@ async function dormancy(statuses: OwnerStatus[], api: OwnersApi, cfg: OwnersConf
   const start = candidates.length ? week % candidates.length : 0;
   const order = [...candidates.slice(start), ...candidates.slice(0, start)];
   for (const st of order) {
-    if (st.kind === 'user') st.reviews = await api.reviewsSince(st.owner.slice(1), since);
-    else {
+    if (st.kind === 'user') {
+      st.reviews = await api.reviewsSince(st.owner.slice(1), since);
+      // An owner who only opens PRs (the sole maintainer cannot review their own) is not dormant.
+      if (st.reviews === 0) st.authored = await api.authoredSince(st.owner.slice(1), since);
+    } else {
       const members = await api.teamMembers(st.owner.split('/')[1]!.toLowerCase());
       let total = 0;
       let complete = true;
@@ -304,7 +308,7 @@ async function dormancy(statuses: OwnerStatus[], api: OwnersApi, cfg: OwnersConf
 function dormantFindings(co: Codeowners, statuses: OwnerStatus[], days: number): Finding[] {
   const out: Finding[] = [];
   for (const st of statuses) {
-    if (st.reviews !== 0) continue;
+    if (st.reviews !== 0 || (st.authored ?? 0) > 0) continue;
     const lines = co.rules.filter((r) => r.owners.some((o) => key(o) === key(st.owner))).map((r) => r.line);
     out.push({
       code: st.kind === 'team' ? 'dormant-team' : 'dormant-owner',
@@ -312,7 +316,7 @@ function dormantFindings(co: Codeowners, statuses: OwnerStatus[], days: number):
       scope: 'current',
       owner: st.owner,
       line: lines[0],
-      message: `\`${st.owner}\` (${co.path} line${lines.length > 1 ? 's' : ''} ${lines.join(', ')}) has not reviewed a PR in this repository in ${days} days`,
+      message: `\`${st.owner}\` (${co.path} line${lines.length > 1 ? 's' : ''} ${lines.join(', ')}) has not ${st.kind === 'user' ? 'reviewed or opened' : 'reviewed'} a PR in this repository in ${days} days`,
     });
   }
   return out;
@@ -448,6 +452,23 @@ export async function auditOwners(input: OwnersInput): Promise<OwnersReport> {
       }
       findings.push(...pFindings);
       report.ownedAfterMerge = report.unowned.filter((f) => (ruleFor(pco, f)?.owners ?? []).some(effective));
+      // A file this PR adds together with its own CODEOWNERS line is owned once merged: a warning
+      // (GitHub requests no review for it on this PR), never an error. The rest stay as they were.
+      const unownedFinding = findings.find((f) => f.code === 'unowned-files' && f.scope === 'current');
+      if (unownedFinding && unownedFinding.severity === 'error' && report.ownedAfterMerge.length) {
+        const after = new Set(report.ownedAfterMerge);
+        const still = report.unowned.filter((f) => !after.has(f));
+        const ownedLater = report.unowned.filter((f) => after.has(f));
+        findings.splice(findings.indexOf(unownedFinding), 1);
+        if (still.length) findings.push({ ...unownedFinding, message: unownedFinding.message.replace(/^\d+ changed files? (has|have)/, `${plural(still.length, 'changed file')} ${still.length === 1 ? 'has' : 'have'}`), paths: still });
+        findings.push({
+          code: 'owned-after-merge',
+          severity: 'warning',
+          scope: 'current',
+          message: `${plural(ownedLater.length, 'changed file')} ${ownedLater.length === 1 ? 'has' : 'have'} no code owner on \`${input.ref ?? 'the base branch'}\` yet, but this PR's \`${pco.path}\` owns ${ownedLater.length === 1 ? 'it' : 'them'} once merged (GitHub requests no code owner review for ${ownedLater.length === 1 ? 'it' : 'them'} on this PR)`,
+          paths: ownedLater,
+        });
+      }
     }
   }
 
@@ -455,7 +476,7 @@ export async function auditOwners(input: OwnersInput): Promise<OwnersReport> {
     report.orgChecks = 'untrusted-pr';
     if (checker.publicOnly)
       notes.push(
-        `This PR comes from a fork or from an author without write access, so owners were checked for public account existence only: team, org membership and repository access checks (and GitHub's own CODEOWNERS errors) would show private org data to the PR author. ${plural(checker.publicOnly, "owner")} count as valid here; the scheduled audit checks them in full.`,
+        `This PR comes from a fork, so owners were checked for public account existence only: team, org membership and repository access checks (and GitHub's own CODEOWNERS errors) would show private org data to the PR author. ${plural(checker.publicOnly, "owner")} count as valid here; the scheduled audit checks them in full.`,
       );
     report.owners = [...checker.statuses.values()];
   } else if (checker && api) {

@@ -172,6 +172,23 @@ describe('audit mode', () => {
     expect(r.notes[0]).toContain('was refused (403: Resource not accessible by personal access token)');
   });
 
+  it('an owner who opens PRs but reviews none (the sole maintainer) is not dormant', async () => {
+    const search = (n: number) => ({ path }: { path: string }) => {
+      const q = decodeURIComponent(new URL(`http://x${path}`).searchParams.get('q') ?? '');
+      return { body: { total_count: q.includes('author:dave') ? n : 0, incomplete_results: false, items: [] } };
+    };
+    const run = async (authored: number) => {
+      const { api: a, fetch } = api({ 'GET /search/issues': search(authored) }, { org: true });
+      const r = await auditOwners({ repository: 'acme/app', codeowners: { path: 'CODEOWNERS', text: '* @dave\n' }, files: ['a'], api: a, now });
+      return { r, searches: fetch.calls.filter((c) => c.path.startsWith('/search/')).map((c) => decodeURIComponent(c.path).match(/(reviewed-by|author):dave/)?.[1]) };
+    };
+    const active = await run(2);
+    expect(codes(active.r)).not.toContain('dormant-owner @dave');
+    expect(active.searches).toEqual(['reviewed-by', 'author']);
+    const idle = await run(0);
+    expect(idle.r.findings.find((f) => f.code === 'dormant-owner')!.message).toContain('has not reviewed or opened a PR in this repository in 180 days');
+  });
+
   it('a user-owned repository: teams cannot own code, no org probe', async () => {
     const { api: a, fetch } = api({}, { org: true, ownerType: 'User' });
     const r = await auditOwners({ repository: 'acme/app', codeowners: { path: 'CODEOWNERS', text: '* @alice @acme/web\n' }, files: ['a'], api: a, now, config: parseConfig('owners:\n  dormantDays: 0\n') });
@@ -307,6 +324,31 @@ describe('pr mode', () => {
     expect(md).toContain('/tools/ @OWNER');
   });
 
+  it('passes a PR that adds a file together with the CODEOWNERS line that owns it', async () => {
+    const base = '/web/ @alice\n/.github/ @alice\n';
+    const head = '/web/ @alice\n/.github/ @alice\n/.mainfast.yml @alice\n';
+    const { api: a } = api({ [`GET /repos/acme/app/codeowners/errors?ref=${HEAD}`]: { body: { errors: [] } } }, { org: true });
+    const r = await auditOwners({
+      repository: 'acme/app',
+      ref: 'main',
+      codeowners: { path: '.github/CODEOWNERS', text: base },
+      files: [],
+      pr: {
+        number: 9,
+        trusted: true,
+        files: [{ filename: '.github/CODEOWNERS', status: 'modified' }, { filename: '.mainfast.yml', status: 'added' }],
+        proposed: { ref: HEAD, codeowners: { path: '.github/CODEOWNERS', text: head }, files: ['.github/CODEOWNERS', 'web/a.ts', '.mainfast.yml'] },
+      },
+      api: a,
+      now,
+    });
+    expect(r.unowned).toEqual(['.mainfast.yml']);
+    expect(r.ownedAfterMerge).toEqual(['.mainfast.yml']);
+    expect(scoped(r, 'current')).toEqual(['warning owned-after-merge']);
+    expect(r.ok).toBe(true);
+    expect(toMarkdown(r)).toContain("`.mainfast.yml` (this PR's CODEOWNERS owns it once merged)");
+  });
+
   it('lints the PR\'s own CODEOWNERS separately; problems already on the base never fail the PR', async () => {
     const base = '/web/ @alice\n/old/ @ghost\n';
     const head = '/web/ @alice\n/old/ @ghost\n/tools/ @carol\n/nowhere/ @alice\n!/x @alice\n/tools/ @acme/web\n';
@@ -326,7 +368,9 @@ describe('pr mode', () => {
       now,
     });
     // judged with the base: neither file has an owner there
-    expect(scoped(r, 'current')).toEqual(['error unowned-files']);
+    // tools/new.sh is owned once merged: a warning; .github/CODEOWNERS is not: still an error
+    expect(scoped(r, 'current')).toEqual(['error unowned-files', 'warning owned-after-merge']);
+    expect(r.findings.find((f) => f.code === 'unowned-files')!.paths).toEqual(['.github/CODEOWNERS']);
     expect(r.unowned).toEqual(['.github/CODEOWNERS', 'tools/new.sh']);
     expect(r.ownedAfterMerge).toEqual(['tools/new.sh']);
     expect(scoped(r, 'proposed')).toEqual([
@@ -466,13 +510,14 @@ describe('untrusted PR authors get no org-private outcome', () => {
     expect(fetch.calls.some((c) => c.path === '/orgs/acme/teams/secret-team')).toBe(true);
   });
 
-  it('trust = same repository AND OWNER / MEMBER / COLLABORATOR', () => {
+  it('trust = a same-repository head branch, whatever author_association says', () => {
     const pr = (assoc: string, head = 'acme/app') => ({ author_association: assoc, head: { repo: { full_name: head } }, base: { repo: { full_name: 'acme/app' } } });
     expect(isTrustedPr(pr('MEMBER'))).toBe(true);
     expect(isTrustedPr(pr('OWNER'))).toBe(true);
     expect(isTrustedPr(pr('COLLABORATOR'))).toBe(true);
-    expect(isTrustedPr(pr('CONTRIBUTOR'))).toBe(false);
-    expect(isTrustedPr(pr('FIRST_TIME_CONTRIBUTOR'))).toBe(false);
+    // a same-repository head branch proves write access: an org admin with private membership shows as CONTRIBUTOR
+    expect(isTrustedPr(pr('CONTRIBUTOR'))).toBe(true);
+    expect(isTrustedPr(pr('NONE'))).toBe(true);
     expect(isTrustedPr(pr('MEMBER', 'mallory/app'))).toBe(false); // fork, even by a member
     expect(isTrustedPr({ author_association: 'MEMBER', head: { repo: null }, base: { repo: { full_name: 'acme/app' } } })).toBe(false); // deleted fork
     expect(isTrustedPr(undefined)).toBe(false);

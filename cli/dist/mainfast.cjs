@@ -6348,15 +6348,15 @@ var require_parser = __commonJS({
     var node_process = require("process");
     var cst = require_cst();
     var lexer = require_lexer();
-    function includesToken(list5, type) {
-      for (let i = 0; i < list5.length; ++i)
-        if (list5[i].type === type)
+    function includesToken(list6, type) {
+      for (let i = 0; i < list6.length; ++i)
+        if (list6[i].type === type)
           return true;
       return false;
     }
-    function findNonEmptyIndex(list5) {
-      for (let i = 0; i < list5.length; ++i) {
-        switch (list5[i].type) {
+    function findNonEmptyIndex(list6) {
+      for (let i = 0; i < list6.length; ++i) {
+        switch (list6[i].type) {
           case "space":
           case "comment":
           case "newline":
@@ -14560,8 +14560,8 @@ var require_dist2 = __commonJS({
         return ajv;
       }
       const [formats, exportName] = opts.mode === "fast" ? [formats_1.fastFormats, fastName] : [formats_1.fullFormats, fullName];
-      const list5 = opts.formats || formats_1.formatNames;
-      addFormats(ajv, list5, formats, exportName);
+      const list6 = opts.formats || formats_1.formatNames;
+      addFormats(ajv, list6, formats, exportName);
       if (opts.keywords)
         (0, limit_1.default)(ajv);
       return ajv;
@@ -14573,11 +14573,11 @@ var require_dist2 = __commonJS({
         throw new Error(`Unknown format "${name}"`);
       return f;
     };
-    function addFormats(ajv, list5, fs, exportName) {
+    function addFormats(ajv, list6, fs, exportName) {
       var _a3;
       var _b;
       (_a3 = (_b = ajv.opts.code).formats) !== null && _a3 !== void 0 ? _a3 : _b.formats = (0, codegen_1._)`require("ajv-formats/dist/formats").${exportName}`;
-      for (const f of list5)
+      for (const f of list6)
         ajv.addFormat(f, fs[f]);
     }
     module2.exports = exports2 = formatsPlugin;
@@ -14595,7 +14595,7 @@ var import_node_child_process = require("node:child_process");
 // package.json
 var package_default = {
   name: "mainfast",
-  version: "0.2.0",
+  version: "0.3.0",
   description: "Set up and run Mainfast, GitHub checks that stop merges from silently breaking main. CLI and MCP server.",
   keywords: [
     "github-actions",
@@ -15447,9 +15447,9 @@ function rulesetTargetsBranch(r, branch, defaultBranch) {
 function resolveRequiredChecks(input) {
   const byContext = /* @__PURE__ */ new Map();
   const add = (context, src) => {
-    const list5 = byContext.get(context) ?? [];
-    list5.push(src);
-    byContext.set(context, list5);
+    const list6 = byContext.get(context) ?? [];
+    list6.push(src);
+    byContext.set(context, list6);
   };
   const names = new Map((input.rulesets ?? []).map((r) => [r.id, r.name]));
   let rulesetStrict;
@@ -15526,8 +15526,8 @@ async function fetchRequiredSources(gh, owner, repo, branch, opts = {}) {
   const branchRules = await soft(notes, `GET ${base}/rules/branches/${branch}`, () => gh.paginate(`${base}/rules/branches/${b}?per_page=100`), []);
   const rulesets = [];
   if (opts.rulesets !== false) {
-    const list5 = await soft(notes, `GET ${base}/rulesets`, () => gh.paginate(`${base}/rulesets?includes_parents=true&per_page=100`), []);
-    for (const r of list5) {
+    const list6 = await soft(notes, `GET ${base}/rulesets`, () => gh.paginate(`${base}/rulesets?includes_parents=true&per_page=100`), []);
+    for (const r of list6) {
       if (r.target && r.target !== "branch") continue;
       rulesets.push(await soft(notes, `GET ${base}/rulesets/${r.id}`, () => gh.get(`${base}/rulesets/${r.id}?includes_parents=true`), r));
     }
@@ -16509,18 +16509,18 @@ function evaluateTamper(files, policy) {
   };
   const addedTestCases = testStats.reduce((n2, s) => n2 + s.casesAdded, 0);
   const findings = [];
-  const list5 = (xs) => xs.map((x) => `\`${x}\``).join(", ");
+  const list6 = (xs) => xs.map((x) => `\`${x}\``).join(", ");
   if (touched2.workflows.length)
-    findings.push({ id: "touched_workflows", title: "CI workflow files changed", detail: `${list5(touched2.workflows)} \u2014 a PR that edits its own CI can change what "passing" means.` });
+    findings.push({ id: "touched_workflows", title: "CI workflow files changed", detail: `${list6(touched2.workflows)} \u2014 a PR that edits its own CI can change what "passing" means.` });
   if (touched2.codeowners.length)
-    findings.push({ id: "touched_codeowners", title: "CODEOWNERS changed", detail: `${list5(touched2.codeowners)} \u2014 changes who must review.` });
+    findings.push({ id: "touched_codeowners", title: "CODEOWNERS changed", detail: `${list6(touched2.codeowners)} \u2014 changes who must review.` });
   if (touched2.policy.length)
-    findings.push({ id: "touched_policy", title: "Evidence policy file changed", detail: `${list5(touched2.policy)} \u2014 this run used the base branch policy, not the PR's.` });
-  if (touched2.lockfiles.length) findings.push({ id: "touched_lockfiles", title: "Lockfiles changed", detail: list5(touched2.lockfiles) });
-  if (touched2.tests.length) findings.push({ id: "touched_tests", title: "Existing tests changed (lines removed, renamed or deleted)", detail: list5(touched2.tests) });
-  if (touched2.testConfig.length) findings.push({ id: "touched_test_config", title: "Test or coverage config changed", detail: list5(touched2.testConfig) });
+    findings.push({ id: "touched_policy", title: "Evidence policy file changed", detail: `${list6(touched2.policy)} \u2014 this run used the base branch policy, not the PR's.` });
+  if (touched2.lockfiles.length) findings.push({ id: "touched_lockfiles", title: "Lockfiles changed", detail: list6(touched2.lockfiles) });
+  if (touched2.tests.length) findings.push({ id: "touched_tests", title: "Existing tests changed (lines removed, renamed or deleted)", detail: list6(touched2.tests) });
+  if (touched2.testConfig.length) findings.push({ id: "touched_test_config", title: "Test or coverage config changed", detail: list6(touched2.testConfig) });
   const deleted = tests.filter((f) => f.status === "removed").map((f) => f.path);
-  if (deleted.length) findings.push({ id: "tests_deleted", title: "Test files deleted", detail: list5(deleted) });
+  if (deleted.length) findings.push({ id: "tests_deleted", title: "Test files deleted", detail: list6(deleted) });
   const perFile = (pick2) => testStats.filter((s) => pick2(s) < 0).map((s) => `\`${s.path}\` (${pick2(s)})`).join(", ");
   if (net.cases < 0)
     findings.push({
@@ -16548,7 +16548,7 @@ function evaluateTamper(files, policy) {
     findings.push({
       id: "diff_unanalyzed",
       title: "Some files could not be analyzed",
-      detail: `GitHub returned no patch for ${list5(unanalyzed)} (diff too large). Run with a full checkout (\`fetch-depth: 0\`) to analyze them locally.`
+      detail: `GitHub returned no patch for ${list6(unanalyzed)} (diff too large). Run with a full checkout (\`fetch-depth: 0\`) to analyze them locally.`
     });
   return { touched: touched2, testStats, net, addedTestCases, unanalyzed, findings };
 }
@@ -18936,7 +18936,7 @@ var STATUS_CONTEXT = P3.statusContext;
 var USER_AGENT2 = `${P3.cliName}/${VERSION5}`;
 
 // ../migrations/src/types.ts
-var FRAMEWORKS = ["alembic", "django", "prisma", "rails", "flyway", "drizzle"];
+var FRAMEWORKS = ["alembic", "django", "prisma", "rails", "flyway", "drizzle", "typeorm"];
 
 // ../migrations/src/config.ts
 var POLICIES = ["error", "warning", "off"];
@@ -18946,7 +18946,8 @@ var DEFAULT_OUT_OF_ORDER = {
   prisma: "error",
   rails: "warning",
   flyway: "warning",
-  drizzle: "error"
+  drizzle: "error",
+  typeorm: "warning"
 };
 var KNOWN_KEYS = ["enabled", "frameworks", "paths", "ignore", "outOfOrder", "label"];
 var DEFAULT_CONFIG = {
@@ -18970,10 +18971,10 @@ function parseConfig2(text) {
   const raw = loadSection(text, CONFIG_SECTION2, { known: KNOWN_KEYS });
   const cfg = { ...DEFAULT_CONFIG, paths: {}, outOfOrder: { ...DEFAULT_OUT_OF_ORDER } };
   if (raw.frameworks !== void 0 && raw.frameworks !== "auto") {
-    const list5 = strList2(raw.frameworks, `${CONFIG_SECTION2}.frameworks`);
-    const bad = list5.filter((f) => !isFramework(f));
+    const list6 = strList2(raw.frameworks, `${CONFIG_SECTION2}.frameworks`);
+    const bad = list6.filter((f) => !isFramework(f));
     if (bad.length) throw new Error(`${CONFIG_SECTION2}.frameworks: unknown ${bad.join(", ")} (known: ${FRAMEWORKS.join(", ")})`);
-    cfg.frameworks = list5;
+    cfg.frameworks = list6;
   }
   if (raw.paths !== void 0) {
     if (typeof raw.paths !== "object" || raw.paths === null || Array.isArray(raw.paths))
@@ -19023,19 +19024,19 @@ function groupBy(xs, key2) {
   const m = /* @__PURE__ */ new Map();
   for (const x of xs) {
     const k = key2(x);
-    const list5 = m.get(k);
-    if (list5) list5.push(x);
+    const list6 = m.get(k);
+    if (list6) list6.push(x);
     else m.set(k, [x]);
   }
   return m;
 }
-function outOfOrder(framework, ctx, list5, cmp, explain, hint) {
+function outOfOrder(framework, ctx, list6, cmp, explain, hint) {
   const severity = ctx.outOfOrder;
   if (severity === "off") return [];
-  const baseSet = new Set(list5(ctx.base, ctx.root).map((v) => v.path));
-  const mainList = list5(ctx.main, ctx.root);
+  const baseSet = new Set(list6(ctx.base, ctx.root).map((v) => v.path));
+  const mainList = list6(ctx.main, ctx.root);
   const mainPaths = new Set(mainList.map((v) => v.path));
-  const branchAdded = list5(ctx.head, ctx.root).filter((v) => !baseSet.has(v.path) && !mainPaths.has(v.path));
+  const branchAdded = list6(ctx.head, ctx.root).filter((v) => !baseSet.has(v.path) && !mainPaths.has(v.path));
   if (!branchAdded.length || !mainList.length) return [];
   const latest = mainList.reduce((a, b) => cmp(a.version, b.version) >= 0 ? a : b);
   const stale = branchAdded.filter((v) => cmp(v.version, latest.version) <= 0);
@@ -19102,15 +19103,15 @@ var alembic = {
     const revs = revisions(tree, root);
     const findings = [];
     const byId = groupBy(revs, (r) => r.revision);
-    for (const [id, list5] of byId) {
-      if (list5.length > 1)
+    for (const [id, list6] of byId) {
+      if (list6.length > 1)
         findings.push({
           framework: "alembic",
           root,
           code: "duplicate-revision",
           severity: "error",
-          message: `revision id ${id} is declared by ${list5.length} scripts`,
-          files: list5.map((r) => r.path),
+          message: `revision id ${id} is declared by ${list6.length} scripts`,
+          files: list6.map((r) => r.path),
           hint: "Give one of the scripts a fresh revision id.",
           key: `alembic:${root}:dup:${id}`
         });
@@ -19212,17 +19213,17 @@ var django = {
     const app = migs[0]?.app ?? basename(dirname(root));
     const findings = [];
     const names = new Set(migs.flatMap((m) => [m.name, ...m.replaces.filter(([a]) => a === app).map(([, n2]) => n2)]));
-    for (const [num2, list5] of groupBy(migs, (m) => m.number)) {
-      if (list5.length > 1 && /^\d{4}$/.test(num2))
+    for (const [num2, list6] of groupBy(migs, (m) => m.number)) {
+      if (list6.length > 1 && /^\d{4}$/.test(num2))
         findings.push({
           framework: "django",
           root,
           code: "duplicate-number",
           severity: "warning",
-          message: `app "${app}" has ${list5.length} migrations numbered ${num2}: ${list5.map((m) => m.name).join(", ")}`,
-          files: list5.map((m) => m.path),
+          message: `app "${app}" has ${list6.length} migrations numbered ${num2}: ${list6.map((m) => m.name).join(", ")}`,
+          files: list6.map((m) => m.path),
           hint: "Renumber the branch migration after main's latest and point its dependency at it.",
-          key: `django:${root}:dupnum:${list5.map((m) => m.name).sort().join(",")}`
+          key: `django:${root}:dupnum:${list6.map((m) => m.name).sort().join(",")}`
         });
     }
     for (const m of migs) {
@@ -19315,17 +19316,17 @@ var drizzle = {
       return findings;
     }
     const entries = journal.entries;
-    for (const [idx, list5] of groupBy(entries, (e) => String(e.idx))) {
-      if (list5.length > 1)
+    for (const [idx, list6] of groupBy(entries, (e) => String(e.idx))) {
+      if (list6.length > 1)
         findings.push({
           framework: "drizzle",
           root,
           code: "duplicate-idx",
           severity: "error",
-          message: `journal idx ${idx} is used by ${list5.length} entries: ${list5.map((e) => e.tag).join(", ")}`,
+          message: `journal idx ${idx} is used by ${list6.length} entries: ${list6.map((e) => e.tag).join(", ")}`,
           files: [jp],
           hint: "Union the entries by tag, re-index idx 0..n-1 in `when` order, and regenerate the branch snapshot so its prevId is main's latest id.",
-          key: `drizzle:${root}:dupidx:${list5.map((e) => e.tag).sort().join(",")}`
+          key: `drizzle:${root}:dupidx:${list6.map((e) => e.tag).sort().join(",")}`
         });
     }
     const idxs = entries.map((e) => e.idx);
@@ -19390,17 +19391,17 @@ var drizzle = {
       }
     });
     const ids = new Set(snaps.map((s) => s.id).filter(Boolean));
-    for (const [prev, list5] of groupBy(snaps.filter((s) => s.prevId), (s) => s.prevId)) {
-      if (list5.length > 1)
+    for (const [prev, list6] of groupBy(snaps.filter((s) => s.prevId), (s) => s.prevId)) {
+      if (list6.length > 1)
         findings.push({
           framework: "drizzle",
           root,
           code: "snapshot-fork",
           severity: "error",
-          message: `${list5.length} snapshots claim prevId ${prev}: ${list5.map((s) => basename(s.path)).join(", ")}`,
-          files: list5.map((s) => s.path),
+          message: `${list6.length} snapshots claim prevId ${prev}: ${list6.map((s) => basename(s.path)).join(", ")}`,
+          files: list6.map((s) => s.path),
           hint: "Point the branch snapshot's prevId at main's latest snapshot id (or regenerate it with drizzle-kit generate after merging main).",
-          key: `drizzle:${root}:fork:${prev}:${list5.length}`
+          key: `drizzle:${root}:fork:${prev}:${list6.length}`
         });
     }
     for (const s of snaps)
@@ -19593,8 +19594,90 @@ var rails = {
   }
 };
 
+// ../migrations/src/frameworks/typeorm.ts
+var FILE3 = /(^|\/)\d{13}-[^/]+\.[cm]?[jt]s$/;
+var isMigrationFile = (f) => FILE3.test(f) && !/\.d\.[cm]?ts$/.test(f);
+var isTypeorm = (text) => text !== void 0 && /\bMigrationInterface\b/.test(text);
+function migrationName(text, file) {
+  const head = text.split(/\bup\s*\(/)[0];
+  const prop = head.match(/\bname\s*=\s*(['"`])([^'"`]+)\1/)?.[2];
+  const cls = text.match(/\bclass\s+([A-Za-z_$][\w$]*)/)?.[1];
+  return prop ?? cls ?? basename(file).replace(/\.[^.]+$/, "");
+}
+function list4(tree, root) {
+  const out = [];
+  for (const f of tree.under(root)) {
+    if (dirname(f) !== root || !isMigrationFile(f)) continue;
+    const text = tree.read(f);
+    if (!isTypeorm(text)) continue;
+    const name = migrationName(text, f);
+    out.push({ name, version: name.match(/(\d{13})$/)?.[1] ?? basename(f).slice(0, 13), path: f });
+  }
+  return out;
+}
+var typeorm = {
+  id: "typeorm",
+  detect(files, read) {
+    return uniq(files.filter((f) => isMigrationFile(f) && isTypeorm(read(f))).map(dirname));
+  },
+  inspect(tree, root) {
+    const findings = [];
+    const migs = list4(tree, root);
+    for (const [n2, l] of groupBy(migs, (m) => m.name)) {
+      if (l.length > 1)
+        findings.push({
+          framework: "typeorm",
+          root,
+          code: "duplicate-name",
+          severity: "error",
+          message: `${l.length} migrations are named ${n2} (${l.map((m) => basename(m.path)).join(", ")}); TypeORM throws "Duplicate migrations"`,
+          files: l.map((m) => m.path),
+          hint: "Regenerate the branch migration on top of main (typeorm migration:generate gives it a fresh timestamp and class name).",
+          key: `typeorm:${root}:dupname:${n2}`
+        });
+    }
+    for (const [v, l] of groupBy(migs, (m) => m.version)) {
+      if (l.length > 1 && new Set(l.map((m) => m.name)).size === l.length)
+        findings.push({
+          framework: "typeorm",
+          root,
+          code: "duplicate-timestamp",
+          severity: "warning",
+          message: `${l.length} migrations share timestamp ${v} (${l.map((m) => basename(m.path)).join(", ")}); the order TypeORM runs them in is not defined`,
+          files: l.map((m) => m.path),
+          hint: "Give the branch migration a newer timestamp, in its file name and its class name.",
+          key: `typeorm:${root}:dupts:${v}`
+        });
+    }
+    for (const m of migs) {
+      if (!/\d{13}$/.test(m.name))
+        findings.push({
+          framework: "typeorm",
+          root,
+          code: "name-without-timestamp",
+          severity: "error",
+          message: `${basename(m.path)}: the migration name ${m.name} does not end in a 13-digit timestamp; TypeORM refuses to load it`,
+          files: [m.path],
+          hint: "End the class name (and the `name` property, if set) with the timestamp from the file name.",
+          key: `typeorm:${root}:nots:${m.path}`
+        });
+    }
+    return findings;
+  },
+  compare(ctx) {
+    return outOfOrder(
+      "typeorm",
+      ctx,
+      list4,
+      compareDigits,
+      "TypeORM still runs it on databases that already ran the newer one, so environments apply migrations in different orders.",
+      "Regenerate the branch migration on top of main so its timestamp is newer."
+    );
+  }
+};
+
 // ../migrations/src/frameworks/index.ts
-var frameworks = { alembic, django, prisma, rails, flyway, drizzle };
+var frameworks = { alembic, django, prisma, rails, flyway, drizzle, typeorm };
 
 // ../migrations/src/git.ts
 var import_node_child_process4 = require("node:child_process");
@@ -19726,6 +19809,21 @@ function discoverRoots(main7, head, config2) {
   }
   return out;
 }
+var UNSUPPORTED = [
+  { tool: "knex", test: /(^|\/)knexfile\.[cm]?[jt]s$/ },
+  { tool: "sequelize", test: /(^|\/)\.sequelizerc$/ },
+  { tool: "liquibase", test: /(^|\/)(db\.)?changelog(-master)?\.(xml|ya?ml|json|sql)$/ },
+  { tool: "ecto", test: /(^|\/)priv\/repo\/migrations\/\d+_[^/]+\.exs$/ },
+  { tool: "golang-migrate or dbmate", test: /(^|\/)\d+_[^/]+\.up\.sql$/ }
+];
+function unsupportedTools(files) {
+  const out = [];
+  for (const { tool, test } of UNSUPPORTED) {
+    const hit = files.find((f) => test.test(f) && !f.includes("node_modules/"));
+    if (hit) out.push(`${tool} (${hit})`);
+  }
+  return out;
+}
 function analyze(opts) {
   const mainSha = revParse2(opts.repo, opts.mainRef);
   const headSha = revParse2(opts.repo, opts.headRef);
@@ -19764,6 +19862,8 @@ function analyzeTrees(opts) {
     head: { ref: opts.headRef, sha: headSha },
     mergeBase: baseSha,
     roots,
+    checked: roots.length > 0,
+    unsupported: roots.length ? [] : unsupportedTools(head.files()),
     findings: unique,
     preExisting
   };
@@ -19780,7 +19880,9 @@ function toMarkdown(r, opts = {}) {
   lines.push(`### ${opts.title ?? PRODUCT}`);
   lines.push("");
   if (!r.roots.length) {
-    lines.push("No migrations found for a supported framework.");
+    lines.push(`**Nothing was checked:** no migrations found for a supported framework (${FRAMEWORKS.join(", ")}).`);
+    if (r.unsupported?.length) lines.push("", `Found ${r.unsupported.map((u) => mdInline(u, 200)).join(", ")}, which ${PRODUCT} does not read yet.`);
+    lines.push("", `If your migrations live elsewhere, set \`migrations.paths\` in \`.mainfast.yml\`. [docs](${DOCS_URL2})`);
     return lines.join("\n");
   }
   lines.push(
@@ -19813,12 +19915,17 @@ function toText(r) {
   const out = [];
   out.push(`${PRODUCT}: ${r.head.ref} (${short(r.head.sha)}) -> ${r.main.ref} (${short(r.main.sha)}), merge-base ${short(r.mergeBase)}`);
   for (const x of r.roots) out.push(`  checked ${x.framework} ${x.root}${x.touched ? " (changed)" : ""}`);
+  if (!r.roots.length) {
+    out.push(`  nothing checked: no migrations found for a supported framework (${FRAMEWORKS.join(", ")})`);
+    for (const u of r.unsupported ?? []) out.push(`  found ${u}, which ${PRODUCT} does not read yet`);
+    out.push("  if your migrations live elsewhere, set migrations.paths in .mainfast.yml");
+  }
   for (const f of r.findings) {
     out.push(`${f.severity.toUpperCase()} ${f.framework} ${f.root} [${f.code}] ${f.message}`);
     if (f.hint) out.push(`  fix: ${f.hint}`);
   }
   for (const f of r.preExisting) out.push(`note (already on main) ${f.framework} ${f.root} [${f.code}] ${f.message}`);
-  out.push(r.ok ? "ok" : "FAILED");
+  out.push(r.ok ? r.roots.length ? "ok" : "ok (nothing checked)" : "FAILED");
   return out.join("\n");
 }
 
@@ -19865,7 +19972,7 @@ Resolved: migrations are consistent with ${mdCode(report.main.ref)} at ${report.
     await o.gh.request("POST", `${base}/statuses/${report.head.sha}`, {
       state,
       context: STATUS_CONTEXT,
-      description: (stale ? `${plural9(errors2, "migration error")} against ${report.main.ref}` : `Migrations consistent with ${report.main.ref}`).slice(0, 140),
+      description: (stale ? `${plural9(errors2, "migration error")} against ${report.main.ref}` : report.roots.length ? `Migrations consistent with ${report.main.ref}` : "No migrations found for a supported framework: nothing checked").slice(0, 140),
       target_url: o.targetUrl
     });
     result.status = state;
@@ -20272,7 +20379,14 @@ var OwnersApi = class {
    * backoff, and at most `maxSearches` requests are made per run. undefined = not checked.
    */
   reviewsSince(login, since) {
-    return this.memo(`reviews:${login.toLowerCase()}:${since}`, async () => {
+    return this.searchCount("reviewed-by", login, since);
+  }
+  /** PRs in this repo the user opened that were updated since `since` (same search budget as reviewsSince). */
+  authoredSince(login, since) {
+    return this.searchCount("author", login, since);
+  }
+  searchCount(qualifier, login, since) {
+    return this.memo(`${qualifier}:${login.toLowerCase()}:${since}`, async () => {
       const s = this.search;
       for (let attempt = 0; ; attempt++) {
         if (s.stopped || s.made >= this.maxSearches) {
@@ -20288,7 +20402,7 @@ var OwnersApi = class {
         if (wait > 0) await this.sleep(wait);
         s.made++;
         try {
-          const q = `repo:${this.owner}/${this.repo} type:pr reviewed-by:${login} updated:>=${since}`;
+          const q = `repo:${this.owner}/${this.repo} type:pr ${qualifier}:${login} updated:>=${since}`;
           const r = await this.gh.request("GET", `/search/issues?q=${enc3(q)}&per_page=1`);
           const remaining = Number(r.headers.get("x-ratelimit-remaining") ?? NaN);
           const reset = Number(r.headers.get("x-ratelimit-reset") ?? NaN);
@@ -20482,6 +20596,7 @@ function configFromDoc2(doc) {
 var plural11 = (n2, noun) => `${n2} ${noun}${n2 === 1 ? "" : "s"}`;
 var FIXES = {
   "unowned-files": "Add a CODEOWNERS line for these paths (see the suggested lines), or list them under `owners.ignore`.",
+  "owned-after-merge": "Nothing to do: the CODEOWNERS line in this PR covers these paths once merged. Until then GitHub requests no code owner review for them.",
   "unknown-user": "The account was deleted or renamed: put the current login or a team in its place.",
   "owner-left-org": "Remove the owner or replace them with a current member or team.",
   "owner-no-write": "Give the owner write access (directly or through a team), or replace them; GitHub skips owners without write.",
@@ -20689,8 +20804,10 @@ async function dormancy(statuses, api, cfg, days, now, org) {
   const start = candidates.length ? week % candidates.length : 0;
   const order = [...candidates.slice(start), ...candidates.slice(0, start)];
   for (const st of order) {
-    if (st.kind === "user") st.reviews = await api.reviewsSince(st.owner.slice(1), since);
-    else {
+    if (st.kind === "user") {
+      st.reviews = await api.reviewsSince(st.owner.slice(1), since);
+      if (st.reviews === 0) st.authored = await api.authoredSince(st.owner.slice(1), since);
+    } else {
       const members2 = await api.teamMembers(st.owner.split("/")[1].toLowerCase());
       let total2 = 0;
       let complete = true;
@@ -20707,7 +20824,7 @@ async function dormancy(statuses, api, cfg, days, now, org) {
 function dormantFindings(co, statuses, days) {
   const out = [];
   for (const st of statuses) {
-    if (st.reviews !== 0) continue;
+    if (st.reviews !== 0 || (st.authored ?? 0) > 0) continue;
     const lines = co.rules.filter((r) => r.owners.some((o) => key(o) === key(st.owner))).map((r) => r.line);
     out.push({
       code: st.kind === "team" ? "dormant-team" : "dormant-owner",
@@ -20715,7 +20832,7 @@ function dormantFindings(co, statuses, days) {
       scope: "current",
       owner: st.owner,
       line: lines[0],
-      message: `\`${st.owner}\` (${co.path} line${lines.length > 1 ? "s" : ""} ${lines.join(", ")}) has not reviewed a PR in this repository in ${days} days`
+      message: `\`${st.owner}\` (${co.path} line${lines.length > 1 ? "s" : ""} ${lines.join(", ")}) has not ${st.kind === "user" ? "reviewed or opened" : "reviewed"} a PR in this repository in ${days} days`
     });
   }
   return out;
@@ -20833,13 +20950,28 @@ async function auditOwners(input) {
       }
       findings.push(...pFindings);
       report.ownedAfterMerge = report.unowned.filter((f) => (ruleFor(pco, f)?.owners ?? []).some(effective));
+      const unownedFinding = findings.find((f) => f.code === "unowned-files" && f.scope === "current");
+      if (unownedFinding && unownedFinding.severity === "error" && report.ownedAfterMerge.length) {
+        const after = new Set(report.ownedAfterMerge);
+        const still = report.unowned.filter((f) => !after.has(f));
+        const ownedLater = report.unowned.filter((f) => after.has(f));
+        findings.splice(findings.indexOf(unownedFinding), 1);
+        if (still.length) findings.push({ ...unownedFinding, message: unownedFinding.message.replace(/^\d+ changed files? (has|have)/, `${plural11(still.length, "changed file")} ${still.length === 1 ? "has" : "have"}`), paths: still });
+        findings.push({
+          code: "owned-after-merge",
+          severity: "warning",
+          scope: "current",
+          message: `${plural11(ownedLater.length, "changed file")} ${ownedLater.length === 1 ? "has" : "have"} no code owner on \`${input.ref ?? "the base branch"}\` yet, but this PR's \`${pco.path}\` owns ${ownedLater.length === 1 ? "it" : "them"} once merged (GitHub requests no code owner review for ${ownedLater.length === 1 ? "it" : "them"} on this PR)`,
+          paths: ownedLater
+        });
+      }
     }
   }
   if (checker && api && untrusted) {
     report.orgChecks = "untrusted-pr";
     if (checker.publicOnly)
       notes.push(
-        `This PR comes from a fork or from an author without write access, so owners were checked for public account existence only: team, org membership and repository access checks (and GitHub's own CODEOWNERS errors) would show private org data to the PR author. ${plural11(checker.publicOnly, "owner")} count as valid here; the scheduled audit checks them in full.`
+        `This PR comes from a fork, so owners were checked for public account existence only: team, org membership and repository access checks (and GitHub's own CODEOWNERS errors) would show private org data to the PR author. ${plural11(checker.publicOnly, "owner")} count as valid here; the scheduled audit checks them in full.`
       );
     report.owners = [...checker.statuses.values()];
   } else if (checker && api) {
@@ -20892,11 +21024,10 @@ async function loadAudit(api, ref) {
   return { ref, files: tree.paths, truncated: tree.truncated, codeowners: await codeownersAt(api, ref), notes: [] };
 }
 var touchesCodeowners = (files) => files.some((f) => CODEOWNERS_LOCATIONS.includes(f.filename) || f.previous_filename !== void 0 && CODEOWNERS_LOCATIONS.includes(f.previous_filename));
-var TRUSTED_ASSOCIATIONS = ["OWNER", "MEMBER", "COLLABORATOR"];
 function isTrustedPr(pr) {
   const head = pr?.head?.repo?.full_name;
   const base = pr?.base?.repo?.full_name;
-  return Boolean(head && base && head.toLowerCase() === base.toLowerCase() && TRUSTED_ASSOCIATIONS.includes(String(pr?.author_association ?? "")));
+  return Boolean(head && base && head.toLowerCase() === base.toLowerCase());
 }
 async function loadPr(api, pr) {
   const files = await api.prFiles(pr.number);
@@ -20989,7 +21120,7 @@ function toMarkdown2(r, o = {}) {
       );
     out.push("");
   }
-  const current = r.findings.filter((f) => f.scope === "current" && !(r.mode === "pr" && f.code === "unowned-files"));
+  const current = r.findings.filter((f) => f.scope === "current" && !(r.mode === "pr" && (f.code === "unowned-files" || f.code === "owned-after-merge")));
   if (current.length) out.push(...table(current), "");
   if (r.proposed) {
     const proposed = r.findings.filter((f) => f.scope === "proposed");
@@ -21010,7 +21141,7 @@ function toText2(r) {
   const out = [t(`${PRODUCT2}: ${r.repository}${r.pr ? ` #${r.pr}` : ""} \u2014 ${headline2(r)}`)];
   for (const f of r.findings) {
     out.push(t(`${f.severity.toUpperCase()} [${f.code}]${f.scope === "proposed" ? " (this PR)" : ""} ${f.message}${f.preexisting ? " (already on the base branch)" : ""}`));
-    if (f.code === "unowned-files" && f.paths) for (const p of f.paths.slice(0, MAX_PATHS)) out.push(`  ${t(p)}`);
+    if ((f.code === "unowned-files" || f.code === "owned-after-merge") && f.paths) for (const p of f.paths.slice(0, MAX_PATHS)) out.push(`  ${t(p)}`);
     if (f.hint) out.push(t(`  fix: ${f.hint}`));
   }
   for (const n2 of r.notes) out.push(t(`note: ${n2}`));
@@ -21192,7 +21323,7 @@ var ISSUE_MARKER = P5.commentMarker;
 var import_yaml3 = __toESM(require_dist(), 1);
 var PR_EVENTS = ["pull_request", "pull_request_target", "merge_group"];
 var escapeRe3 = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-function list4(v) {
+function list5(v) {
   if (v === void 0 || v === null) return void 0;
   return (Array.isArray(v) ? v : [v]).map(String);
 }
@@ -21206,11 +21337,11 @@ function triggers(on) {
       const c = cfg ?? {};
       out.push({
         event,
-        paths: list4(c.paths),
-        pathsIgnore: list4(c["paths-ignore"]),
-        branches: list4(c.branches),
-        branchesIgnore: list4(c["branches-ignore"]),
-        types: list4(c.types)
+        paths: list5(c.paths),
+        pathsIgnore: list5(c["paths-ignore"]),
+        branches: list5(c.branches),
+        branchesIgnore: list5(c["branches-ignore"]),
+        types: list5(c.types)
       });
     }
     return out;
@@ -21367,7 +21498,7 @@ function parseWorkflow(file) {
       reusable,
       opaque,
       if: j.if === void 0 ? void 0 : String(j.if),
-      needs: list4(j.needs) ?? []
+      needs: list5(j.needs) ?? []
     });
   }
   return { path: file.path, name, prTriggers: triggers(on), events: eventsOf(on), callableOnly: isCallableOnly(on), jobs };
@@ -21619,9 +21750,9 @@ function audit(s, opts = {}) {
         }
       }
     } else if (pulls.length) {
-      const missingStreak = (list5) => {
+      const missingStreak = (list6) => {
         let n2 = 0;
-        for (const x of list5) {
+        for (const x of list6) {
           if (!missingAt.has(x.p.number)) break;
           n2++;
         }
@@ -22107,7 +22238,7 @@ function parseReport(r) {
 var AUDIT_CHECKS = ["rollcall", "owners", "migrations", "evidence"];
 var AUDIT_NEEDS = {
   rollcall: "A GitHub origin remote. A private repository also needs GITHUB_TOKEN or GH_TOKEN. No checkout and no administration permission needed.",
-  owners: "Nothing for the offline lint. With a GitHub origin remote and a token it runs the full audit, which also checks that each owner exists and has write access.",
+  owners: "Nothing for the offline lint. With a GitHub origin remote and a token it runs the full audit of the default branch's CODEOWNERS on GitHub (not the working tree), which also checks that each owner exists and has write access. --offline lints the working tree.",
   migrations: "A checkout with the main branch fetched. No token needed.",
   evidence: "A checkout with the main branch fetched; this local run skips the evidence that comes from CI checks. To evaluate a pull request: a GitHub origin remote and a token."
 };
@@ -22162,8 +22293,54 @@ async function runAudit(o) {
 }
 
 // src/init.ts
+var import_node_fs12 = require("node:fs");
+var import_node_path9 = require("node:path");
+
+// src/facts.ts
 var import_node_fs11 = require("node:fs");
 var import_node_path8 = require("node:path");
+var kindOf = (root, f) => {
+  try {
+    return repoPathKind(root, f);
+  } catch {
+    return "unsafe";
+  }
+};
+var codeownersIn = (root) => [".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"].find((f) => kindOf(root, f) === "file") ?? null;
+function otherWorkflowNames(root) {
+  const rel = ".github/workflows";
+  if (kindOf(root, rel) !== "directory") return [];
+  const names = [];
+  for (const f of (0, import_node_fs11.readdirSync)((0, import_node_path8.join)(root, rel)).sort()) {
+    if (!/\.ya?ml$/.test(f) || f.startsWith(`${SUITE.githubOrg}-`)) continue;
+    let text;
+    try {
+      text = readRepoFile(root, `${rel}/${f}`);
+    } catch {
+      continue;
+    }
+    const name = text?.match(/^name:[ \t]*(['"]?)([^'"\n#]+?)\1[ \t]*(#.*)?$/m)?.[2]?.trim();
+    names.push(name || f.replace(/\.ya?ml$/, ""));
+  }
+  return names;
+}
+function migrationsFacts(root) {
+  let tree;
+  try {
+    tree = Tree.atRef(root, "HEAD");
+  } catch {
+    return void 0;
+  }
+  let config2 = parseConfig2(void 0);
+  try {
+    const text = readRepoFile(root, SUITE.configFile) ?? readRepoFile(root, SUITE.configFileAlt);
+    config2 = parseConfig2(text);
+  } catch {
+  }
+  const roots = discoverRoots(tree, tree, config2);
+  return { roots, unsupported: roots.length ? [] : unsupportedTools(tree.files()) };
+}
+var nothingToMigrate = (m) => `Migrations found no migrations for a supported framework (${FRAMEWORKS.join(", ")}), so it checks nothing and its status says so` + (m.unsupported.length ? `. It does not read ${m.unsupported.join(", ")}` : "") + `. If your migrations live elsewhere, set migrations.paths in ${SUITE.configFile}.`;
 
 // raw:../evidence/examples/workflows/evidence.yml
 var evidence_default = `# Copy to .github/workflows/mainfast-evidence.yml.
@@ -22179,7 +22356,7 @@ var evidence_default = `# Copy to .github/workflows/mainfast-evidence.yml.
 #    artifact is data the PR's CI run produced: parsed, never executed.
 # Make the "Mainfast Evidence" check required in your ruleset to gate merges on it.
 # Never put \${{ github.event.* }} text (branch names, titles, commit messages) into a \`run:\` step.
-name: Evidence
+name: Mainfast Evidence
 
 on:
   pull_request:
@@ -22244,19 +22421,47 @@ jobs:
 `;
 
 // raw:../intact/examples/mainfast-intact.yml
-var mainfast_intact_default = "# Copy to .github/workflows/mainfast-intact.yml\nname: Mainfast Intact\n\non:\n  pull_request:\n  push:\n    branches-ignore:\n      - main            # your default branch: PR merges into it are clean by construction\n\npermissions:\n  contents: read\n  checks: write         # optional: without it the action reports via job summary + annotations\n\njobs:\n  intact:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0\n        with:\n          fetch-depth: 0                                   # the check needs both parents and the merge base\n          ref: ${{ github.event.pull_request.head.sha || github.sha }}\n      - uses: mainfast/intact@v0\n        # Report-only by default. To fail the job, uncomment `with:` and `fail-on:` (error fails\n        # on dropped changes; warning also fails on evil merges and partial drops).\n        # with:\n        #   fail-on: warning\n";
+var mainfast_intact_default = '# Copy to .github/workflows/mainfast-intact.yml\nname: Mainfast Intact\n\non:\n  pull_request:         # posts the "Mainfast Intact" check run on every PR, with or without merge commits\n  # To also check branches that have no pull request, add a push trigger. On a branch with an open\n  # PR it runs the check a second time for the same commit.\n  # push:\n  #   branches-ignore: [main]   # your default branch: PR merges into it are clean by construction\n\npermissions:\n  contents: read\n  checks: write         # optional: without it the action reports via job summary + annotations\n\njobs:\n  intact:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0\n        with:\n          fetch-depth: 0                                   # the check needs both parents and the merge base\n          ref: ${{ github.event.pull_request.head.sha || github.sha }}\n      - uses: mainfast/intact@v0\n        # Report-only by default: findings show as annotations and a neutral check run, which\n        # GitHub counts as passing, so requiring "Mainfast Intact" blocks nothing yet. To block,\n        # uncomment `with:` and `fail-on:` (error fails on dropped changes; warning also fails on\n        # evil merges and partial drops), then make "Mainfast Intact" required.\n        # with:\n        #   fail-on: error\n';
 
 // raw:../migrations/examples/mainfast-migrations.yml
 var mainfast_migrations_default = '# Copy to .github/workflows/mainfast-migrations.yml.\n#\n# pull_request:   checks this PR\'s migrations against the current main.\n# push to main:   re-checks every open PR, because main moving can make a clean PR stale.\n# Both set the commit status `mainfast/migrations` on the PR head (failure = stale, success = clean).\n# Only that status blocks a merge, and only once branch protection (or a ruleset) requires it:\n#   Settings > Branches > main > Require status checks > add "mainfast/migrations".\nname: Mainfast Migrations\non:\n  pull_request:\n  push:\n    branches: [main]\n\npermissions:\n  contents: read\n  pull-requests: write # sticky comment + stale label on PRs\n  statuses: write # the blocking mainfast/migrations commit status\n\nconcurrency:\n  group: mainfast-migrations-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: true\n\njobs:\n  migrations:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0\n        with:\n          fetch-depth: 0 # the merge-base must be reachable\n      - uses: mainfast/migrations@v0\n        # with:\n        #   status: false   # no commit status: comment + label only (then nothing blocks the merge)\n';
 
 // raw:../owners/examples/owners.yml
-var owners_default = "# Copy to .github/workflows/mainfast-owners.yml.\n# No checkout step: Owners reads CODEOWNERS, .mainfast.yml and the tree through the API at the\n# right refs (the PR's base branch, the PR's head when it edits CODEOWNERS, the default branch\n# for the weekly audit), never from a checkout.\nname: Code owners\non:\n  pull_request: # changed files judged with the base CODEOWNERS; a CODEOWNERS edit is linted on its own\n  schedule:\n    - cron: \"23 6 * * 1\" # weekly full audit, with dormant owners (180 days by default)\n  workflow_dispatch:\n\npermissions:\n  contents: read # CODEOWNERS, .mainfast.yml, git tree\n  pull-requests: write # PR files + the one sticky comment\n\nconcurrency:\n  group: mainfast-owners-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: true\n\njobs:\n  owners:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: mainfast/owners@v0\n        with:\n          # Optional: org membership, team existence and team access. GITHUB_TOKEN cannot read\n          # them; a fine-grained token (or GitHub App token) with Organization > Members: read\n          # can. Without it those checks are skipped with one note. Never used on fork PRs.\n          org-token: ${{ secrets.MAINFAST_OWNERS_ORG_TOKEN }}\n";
+var owners_default = '# Copy to .github/workflows/mainfast-owners.yml.\n# No checkout step: Owners reads CODEOWNERS, .mainfast.yml and the tree through the API at the\n# right refs (the PR\'s base branch, the PR\'s head when it edits CODEOWNERS, the default branch\n# for the weekly audit), never from a checkout.\nname: Mainfast Owners\non:\n  pull_request: # changed files judged with the base CODEOWNERS; a CODEOWNERS edit is linted on its own\n  schedule:\n    - cron: "23 6 * * 1" # weekly full audit, with dormant owners (180 days by default)\n  workflow_dispatch:\n\npermissions:\n  contents: read # CODEOWNERS, .mainfast.yml, git tree\n  pull-requests: write # PR files + the one sticky comment\n  checks: write # the "Mainfast Owners" check run on each PR\n\nconcurrency:\n  group: mainfast-owners-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: true\n\njobs:\n  owners:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: mainfast/owners@v0\n        with:\n          # Optional: org membership, team existence and team access. GITHUB_TOKEN cannot read\n          # them; a fine-grained token (or GitHub App token) with Organization > Members: read\n          # can. Without it those checks are skipped with one note. Never used on fork PRs.\n          org-token: ${{ secrets.MAINFAST_OWNERS_ORG_TOKEN }}\n';
 
 // raw:../rollcall/examples/rollcall.yml
-var rollcall_default = '# Copy to .github/workflows/mainfast-rollcall.yml.\n# No checkout step: Rollcall reads .mainfast.yml (default branch) and .github/workflows (audited\n# branch) through the API, so a manual run from any branch audits exactly what the schedule does.\nname: Required-check audit\non:\n  schedule:\n    - cron: "17 6 * * 1" # Mondays: also catches ruleset changes, which trigger no workflow event\n  workflow_dispatch: # run it by hand after editing a ruleset\n  branch_protection_rule: # classic branch protection created / edited / deleted\n  push:\n    branches: [main]\n    paths: [".github/workflows/**", ".mainfast.yml"]\n\npermissions:\n  contents: read # .mainfast.yml, workflow files, "Get a branch" (classic required checks)\n  pull-requests: read # the merged and open PRs to sample\n  statuses: read # commit statuses on each sampled PR head\n  checks: write # read check runs, post the Rollcall check run\n  issues: write # the one tracking issue\n\nconcurrency:\n  group: mainfast-rollcall\n  cancel-in-progress: true\n\njobs:\n  rollcall:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: mainfast/rollcall@v0\n        with:\n          pulls: 30\n';
+var rollcall_default = '# Copy to .github/workflows/mainfast-rollcall.yml.\n# No checkout step: Rollcall reads .mainfast.yml (default branch) and .github/workflows (audited\n# branch) through the API, so a manual run from any branch audits exactly what the schedule does.\nname: Mainfast Rollcall\non:\n  schedule:\n    - cron: "17 6 * * 1" # Mondays: also catches ruleset changes, which trigger no workflow event\n  workflow_dispatch: # run it by hand after editing a ruleset\n  branch_protection_rule: # classic branch protection created / edited / deleted\n  push:\n    branches: [main]\n    paths: [".github/workflows/**", ".mainfast.yml"]\n\npermissions:\n  contents: read # .mainfast.yml, workflow files, "Get a branch" (classic required checks)\n  pull-requests: read # the merged and open PRs to sample\n  statuses: read # commit statuses on each sampled PR head\n  checks: write # read check runs, post the Rollcall check run\n  issues: write # the one tracking issue\n\nconcurrency:\n  group: mainfast-rollcall\n  cancel-in-progress: true\n\njobs:\n  rollcall:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: mainfast/rollcall@v0\n        with:\n          pulls: 30\n';
+
+// src/pins.json
+var pins_default = {
+  _comment: "The release commit of each action repository, written into the workflows `init` installs. Updated at each release once the action repositories are tagged (see RELEASING.md).",
+  version: "0.2.0",
+  actions: {
+    intact: "1a8569148a4efb31e7ce07d763e8291eb31a328c",
+    migrations: "433b1d8ed4499af005173833b9d3598d62e3b8ca",
+    rollcall: "6147ecb71e9e339d8e0b037a3525cabeaa2f9aca",
+    owners: "341f1f6bf9c1fee1b890bed9af24d2675e738bb6",
+    evidence: "2d229f5478e28b8c9a0a231d201a796c888af1de"
+  }
+};
 
 // src/templates.ts
-var WORKFLOWS = { intact: mainfast_intact_default, migrations: mainfast_migrations_default, rollcall: rollcall_default, owners: owners_default, evidence: evidence_default };
+var PINS = pins_default;
+function pinWorkflow(slug, text, pin = { version: PINS.version, sha: PINS.actions[slug] }) {
+  const action = product(slug).actionRef.split("@")[0];
+  if (!/^[0-9a-f]{40}$/.test(pin.sha)) throw new Error(`pins.json: ${slug} is not a full commit SHA`);
+  const re = new RegExp(`^([ \\t]*)(- )?uses: ${action.replace(/[/.]/g, "\\$&")}@v\\d+[ \\t]*$`, "gm");
+  return text.replace(re, (_all, indent, dash = "") => `${indent}# Pinned to the v${pin.version} release commit. To follow every v0 release instead, use ${action}@v0.
+${indent}${dash}uses: ${action}@${pin.sha} # v${pin.version}`);
+}
+var prepare = (slug, text) => pinWorkflow(slug, text.replace(/^# Copy to [^\n]*\n/, ""));
+var WORKFLOWS = {
+  intact: prepare("intact", mainfast_intact_default),
+  migrations: prepare("migrations", mainfast_migrations_default),
+  rollcall: prepare("rollcall", rollcall_default),
+  owners: prepare("owners", owners_default),
+  evidence: prepare("evidence", evidence_default)
+};
 var workflowPath = (slug) => `.github/workflows/${SUITE.githubOrg}-${slug}.yml`;
 var STARTER_CONFIG = `# yaml-language-server: $schema=${SUITE.schemaUrl}
 # One optional section per check. Defaults apply to any check without one.
@@ -22270,7 +22475,7 @@ function installedIn(root, slug) {
   const rel = ".github/workflows";
   if (repoPathKind(root, rel) !== "directory") return [];
   const action = product(slug).actionRef.split("@")[0];
-  return (0, import_node_fs11.readdirSync)((0, import_node_path8.join)(root, rel)).filter((f) => /\.ya?ml$/.test(f)).filter((f) => {
+  return (0, import_node_fs12.readdirSync)((0, import_node_path9.join)(root, rel)).filter((f) => /\.ya?ml$/.test(f)).filter((f) => {
     try {
       return readRepoFile(root, `${rel}/${f}`)?.includes(`uses: ${action}@`) ?? false;
     } catch {
@@ -22278,14 +22483,29 @@ function installedIn(root, slug) {
     }
   }).map((f) => `${rel}/${f}`);
 }
-function nextSteps(slugs) {
+function nextSteps(root, slugs) {
   const steps = ["Review the new files, commit them and open a pull request. Nothing has been pushed."];
-  const required2 = slugs.filter((s) => s !== "rollcall" && s !== "migrations").map((s) => `"${product(s).checkName}"`);
+  const required2 = [];
+  if (slugs.includes("owners")) required2.push(`"${product("owners").checkName}" (or the job "owners")`);
+  if (slugs.includes("evidence")) required2.push(`"${product("evidence").checkName}"`);
   if (slugs.includes("migrations")) required2.push(`"${product("migrations").statusContext ?? "mainfast/migrations"}"`);
   if (required2.length) steps.push(`To block merges on findings, make ${required2.join(", ")} required in branch protection or a ruleset.`);
-  if (slugs.includes("evidence")) steps.push(`Evidence: set workflows: [CI] in ${workflowPath("evidence")} to the name of your test workflow.`);
+  if (slugs.includes("intact"))
+    steps.push(
+      `Intact is report-only as installed: on a finding its check run is neutral, which GitHub counts as passing. To block on dropped changes, set fail-on: error in ${workflowPath("intact")}, then make "${product("intact").checkName}" required too (it is posted on every pull request).`
+    );
+  if (slugs.includes("evidence")) {
+    const names = otherWorkflowNames(root);
+    if (!names.includes("CI"))
+      steps.push(`Evidence: set workflows: [CI] in ${workflowPath("evidence")} to the name of your test workflow${names.length ? ` (this repository has ${names.map((n2) => `"${n2}"`).join(", ")})` : ""}.`);
+  }
   if (slugs.includes("rollcall")) steps.push("Rollcall runs weekly and keeps one tracking issue open while it finds problems. After you change a ruleset, run it by hand from the Actions tab.");
-  if (slugs.includes("owners")) steps.push("Owners needs a CODEOWNERS file; until you add one, every run reports it as missing.");
+  if (slugs.includes("owners") && !codeownersIn(root)) steps.push("Owners needs a CODEOWNERS file; until you add one, every run reports it as missing.");
+  if (slugs.includes("migrations")) {
+    const m = migrationsFacts(root);
+    if (m && !m.roots.length) steps.push(nothingToMigrate(m));
+  }
+  steps.push(`Each workflow pins its ${SUITE.name} action to the commit of the v${PINS.version} release. To follow every v0 release instead, change that ref to v0 (for example ${product("intact").actionRef}).`);
   return steps;
 }
 function runInit(opts) {
@@ -22299,13 +22519,13 @@ function runInit(opts) {
   const skipped = [];
   const place = (rel, content) => {
     const current = readRepoFile(root, rel);
-    const abs = (0, import_node_path8.join)(root, rel);
+    const abs = (0, import_node_path9.join)(root, rel);
     const exists = current !== void 0;
     if (current === content) return void unchanged.push(rel);
     if (exists && !opts.force) return void skipped.push({ path: rel, reason: "exists with different content; use --force to replace it" });
     if (!opts.dryRun) {
-      (0, import_node_fs11.mkdirSync)((0, import_node_path8.dirname)(abs), { recursive: true });
-      (0, import_node_fs11.writeFileSync)(abs, content);
+      (0, import_node_fs12.mkdirSync)((0, import_node_path9.dirname)(abs), { recursive: true });
+      (0, import_node_fs12.writeFileSync)(abs, content);
     }
     (exists ? overwritten : written).push(rel);
   };
@@ -22317,8 +22537,9 @@ function runInit(opts) {
   }
   if (repoPathKind(root, SUITE.configFileAlt)) skipped.push({ path: SUITE.configFile, reason: `${SUITE.configFileAlt} already exists` });
   else place(SUITE.configFile, STARTER_CONFIG);
-  const steps = nextSteps(slugs);
-  const json = { schema: SCHEMA, command: "init", ok: true, repo: root, dry_run: Boolean(opts.dryRun), checks: slugs, written, overwritten, unchanged, skipped, next_steps: steps, hosted_app: hostedAppUrl() };
+  const steps = nextSteps(root, slugs);
+  const files = opts.dryRun ? { written: [], overwritten: [], would_write: written, would_overwrite: overwritten } : { written, overwritten };
+  const json = { schema: SCHEMA, command: "init", ok: true, repo: root, dry_run: Boolean(opts.dryRun), checks: slugs, ...files, unchanged, skipped, next_steps: steps, pinned: { version: PINS.version, actions: Object.fromEntries(slugs.map((s) => [s, PINS.actions[s]])) }, hosted_app: hostedAppUrl() };
   const verb = opts.dryRun ? "would write" : "wrote";
   const lines = [
     ...written.map((f) => `${verb}  ${f}`),
@@ -22334,6 +22555,24 @@ function runInit(opts) {
 }
 
 // src/doctor.ts
+function sectionProblems(text, path) {
+  const out = [];
+  const parsers = [
+    ["intact", (t) => parseConfig(t, path)],
+    ["migrations", parseConfig2],
+    ["rollcall", parseConfig4],
+    ["owners", parseConfig3]
+  ];
+  for (const [slug, parse4] of parsers) {
+    try {
+      parse4(text);
+    } catch (e) {
+      out.push(`${slug}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  out.push(...parsePolicy(text).warnings.map((w) => `evidence: ${w}`));
+  return out;
+}
 function runDoctor(dir) {
   const root = repoRoot(dir);
   const missing = [];
@@ -22353,18 +22592,21 @@ function runDoctor(dir) {
     return [s, { installed: files.length > 0, files }];
   }));
   const installed = PRODUCT_SLUGS.filter((s) => checks[s].installed);
-  const kindOf = (f) => {
+  const kindOf2 = (f) => {
     try {
       return repoPathKind(root, f);
     } catch {
       return "unsafe";
     }
   };
-  const path = [SUITE.configFile, SUITE.configFileAlt].find((f) => kindOf(f));
+  const path = [SUITE.configFile, SUITE.configFileAlt].find((f) => kindOf2(f));
   let config2 = { path: path ?? null, ok: true };
   if (path) {
     try {
-      parseConfigDoc(readRepoFile(root, path), path);
+      const text = readRepoFile(root, path);
+      parseConfigDoc(text, path);
+      const problems = text ? sectionProblems(text, path) : [];
+      if (problems.length) throw new Error(problems.join("; "));
     } catch (e) {
       config2 = { path, ok: false, error: e instanceof Error ? e.message : String(e) };
       missing.push(`${path} cannot be used: ${config2.error}`);
@@ -22372,16 +22614,18 @@ function runDoctor(dir) {
   }
   const token = githubToken();
   const repo = githubRepo(root) ?? null;
-  const codeowners = [".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"].find((f) => kindOf(f) === "file") ?? null;
+  const codeowners = codeownersIn(root);
+  const migrations2 = installed.includes("migrations") ? migrationsFacts(root) : void 0;
   if (!installed.length && workflowsOk) missing.push("No checks are installed. Run: mainfast init");
   if (!repo) missing.push("No GitHub origin remote, so audit cannot read the repository through the GitHub API.");
   if (!token) missing.push("No GITHUB_TOKEN or GH_TOKEN: audit rollcall needs one for a private repository, and audit owners runs only the offline lint.");
+  if (migrations2 && !migrations2.roots.length) missing.push(nothingToMigrate(migrations2));
   if (installed.includes("owners") && !codeowners) missing.push("Owners is installed but there is no CODEOWNERS file. Add .github/CODEOWNERS.");
   const ok = config2.ok && workflowsOk && installed.length > 0;
-  const json = { schema: SCHEMA, command: "doctor", ok, repo: root, github_repo: repo, checks, config: config2, codeowners, token: { present: Boolean(token), source: token?.name ?? null }, missing, hosted_app: hostedAppUrl() };
+  const json = { schema: SCHEMA, command: "doctor", ok, repo: root, github_repo: repo, checks, config: config2, codeowners, migrations: migrations2 ? { checked: migrations2.roots.length > 0, roots: migrations2.roots, unsupported: migrations2.unsupported } : null, token: { present: Boolean(token), source: token?.name ?? null }, missing, hosted_app: hostedAppUrl() };
   const lines = [
     ...PRODUCT_SLUGS.map((s) => `${checks[s].installed ? "installed" : "missing  "}  ${s}${checks[s].installed ? `  (${checks[s].files.join(", ")})` : ""}`),
-    `config     ${path ? config2.ok ? `${path} parses` : `${path} does not parse` : "none (defaults apply)"}`,
+    `config     ${path ? config2.ok ? `${path} parses, every section valid` : `${path} has errors` : "none (defaults apply)"}`,
     `token      ${token ? `set (${token.name})` : "not set"}`,
     ...missing.length ? ["", "To do:", ...missing.map((m) => `- ${m}`)] : []
   ];
@@ -22389,8 +22633,8 @@ function runDoctor(dir) {
 }
 
 // src/mcp.ts
-var import_node_fs12 = require("node:fs");
-var import_node_path9 = require("node:path");
+var import_node_fs13 = require("node:fs");
+var import_node_path10 = require("node:path");
 var import_node_url = require("node:url");
 
 // ../node_modules/zod/v4/core/util.js
@@ -27293,8 +27537,8 @@ var contributors = {
 function aggregateChecks(schema) {
   const agg = {};
   const def = schema._zod.def;
-  const list5 = schema._zod.traits.has("$ZodCheck") ? [schema, ...def.checks ?? []] : def.checks ?? [];
-  for (const ch of list5)
+  const list6 = schema._zod.traits.has("$ZodCheck") ? [schema, ...def.checks ?? []] : def.checks ?? [];
+  for (const ch of list6)
     contributors[ch._zod.def.check]?.(agg, ch._zod.def);
   const bag = schema._zod.bag;
   if (bag.minimum !== void 0)
@@ -32237,17 +32481,17 @@ var TOOLS = [
     annotations: { readOnlyHint: true, openWorldHint: true }
   }
 ];
-var inside = (base, path) => path === base || path.startsWith(base.endsWith(import_node_path9.sep) ? base : base + import_node_path9.sep);
+var inside = (base, path) => path === base || path.startsWith(base.endsWith(import_node_path10.sep) ? base : base + import_node_path10.sep);
 function allowedBases(cwd, roots) {
-  let own2 = (0, import_node_fs12.realpathSync)(cwd);
+  let own2 = (0, import_node_fs13.realpathSync)(cwd);
   try {
-    own2 = (0, import_node_fs12.realpathSync)(repoRoot(cwd));
+    own2 = (0, import_node_fs13.realpathSync)(repoRoot(cwd));
   } catch {
   }
   const out = [own2];
   for (const uri of roots) {
     try {
-      out.push((0, import_node_fs12.realpathSync)((0, import_node_url.fileURLToPath)(uri)));
+      out.push((0, import_node_fs13.realpathSync)((0, import_node_url.fileURLToPath)(uri)));
     } catch {
     }
   }
@@ -32258,11 +32502,11 @@ function checkRepoPath(given, cwd, roots) {
   const bases = allowedBases(cwd, roots);
   let real;
   try {
-    real = (0, import_node_fs12.realpathSync)((0, import_node_path9.resolve)(cwd, given));
+    real = (0, import_node_fs13.realpathSync)((0, import_node_path10.resolve)(cwd, given));
   } catch {
     throw new CliError(`repo_path does not exist: ${given}`);
   }
-  const top = (0, import_node_fs12.realpathSync)(repoRoot(real));
+  const top = (0, import_node_fs13.realpathSync)(repoRoot(real));
   if (!bases.some((b) => inside(b, real)) || !bases.some((b) => inside(b, top))) throw new CliError(`repo_path is outside the working directory and the client's roots: ${given}`);
   return real;
 }

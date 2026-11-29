@@ -2,7 +2,7 @@
 // The comment is ours only if it starts with the marker AND was written by the identity we post
 // as (`comment-author` input, else GET /user, else github-actions[bot]); a marker pasted into
 // anyone else's comment is ignored, never edited or followed.
-import { findOwnComment, type GitHub } from '@mainfast/shared/github';
+import { findOwnComment, GitHubError, type GitHub } from '@mainfast/shared/github';
 import { COMMENT_MARKER, PRODUCT } from './brand.js';
 import { toMarkdown, type MarkdownOptions } from './report.js';
 import type { OwnersReport } from './types.js';
@@ -36,4 +36,31 @@ export async function publishComment(
   if (!mine || mine.body === RESOLVED_BODY) return 'none';
   await gh.request('PATCH', `${base}/comments/${mine.id}`, { body: RESOLVED_BODY });
   return 'resolved';
+}
+
+export type CheckRunResult = 'created' | 'refused';
+
+/**
+ * The check run named PRODUCT on the PR head, so the name `init` tells people to require
+ * exists on every PR. Needs `checks: write`; without it (or on a fork PR's read-only token) the
+ * job's own result still stands and this returns 'refused'.
+ */
+export async function publishCheckRun(gh: GitHub, owner: string, repo: string, headSha: string, report: OwnersReport, failed: boolean, o: MarkdownOptions = {}): Promise<CheckRunResult> {
+  const errors = report.findings.filter((f) => f.severity === 'error').length;
+  const warnings = report.findings.filter((f) => f.severity === 'warning').length;
+  const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+  const title = report.findings.length ? `${plural(errors, 'error')}, ${plural(warnings, 'warning')}` : 'Every changed file has a code owner';
+  try {
+    await gh.request('POST', `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/check-runs`, {
+      name: PRODUCT,
+      head_sha: headSha,
+      status: 'completed',
+      conclusion: failed ? 'failure' : report.findings.length ? 'neutral' : 'success',
+      output: { title, summary: toMarkdown(report, o).slice(0, 65000) },
+    });
+    return 'created';
+  } catch (e) {
+    if (e instanceof GitHubError && [403, 404, 422].includes(e.status)) return 'refused';
+    throw e;
+  }
 }

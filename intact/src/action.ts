@@ -4,8 +4,8 @@
 // push:         checks merge commits in before..after (new branch: <main>..after).
 // Config: `.mainfast.yml` as committed at the base (PR base commit, or the main branch for
 // a push), so a pull request cannot loosen its own check; `extends:` is applied.
-// Reports via a check run when the token may create one (checks: write), and
-// always via the job summary; falls back to workflow-command annotations.
+// Reports via a check run on every run (also with no merge commits) when the token may create
+// one (checks: write), and always via the job summary; falls back to workflow-command annotations.
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -107,7 +107,9 @@ async function postCheckRun(gh: GitHub, repo: string, headSha: string, report: C
   const reportable = s.findings.error + s.findings.warning > 0;
   const title = failed || reportable
     ? `${count(s.findings.error, "error")}, ${count(s.findings.warning, "warning")} in ${count(s.withFindings, "merge commit")}`
-    : `${count(s.merges, "merge commit")} intact`;
+    : s.merges === 0
+      ? "No merge commits, nothing to check"
+      : `${count(s.merges, "merge commit")} intact`;
   const summary = (formatMarkdown(report) + (notice ? `\n\n${notice}\n` : "")).slice(0, 65000);
   const first = annotations.slice(0, 50);
   let created: { id: number; html_url?: string };
@@ -202,8 +204,10 @@ export async function runAction(): Promise<number> {
       : `These findings are below \`fail-on: ${failOn}\`, so they did not fail the job.`;
   appendSummary(formatMarkdown(report) + (enforcement ? `\n\n${enforcement}\n` : ""));
 
+  // Posted on every run, also with no merge commits, so the check can be made required: a check
+  // run that only appears when there is something to check would block every ordinary PR.
   let posted = false;
-  if (useCheckRun !== "false" && token && repo && report.merges.length > 0) {
+  if (useCheckRun !== "false" && token && repo) {
     try {
       posted = await postCheckRun(gh, repo, target.headSha, report, failed, enforcement || undefined);
     } catch (e) {

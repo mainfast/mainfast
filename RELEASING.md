@@ -2,7 +2,15 @@
 
 A release is a tag `vX.Y.Z` on `main`. Pushing the tag runs
 [`.github/workflows/release.yml`](.github/workflows/release.yml), which publishes the `mainfast`
-CLI to npm. The five Actions are released from the same commit into their own repositories.
+CLI to npm. The five Actions are released into their own repositories first, because `init`
+writes their release commits into users' workflows ([`cli/src/pins.json`](cli/src/pins.json)).
+
+The order:
+
+1. [Prepare](#release-the-npm-package) the version and changelog, merge.
+2. [Release the Actions](#release-the-actions) from that commit of `main`.
+3. [Pin](#pin-the-actions-in-init) their release commits in `cli/src/pins.json`, merge.
+4. [Tag](#release-the-npm-package) that merge commit: npm publishes the CLI.
 
 ## One-time setup on npmjs.com
 
@@ -33,7 +41,8 @@ Each published version gets a provenance statement that links it to the workflow
    In [CHANGELOG.md](CHANGELOG.md), change `## X.Y.Z (unreleased)` to `## X.Y.Z (YYYY-MM-DD)`.
 2. Run `npm run all`, commit with the rebuilt `dist/` bundles, open a pull request and merge it
    once CI passes. `main` takes changes only through pull requests.
-3. Tag the merge commit on `main` and push the tag:
+3. Release the Actions and pin them (the two sections below), then tag the pin's merge commit on
+   `main` and push the tag:
 
    ```bash
    git switch main && git pull
@@ -41,7 +50,8 @@ Each published version gets a provenance statement that links it to the workflow
    ```
 
 4. The **Release** workflow checks that the tag is on `main`, that `cli/package.json` has the
-   tag's version and that the version is not on npm yet. It then runs `npm ci` and `npm run all`,
+   tag's version, that `cli/src/pins.json` pins each action repository's `vX.Y.Z` tag and that
+   the version is not on npm yet. It then runs `npm ci` and `npm run all`,
    packs the CLI with the full [LICENSE](LICENSE) text and runs
    `npm publish --provenance --access public`.
 
@@ -59,7 +69,7 @@ and the package's `prepack` script copies the root `LICENSE` in while npm packs
 
 The maintainers' private release tooling lays out and pushes the five action repositories
 (`mainfast/intact`, `mainfast/migrations`, `mainfast/rollcall`, `mainfast/owners`,
-`mainfast/evidence`) from the tagged commit:
+`mainfast/evidence`) from the merged release commit on `main`:
 
 1. `cut-public.mjs <dir>` copies what goes public and checks it. Every check must pass.
 2. `sync-action-repos.sh <dir>` commits and pushes the cut into the five action repositories.
@@ -70,10 +80,24 @@ The maintainers' private release tooling lays out and pushes the five action rep
    git push origin vX.Y.Z && git push -f origin v0
    ```
 
-4. In this repository, move `v0` to the release tag too:
+4. Once the CLI is tagged (step 3 above), move `v0` in this repository to the release tag too:
 
    ```bash
    git tag -f v0 vX.Y.Z && git push -f origin v0
    ```
 
-Workflows that use `@v0` pick up the new release on their next run.
+Workflows that use `@v0` pick up the new release on their next run. Workflows written by `init`
+pin a release commit and change only when the repository changes them.
+
+## Pin the actions in init
+
+On a branch, write each action repository's new `vX.Y.Z` commit into `cli/src/pins.json`
+(`version` without the `v`), and the same table in [README.md](README.md#pinned-releases):
+
+```bash
+for r in intact migrations rollcall owners evidence; do git ls-remote https://github.com/mainfast/$r.git refs/tags/vX.Y.Z; done
+```
+
+Run `npm run all` and merge. This changes only the CLI and the README, so a cut of the tag gives
+the action repositories the same files they already have (`sync-action-repos.sh` says
+"no change" for each).

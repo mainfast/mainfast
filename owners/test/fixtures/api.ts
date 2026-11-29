@@ -23,6 +23,8 @@ const teamRepo = (permissions: Record<string, boolean>, role_name: string) => ({
   body: { id: 1, full_name: 'acme/app', role_name, permissions },
 });
 const reviews: Record<string, number> = { alice: 4, dave: 0, bob: 1, carol: 2 };
+/** PRs opened in the window (searched only for an owner with no reviews); `erin` only authors. */
+const authored: Record<string, number> = { erin: 3 };
 
 export function acmeRoutes(extra: Record<string, MockRoute> = {}): Record<string, MockRoute> {
   return {
@@ -50,8 +52,9 @@ export function acmeRoutes(extra: Record<string, MockRoute> = {}): Record<string
     [`GET /orgs/acme/teams/readers/repos/acme/app`]: teamRepo({ admin: false, maintain: false, push: false, triage: false, pull: true }, 'read'),
     'GET /search/issues': ({ path }) => {
       const q = decodeURIComponent(new URL(`http://x${path}`).searchParams.get('q') ?? '');
-      const login = q.match(/reviewed-by:(\S+)/)?.[1] ?? '';
-      return { body: { total_count: reviews[login] ?? 0, incomplete_results: false, items: [] } };
+      const login = q.match(/reviewed-by:(\S+)/)?.[1];
+      const total = login !== undefined ? (reviews[login] ?? 0) : (authored[q.match(/author:(\S+)/)?.[1] ?? ''] ?? 0);
+      return { body: { total_count: total, incomplete_results: false, items: [] } };
     },
     [`GET ${R}/codeowners/errors`]: {
       body: {

@@ -5,7 +5,8 @@ import { dirname, join } from "node:path";
 import { readRepoFile, repoPathKind } from "@mainfast/shared/repo-file";
 import { PRODUCT_SLUGS, product, SUITE, type ProductSlug } from "@mainfast/shared/brand";
 import { CliError, repoRoot, SCHEMA, type Result } from "./common.ts";
-import { STARTER_CONFIG, WORKFLOWS, workflowPath } from "./templates.ts";
+import { codeownersIn, migrationsFacts, nothingToMigrate, otherWorkflowNames } from "./facts.ts";
+import { PINS, STARTER_CONFIG, WORKFLOWS, workflowPath } from "./templates.ts";
 
 export interface InitOptions {
   dir: string;
@@ -34,14 +35,31 @@ export function installedIn(root: string, slug: ProductSlug): string[] {
     .map((f) => `${rel}/${f}`);
 }
 
-function nextSteps(slugs: readonly ProductSlug[]): string[] {
+/** Next steps that hold for this repository: only names that will exist, only advice that applies. */
+export function nextSteps(root: string, slugs: readonly ProductSlug[]): string[] {
   const steps = ["Review the new files, commit them and open a pull request. Nothing has been pushed."];
-  const required = slugs.filter((s) => s !== "rollcall" && s !== "migrations").map((s) => `"${product(s).checkName}"`);
+  // Each of these is posted on every pull request, so requiring it never leaves a PR waiting.
+  const required: string[] = [];
+  if (slugs.includes("owners")) required.push(`"${product("owners").checkName}" (or the job "owners")`);
+  if (slugs.includes("evidence")) required.push(`"${product("evidence").checkName}"`);
   if (slugs.includes("migrations")) required.push(`"${product("migrations").statusContext ?? "mainfast/migrations"}"`);
   if (required.length) steps.push(`To block merges on findings, make ${required.join(", ")} required in branch protection or a ruleset.`);
-  if (slugs.includes("evidence")) steps.push(`Evidence: set workflows: [CI] in ${workflowPath("evidence")} to the name of your test workflow.`);
+  if (slugs.includes("intact"))
+    steps.push(
+      `Intact is report-only as installed: on a finding its check run is neutral, which GitHub counts as passing. To block on dropped changes, set fail-on: error in ${workflowPath("intact")}, then make "${product("intact").checkName}" required too (it is posted on every pull request).`,
+    );
+  if (slugs.includes("evidence")) {
+    const names = otherWorkflowNames(root);
+    if (!names.includes("CI"))
+      steps.push(`Evidence: set workflows: [CI] in ${workflowPath("evidence")} to the name of your test workflow${names.length ? ` (this repository has ${names.map((n) => `"${n}"`).join(", ")})` : ""}.`);
+  }
   if (slugs.includes("rollcall")) steps.push("Rollcall runs weekly and keeps one tracking issue open while it finds problems. After you change a ruleset, run it by hand from the Actions tab.");
-  if (slugs.includes("owners")) steps.push("Owners needs a CODEOWNERS file; until you add one, every run reports it as missing.");
+  if (slugs.includes("owners") && !codeownersIn(root)) steps.push("Owners needs a CODEOWNERS file; until you add one, every run reports it as missing.");
+  if (slugs.includes("migrations")) {
+    const m = migrationsFacts(root);
+    if (m && !m.roots.length) steps.push(nothingToMigrate(m));
+  }
+  steps.push(`Each workflow pins its ${SUITE.name} action to the commit of the v${PINS.version} release. To follow every v0 release instead, change that ref to v0 (for example ${product("intact").actionRef}).`);
   return steps;
 }
 
@@ -78,8 +96,10 @@ export function runInit(opts: InitOptions): Result {
   if (repoPathKind(root, SUITE.configFileAlt)) skipped.push({ path: SUITE.configFile, reason: `${SUITE.configFileAlt} already exists` });
   else place(SUITE.configFile, STARTER_CONFIG);
 
-  const steps = nextSteps(slugs);
-  const json = { schema: SCHEMA, command: "init", ok: true, repo: root, dry_run: Boolean(opts.dryRun), checks: slugs, written, overwritten, unchanged, skipped, next_steps: steps, hosted_app: hostedAppUrl() };
+  const steps = nextSteps(root, slugs);
+  // A dry run lists files under would_write / would_overwrite: nothing is under written.
+  const files = opts.dryRun ? { written: [], overwritten: [], would_write: written, would_overwrite: overwritten } : { written, overwritten };
+  const json = { schema: SCHEMA, command: "init", ok: true, repo: root, dry_run: Boolean(opts.dryRun), checks: slugs, ...files, unchanged, skipped, next_steps: steps, pinned: { version: PINS.version, actions: Object.fromEntries(slugs.map((s) => [s, PINS.actions[s]])) }, hosted_app: hostedAppUrl() };
   const verb = opts.dryRun ? "would write" : "wrote";
   const lines = [
     ...written.map((f) => `${verb}  ${f}`),

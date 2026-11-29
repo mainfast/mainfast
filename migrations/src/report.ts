@@ -1,6 +1,6 @@
 import { DOCS_URL, PRODUCT } from './brand.js';
 import type { MigrationsReport } from './engine.js';
-import type { Finding } from './types.js';
+import { FRAMEWORKS, type Finding } from './types.js';
 import { mdCell, mdCode, mdInline, mdText } from '@mainfast/shared/markdown';
 
 const plural = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? "" : "s"}`;
@@ -18,7 +18,9 @@ export function toMarkdown(r: MigrationsReport, opts: { title?: string } = {}): 
   lines.push(`### ${opts.title ?? PRODUCT}`);
   lines.push('');
   if (!r.roots.length) {
-    lines.push('No migrations found for a supported framework.');
+    lines.push(`**Nothing was checked:** no migrations found for a supported framework (${FRAMEWORKS.join(', ')}).`);
+    if (r.unsupported?.length) lines.push('', `Found ${r.unsupported.map((u) => mdInline(u, 200)).join(', ')}, which ${PRODUCT} does not read yet.`);
+    lines.push('', `If your migrations live elsewhere, set \`migrations.paths\` in \`.mainfast.yml\`. [docs](${DOCS_URL})`);
     return lines.join('\n');
   }
   lines.push(
@@ -50,11 +52,16 @@ export function toText(r: MigrationsReport): string {
   const out: string[] = [];
   out.push(`${PRODUCT}: ${r.head.ref} (${short(r.head.sha)}) -> ${r.main.ref} (${short(r.main.sha)}), merge-base ${short(r.mergeBase)}`);
   for (const x of r.roots) out.push(`  checked ${x.framework} ${x.root}${x.touched ? ' (changed)' : ''}`);
+  if (!r.roots.length) {
+    out.push(`  nothing checked: no migrations found for a supported framework (${FRAMEWORKS.join(', ')})`);
+    for (const u of r.unsupported ?? []) out.push(`  found ${u}, which ${PRODUCT} does not read yet`);
+    out.push('  if your migrations live elsewhere, set migrations.paths in .mainfast.yml');
+  }
   for (const f of r.findings) {
     out.push(`${f.severity.toUpperCase()} ${f.framework} ${f.root} [${f.code}] ${f.message}`);
     if (f.hint) out.push(`  fix: ${f.hint}`);
   }
   for (const f of r.preExisting) out.push(`note (already on main) ${f.framework} ${f.root} [${f.code}] ${f.message}`);
-  out.push(r.ok ? 'ok' : 'FAILED');
+  out.push(r.ok ? (r.roots.length ? 'ok' : 'ok (nothing checked)') : 'FAILED');
   return out.join('\n');
 }

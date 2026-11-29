@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.3.0 (2026-11-29)
+
+Fixes from setting Mainfast up on a real repository. Every check that `init` tells you to require is now posted on every pull request, so requiring it never leaves an ordinary PR waiting.
+
+- `mainfast init` pins each Mainfast action to the full commit SHA of the release it ships with, with the tag as a comment (`mainfast/intact@<sha> # v0.3.0`), like the third-party actions in the templates. A comment above each line says how to follow every v0 release with `@v0` instead.
+- `init` next steps: only names that exist on every PR (`Mainfast Owners` or the job `owners`, `Mainfast Evidence`, `mainfast/migrations`). Intact is listed apart: it is report-only as installed, so it says to set `fail-on: error` before requiring `Mainfast Intact`. The CODEOWNERS step appears only when there is no CODEOWNERS file, the Evidence `workflows: [CI]` step only when no workflow is called `CI` (it names the ones there are), and a step says when Migrations finds nothing to check.
+- `init --dry-run --json` lists files under `would_write` and `would_overwrite`; `written` and `overwritten` stay empty, since nothing is written.
+- Workflow files written by `init` no longer start with "# Copy to …". The example workflows are named `Mainfast Rollcall`, `Mainfast Owners` and `Mainfast Evidence` (were "Required-check audit", "Code owners" and "Evidence"), so they group in the Actions tab. Job ids and check names are unchanged.
+- `mainfast doctor` runs each check's own reading of its section, so a mistyped key such as `owners.requireOwner` is reported instead of "parses". It warns when Migrations is installed but finds no migrations it can read.
+
+Intact:
+
+- The `Mainfast Intact` check run is posted on every run, with `success` ("No merge commits, nothing to check") on a PR without merge commits. Before, it was only posted when there were merge commits, so requiring it blocked every ordinary PR.
+- The example workflow runs on `pull_request` only. The `push` trigger ran the check a second time for the same commit on a branch with a PR; it is still there as a comment for branches without one.
+
+Owners:
+
+- Posts a `Mainfast Owners` check run on each PR (needs `checks: write`, now in the example workflow; input `check-run: false` turns it off). Without the permission the job result still stands.
+- A file the PR adds together with the CODEOWNERS line that owns it is a warning (`owned-after-merge`), not an error, as the comment already said "owned once merged". Paths the PR's CODEOWNERS does not cover stay errors.
+- A PR from a branch of the same repository counts as trusted whatever `author_association` says. The event payload says `CONTRIBUTOR` for an org member whose membership is private, so an org admin's PR read as "from a fork or an author without write access".
+- `dormant-owner` also counts PRs the owner opened, so the only maintainer of a repository, who cannot review their own PRs, is not reported as dormant.
+
+Migrations:
+
+- TypeORM: `<13-digit timestamp>-Name.ts` migration classes. `duplicate-name` and `name-without-timestamp` are errors (TypeORM refuses to load them), `duplicate-timestamp` is a warning, and `out-of-order` is a warning by default (TypeORM still runs an older migration).
+- When no migrations of a supported framework are found, the CLI says "nothing checked", the comment says "Nothing was checked" and the commit status says "No migrations found for a supported framework: nothing checked" instead of "Migrations consistent with main". The report has `checked: false` and names a tool it does not read (Knex, Sequelize, Liquibase, Ecto, golang-migrate or dbmate) under `unsupported`.
+
 ## 0.2.0 (2026-11-27)
 
 - Licence: from this version on, the code is under FSL-1.1-ALv2 (Functional Source License, Version 1.1, Apache 2.0 Future License). Versions released before 27 November 2026 (v0.1.3 and earlier) stay MIT.

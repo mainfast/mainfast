@@ -7746,7 +7746,14 @@ var OwnersApi = class {
    * backoff, and at most `maxSearches` requests are made per run. undefined = not checked.
    */
   reviewsSince(login, since) {
-    return this.memo(`reviews:${login.toLowerCase()}:${since}`, async () => {
+    return this.searchCount("reviewed-by", login, since);
+  }
+  /** PRs in this repo the user opened that were updated since `since` (same search budget as reviewsSince). */
+  authoredSince(login, since) {
+    return this.searchCount("author", login, since);
+  }
+  searchCount(qualifier, login, since) {
+    return this.memo(`${qualifier}:${login.toLowerCase()}:${since}`, async () => {
       const s = this.search;
       for (let attempt = 0; ; attempt++) {
         if (s.stopped || s.made >= this.maxSearches) {
@@ -7762,7 +7769,7 @@ var OwnersApi = class {
         if (wait > 0) await this.sleep(wait);
         s.made++;
         try {
-          const q = `repo:${this.owner}/${this.repo} type:pr reviewed-by:${login} updated:>=${since}`;
+          const q = `repo:${this.owner}/${this.repo} type:pr ${qualifier}:${login} updated:>=${since}`;
           const r = await this.gh.request("GET", `/search/issues?q=${enc2(q)}&per_page=1`);
           const remaining = Number(r.headers.get("x-ratelimit-remaining") ?? NaN);
           const reset = Number(r.headers.get("x-ratelimit-reset") ?? NaN);
@@ -8211,6 +8218,7 @@ function matchesAny(path, globs) {
 var plural = (n, noun) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 var FIXES = {
   "unowned-files": "Add a CODEOWNERS line for these paths (see the suggested lines), or list them under `owners.ignore`.",
+  "owned-after-merge": "Nothing to do: the CODEOWNERS line in this PR covers these paths once merged. Until then GitHub requests no code owner review for them.",
   "unknown-user": "The account was deleted or renamed: put the current login or a team in its place.",
   "owner-left-org": "Remove the owner or replace them with a current member or team.",
   "owner-no-write": "Give the owner write access (directly or through a team), or replace them; GitHub skips owners without write.",
@@ -8418,8 +8426,10 @@ async function dormancy(statuses, api, cfg, days, now, org) {
   const start = candidates.length ? week % candidates.length : 0;
   const order = [...candidates.slice(start), ...candidates.slice(0, start)];
   for (const st of order) {
-    if (st.kind === "user") st.reviews = await api.reviewsSince(st.owner.slice(1), since);
-    else {
+    if (st.kind === "user") {
+      st.reviews = await api.reviewsSince(st.owner.slice(1), since);
+      if (st.reviews === 0) st.authored = await api.authoredSince(st.owner.slice(1), since);
+    } else {
       const members = await api.teamMembers(st.owner.split("/")[1].toLowerCase());
       let total = 0;
       let complete = true;
@@ -8436,7 +8446,7 @@ async function dormancy(statuses, api, cfg, days, now, org) {
 function dormantFindings(co, statuses, days) {
   const out = [];
   for (const st of statuses) {
-    if (st.reviews !== 0) continue;
+    if (st.reviews !== 0 || (st.authored ?? 0) > 0) continue;
     const lines = co.rules.filter((r) => r.owners.some((o) => key(o) === key(st.owner))).map((r) => r.line);
     out.push({
       code: st.kind === "team" ? "dormant-team" : "dormant-owner",
@@ -8444,7 +8454,7 @@ function dormantFindings(co, statuses, days) {
       scope: "current",
       owner: st.owner,
       line: lines[0],
-      message: `\`${st.owner}\` (${co.path} line${lines.length > 1 ? "s" : ""} ${lines.join(", ")}) has not reviewed a PR in this repository in ${days} days`
+      message: `\`${st.owner}\` (${co.path} line${lines.length > 1 ? "s" : ""} ${lines.join(", ")}) has not ${st.kind === "user" ? "reviewed or opened" : "reviewed"} a PR in this repository in ${days} days`
     });
   }
   return out;
@@ -8562,13 +8572,28 @@ async function auditOwners(input) {
       }
       findings.push(...pFindings);
       report.ownedAfterMerge = report.unowned.filter((f) => (ruleFor(pco, f)?.owners ?? []).some(effective));
+      const unownedFinding = findings.find((f) => f.code === "unowned-files" && f.scope === "current");
+      if (unownedFinding && unownedFinding.severity === "error" && report.ownedAfterMerge.length) {
+        const after = new Set(report.ownedAfterMerge);
+        const still = report.unowned.filter((f) => !after.has(f));
+        const ownedLater = report.unowned.filter((f) => after.has(f));
+        findings.splice(findings.indexOf(unownedFinding), 1);
+        if (still.length) findings.push({ ...unownedFinding, message: unownedFinding.message.replace(/^\d+ changed files? (has|have)/, `${plural(still.length, "changed file")} ${still.length === 1 ? "has" : "have"}`), paths: still });
+        findings.push({
+          code: "owned-after-merge",
+          severity: "warning",
+          scope: "current",
+          message: `${plural(ownedLater.length, "changed file")} ${ownedLater.length === 1 ? "has" : "have"} no code owner on \`${input.ref ?? "the base branch"}\` yet, but this PR's \`${pco.path}\` owns ${ownedLater.length === 1 ? "it" : "them"} once merged (GitHub requests no code owner review for ${ownedLater.length === 1 ? "it" : "them"} on this PR)`,
+          paths: ownedLater
+        });
+      }
     }
   }
   if (checker && api && untrusted) {
     report.orgChecks = "untrusted-pr";
     if (checker.publicOnly)
       notes.push(
-        `This PR comes from a fork or from an author without write access, so owners were checked for public account existence only: team, org membership and repository access checks (and GitHub's own CODEOWNERS errors) would show private org data to the PR author. ${plural(checker.publicOnly, "owner")} count as valid here; the scheduled audit checks them in full.`
+        `This PR comes from a fork, so owners were checked for public account existence only: team, org membership and repository access checks (and GitHub's own CODEOWNERS errors) would show private org data to the PR author. ${plural(checker.publicOnly, "owner")} count as valid here; the scheduled audit checks them in full.`
       );
     report.owners = [...checker.statuses.values()];
   } else if (checker && api) {
@@ -8664,11 +8689,10 @@ async function loadAudit(api, ref) {
   return { ref, files: tree.paths, truncated: tree.truncated, codeowners: await codeownersAt(api, ref), notes: [] };
 }
 var touchesCodeowners = (files) => files.some((f) => CODEOWNERS_LOCATIONS.includes(f.filename) || f.previous_filename !== void 0 && CODEOWNERS_LOCATIONS.includes(f.previous_filename));
-var TRUSTED_ASSOCIATIONS = ["OWNER", "MEMBER", "COLLABORATOR"];
 function isTrustedPr(pr) {
   const head = pr?.head?.repo?.full_name;
   const base = pr?.base?.repo?.full_name;
-  return Boolean(head && base && head.toLowerCase() === base.toLowerCase() && TRUSTED_ASSOCIATIONS.includes(String(pr?.author_association ?? "")));
+  return Boolean(head && base && head.toLowerCase() === base.toLowerCase());
 }
 async function loadPr(api, pr) {
   const files = await api.prFiles(pr.number);
@@ -8806,7 +8830,7 @@ function toMarkdown(r, o = {}) {
       );
     out.push("");
   }
-  const current = r.findings.filter((f) => f.scope === "current" && !(r.mode === "pr" && f.code === "unowned-files"));
+  const current = r.findings.filter((f) => f.scope === "current" && !(r.mode === "pr" && (f.code === "unowned-files" || f.code === "owned-after-merge")));
   if (current.length) out.push(...table(current), "");
   if (r.proposed) {
     const proposed = r.findings.filter((f) => f.scope === "proposed");
@@ -8827,7 +8851,7 @@ function toText(r) {
   const out = [t(`${PRODUCT}: ${r.repository}${r.pr ? ` #${r.pr}` : ""} \u2014 ${headline(r)}`)];
   for (const f of r.findings) {
     out.push(t(`${f.severity.toUpperCase()} [${f.code}]${f.scope === "proposed" ? " (this PR)" : ""} ${f.message}${f.preexisting ? " (already on the base branch)" : ""}`));
-    if (f.code === "unowned-files" && f.paths) for (const p of f.paths.slice(0, MAX_PATHS)) out.push(`  ${t(p)}`);
+    if ((f.code === "unowned-files" || f.code === "owned-after-merge") && f.paths) for (const p of f.paths.slice(0, MAX_PATHS)) out.push(`  ${t(p)}`);
     if (f.hint) out.push(t(`  fix: ${f.hint}`));
   }
   for (const n of r.notes) out.push(t(`note: ${n}`));

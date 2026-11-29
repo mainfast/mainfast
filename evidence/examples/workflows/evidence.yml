@@ -11,7 +11,7 @@
 #    artifact is data the PR's CI run produced: parsed, never executed.
 # Make the "Mainfast Evidence" check required in your ruleset to gate merges on it.
 # Never put ${{ github.event.* }} text (branch names, titles, commit messages) into a `run:` step.
-name: Evidence
+name: Mainfast Evidence
 
 on:
   pull_request:

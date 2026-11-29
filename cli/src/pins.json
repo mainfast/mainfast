@@ -1,0 +1,11 @@
+{
+  "_comment": "The release commit of each action repository, written into the workflows `init` installs. Updated at each release once the action repositories are tagged (see RELEASING.md).",
+  "version": "0.2.0",
+  "actions": {
+    "intact": "1a8569148a4efb31e7ce07d763e8291eb31a328c",
+    "migrations": "433b1d8ed4499af005173833b9d3598d62e3b8ca",
+    "rollcall": "6147ecb71e9e339d8e0b037a3525cabeaa2f9aca",
+    "owners": "341f1f6bf9c1fee1b890bed9af24d2675e738bb6",
+    "evidence": "2d229f5478e28b8c9a0a231d201a796c888af1de"
+  }
+}

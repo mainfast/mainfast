@@ -5,6 +5,7 @@ import { drizzle } from './drizzle.js';
 import { flyway } from './flyway.js';
 import { prisma } from './prisma.js';
 import { rails } from './rails.js';
+import { typeorm } from './typeorm.js';
 
-export const frameworks: Record<FrameworkId, Framework> = { alembic, django, prisma, rails, flyway, drizzle };
-export { alembic, django, drizzle, flyway, prisma, rails };
+export const frameworks: Record<FrameworkId, Framework> = { alembic, django, prisma, rails, flyway, drizzle, typeorm };
+export { alembic, django, drizzle, flyway, prisma, rails, typeorm };

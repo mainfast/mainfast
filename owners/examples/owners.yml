@@ -2,7 +2,7 @@
 # No checkout step: Owners reads CODEOWNERS, .mainfast.yml and the tree through the API at the
 # right refs (the PR's base branch, the PR's head when it edits CODEOWNERS, the default branch
 # for the weekly audit), never from a checkout.
-name: Code owners
+name: Mainfast Owners
 on:
   pull_request: # changed files judged with the base CODEOWNERS; a CODEOWNERS edit is linted on its own
   schedule:
@@ -12,6 +12,7 @@ on:
 permissions:
   contents: read # CODEOWNERS, .mainfast.yml, git tree
   pull-requests: write # PR files + the one sticky comment
+  checks: write # the "Mainfast Owners" check run on each PR
 
 concurrency:
   group: mainfast-owners-${{ github.event.pull_request.number || github.ref }}

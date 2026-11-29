@@ -5,8 +5,9 @@ Create a skill called "mainfast-owners" that checks CODEOWNERS:
 
 1. Run `npx mainfast audit owners --json` from the repository root. With a GitHub origin
    remote and GITHUB_TOKEN or GH_TOKEN it runs the full audit (owners who left or lost write
-   access, missing teams, dead patterns, dormant owners). Without a token, or with
-   `--offline`, it runs the offline lint of the file.
+   access, missing teams, dead patterns, dormant owners) on the default branch's CODEOWNERS
+   as GitHub has it, not on local edits. Without a token, or with `--offline`, it runs the
+   offline lint of the file in the working tree: use that to check an edit before you push.
 2. Summarise the errors first, then the warnings, with the CODEOWNERS line for each.
 3. Suggest the smallest CODEOWNERS edit that fixes each error. Don't apply it unless I ask.
 

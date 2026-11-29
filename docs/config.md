@@ -76,10 +76,10 @@ re-check after a push to main.
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `frameworks` | `auto` or list of `alembic`, `django`, `prisma`, `rails`, `flyway`, `drizzle` | `auto` | Frameworks to run. |
+| `frameworks` | `auto` or list of `alembic`, `django`, `prisma`, `rails`, `flyway`, `drizzle`, `typeorm` | `auto` | Frameworks to run. With none found, the check passes and says that nothing was checked. |
 | `paths` | map framework → directory or list | `{}` | Explicit migration directories; replaces autodetect for that framework. |
 | `ignore` | glob or list | `[]` | Migration directories to skip. |
-| `outOfOrder` | `error` \| `warning` \| `off`, or a map framework → one of those | Rails `warning`, Flyway `warning`, Alembic / Django / Prisma / Drizzle `error` | Severity of an ordering conflict: a branch migration not newer than main's latest (Prisma, Rails, Flyway) or a Drizzle journal fork. One value applies to every framework; a map sets only the frameworks it names, the rest keep their default. Alembic and Django ledgers have no version order: their forks (`multiple-heads`, `multiple-leaves`) are always errors, so their entries currently change nothing. |
+| `outOfOrder` | `error` \| `warning` \| `off`, or a map framework → one of those | Rails `warning`, Flyway `warning`, TypeORM `warning`, Alembic / Django / Prisma / Drizzle `error` | Severity of an ordering conflict: a branch migration not newer than main's latest (Prisma, Rails, Flyway, TypeORM) or a Drizzle journal fork. One value applies to every framework; a map sets only the frameworks it names, the rest keep their default. Alembic and Django ledgers have no version order: their forks (`multiple-heads`, `multiple-leaves`) are always errors, so their entries currently change nothing. |
 | `label` | string | `mainfast: migrations stale` | Label for open PRs that went stale when main moved. |
 
 ```yaml
@@ -107,7 +107,7 @@ run on a feature branch audits with the same policy as the scheduled run. `exten
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `dormantDays` | integer 0–3650 | `180` | Weekly audit: an owner with no PR review in this many days is dormant; `0` turns this off. Never checked on pull requests. |
+| `dormantDays` | integer 0–3650 | `180` | Weekly audit: an owner who has neither reviewed nor opened a PR in this many days is dormant (a team: no review by a member); `0` turns this off. Never checked on pull requests. |
 | `maxSearches` | integer 1–1000 | `100` | Most search API requests per audit for the dormancy check (GitHub allows 30 a minute). A run that hits the cap says so, and the order rotates weekly so later runs cover the rest. |
 | `ignore` | list of globs | `[]` | Paths that need no owner. |
 | `skipOwners` | list | `[]` | Owners not to validate, written as in CODEOWNERS (e.g. `@org/bots`). |

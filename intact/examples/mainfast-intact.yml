@@ -2,10 +2,11 @@
 name: Mainfast Intact
 
 on:
-  pull_request:
-  push:
-    branches-ignore:
-      - main            # your default branch: PR merges into it are clean by construction
+  pull_request:         # posts the "Mainfast Intact" check run on every PR, with or without merge commits
+  # To also check branches that have no pull request, add a push trigger. On a branch with an open
+  # PR it runs the check a second time for the same commit.
+  # push:
+  #   branches-ignore: [main]   # your default branch: PR merges into it are clean by construction
 
 permissions:
   contents: read
@@ -20,7 +21,9 @@ jobs:
           fetch-depth: 0                                   # the check needs both parents and the merge base
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: mainfast/intact@v0
-        # Report-only by default. To fail the job, uncomment `with:` and `fail-on:` (error fails
-        # on dropped changes; warning also fails on evil merges and partial drops).
+        # Report-only by default: findings show as annotations and a neutral check run, which
+        # GitHub counts as passing, so requiring "Mainfast Intact" blocks nothing yet. To block,
+        # uncomment `with:` and `fail-on:` (error fails on dropped changes; warning also fails on
+        # evil merges and partial drops), then make "Mainfast Intact" required.
         # with:
-        #   fail-on: warning
+        #   fail-on: error
