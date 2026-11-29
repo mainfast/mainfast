@@ -8697,10 +8697,13 @@ function oneLine(s) {
 var MD_SPECIAL = /[&<>\\`*_[\]()!#|~]/g;
 var HTML = { "&": "&amp;", "<": "&lt;", ">": "&gt;" };
 function noMentions(s) {
-  return s.replace(/@(?=[A-Za-z0-9])/g, "@\u200B");
+  return s.replace(/@(?=\S)/g, "@\u200B");
+}
+function noAutolinks(s) {
+  return s.replace(/\b(https?|ftp)(?=:\/\/)/gi, "$1\u200B").replace(/\b(www)(?=\.)/gi, "$1\u200B");
 }
 function mdText(s, max = MAX_INLINE) {
-  return noMentions(cap(oneLine(s), max).replace(MD_SPECIAL, (ch) => HTML[ch] ?? `\\${ch}`));
+  return noMentions(noAutolinks(cap(oneLine(s), max).replace(MD_SPECIAL, (ch) => HTML[ch] ?? `\\${ch}`)));
 }
 function mdCode(s, max = MAX_INLINE) {
   const body = cap(oneLine(s), max);

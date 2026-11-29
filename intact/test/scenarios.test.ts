@@ -290,7 +290,7 @@ describe("ignored lockfile", () => {
 });
 
 describe("octopus merge", () => {
-  it("is reported as unsupported without failing", async () => {
+  it("is reported as unsupported and fails closed", async () => {
     const repo = makeRepo();
     repo.write("a.txt", "a\n");
     repo.commit("base");
@@ -306,8 +306,8 @@ describe("octopus merge", () => {
     expect(r.status).toBe("unsupported");
     expect(r.notes[0]).toContain("octopus merge with 3 parents");
     const res = await cli(repo.dir, "check", "HEAD");
-    expect(res.code).toBe(0);
-    expect(res.out).toContain("unsupported");
+    expect(res.code).toBe(2);
+    expect(res.out).toContain("not checked (octopus merge)");
     const range = await cli(repo.dir, "check", "--range", "main..feat", "--json");
     expect(JSON.parse(range.out).summary.unsupported).toBe(1);
   });

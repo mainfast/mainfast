@@ -7699,7 +7699,7 @@ function pickStrategy(git, forced) {
   if (git.versionAtLeast(2, 38)) return "merge-tree";
   return "worktree";
 }
-var DIFF_OPTS = ["--no-color", "--no-ext-diff", "--find-renames", FULL_CONTEXT];
+var DIFF_OPTS = ["--no-color", "--no-ext-diff", "--text", "--no-textconv", "--find-renames", FULL_CONTEXT];
 function autoMergeDiff(git, merge, p1, p2, strategy) {
   if (strategy === "remerge-diff") {
     const text = git.out(["show", "--remerge-diff", "--format=", ...DIFF_OPTS, merge]);
@@ -7715,6 +7715,9 @@ function autoMergeDiff(git, merge, p1, p2, strategy) {
     const conflicted = new Set(parts.slice(1));
     const files = parseDiff(git.out(["diff", ...DIFF_OPTS, tree, merge]));
     return { strategy, files, conflicted };
+  }
+  if (!git.supportsAttrSource()) {
+    throw new Error(`git ${git.version().join(".")} is too old: Intact needs git 2.36 or later to check a merge without the branch's .gitattributes`);
   }
   const dir = (0, import_node_fs.mkdtempSync)((0, import_node_path.join)((0, import_node_os.tmpdir)(), "mainfast-wt-"));
   const wt = (0, import_node_path.join)(dir, "wt");
@@ -7794,7 +7797,7 @@ function scan(a, ref) {
   const wanted = (ref.removed ?? []).map((l) => l.trim()).filter(Boolean);
   if (ref.kind === "any" || wanted.length === 0) return shas[0];
   for (const sha of shas.slice(0, 50)) {
-    const files = parseDiff(a.git.out(["show", "--format=", "--no-color", "--no-ext-diff", "-M", "-U0", sha, "--", ...ref.paths]));
+    const files = parseDiff(a.git.out(["show", "--format=", "--no-color", "--no-ext-diff", "--text", "--no-textconv", "-M", "-U0", sha, "--", ...ref.paths]));
     const removed = new Set(files.flatMap((f) => f.blocks.flatMap((b) => b.removed.map((l) => l.trim()))));
     if (wanted.every((w) => removed.has(w))) return sha;
   }
@@ -8092,6 +8095,8 @@ var GitError = class extends Error {
   status;
   stderr;
 };
+var EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+var ATTR_SENSITIVE = /* @__PURE__ */ new Set(["diff", "show", "merge-tree", "blame", "log", "merge", "add", "write-tree"]);
 var BASE_CONFIG = [
   "-c",
   "core.quotePath=false",
@@ -8104,7 +8109,9 @@ var BASE_CONFIG = [
   "-c",
   "color.ui=false",
   "-c",
-  "rerere.enabled=false"
+  "rerere.enabled=false",
+  "-c",
+  "core.attributesFile=/dev/null"
 ];
 var Git = class {
   constructor(cwd) {
@@ -8113,15 +8120,17 @@ var Git = class {
   cwd;
   versionCache;
   firstParentLines = /* @__PURE__ */ new Map();
+  gitDirCache;
   /** Run git; throws GitError unless the exit code is in `okStatus`. */
   run(args, opts = {}) {
     const ok = opts.okStatus ?? [0];
-    const res = (0, import_node_child_process.spawnSync)("git", [...BASE_CONFIG, ...args], {
+    const isolation = this.attrIsolation(subcommand(args), opts.cwd);
+    const res = (0, import_node_child_process.spawnSync)("git", [...BASE_CONFIG, ...isolation.pre, ...args], {
       cwd: opts.cwd ?? this.cwd,
       encoding: "utf8",
       maxBuffer: 1024 * 1024 * 512,
       input: opts.input,
-      env: { ...process.env, GIT_PAGER: "cat", LC_ALL: "C", GIT_TERMINAL_PROMPT: "0" }
+      env: { ...process.env, GIT_PAGER: "cat", LC_ALL: "C", GIT_TERMINAL_PROMPT: "0", ...isolation.env }
     });
     if (res.error) {
       throw new GitError(`git ${args[0]} failed to start: ${res.error.message}`, args, null, "");
@@ -8136,6 +8145,33 @@ var Git = class {
       );
     }
     return { stdout: res.stdout, stderr: res.stderr, status };
+  }
+  /** git 2.42+ reads attributes from a named tree (`--attr-source`). */
+  supportsAttrSource() {
+    return this.versionAtLeast(2, 42);
+  }
+  attrIsolation(cmd, cwd) {
+    if (!ATTR_SENSITIVE.has(cmd)) return { pre: [], env: {} };
+    if (this.supportsAttrSource()) return { pre: [`--attr-source=${EMPTY_TREE}`], env: {} };
+    if (cwd && cwd !== this.cwd) throw new Error("git 2.42 or later is needed to merge in a temporary work tree without the branch's .gitattributes");
+    return { pre: ["--bare"], env: { GIT_DIR: this.gitDir() } };
+  }
+  gitDir() {
+    if (!this.gitDirCache) {
+      const r = (0, import_node_child_process.spawnSync)("git", ["rev-parse", "--absolute-git-dir"], { cwd: this.cwd, encoding: "utf8", env: { ...process.env, LC_ALL: "C" } });
+      const dir = r.status === 0 ? r.stdout.trim() : "";
+      if (!dir) throw new GitError(`git rev-parse --absolute-git-dir failed: ${(r.stderr ?? "").trim()}`, ["rev-parse"], r.status, r.stderr ?? "");
+      this.gitDirCache = dir;
+    }
+    return this.gitDirCache;
+  }
+  /** git's own binary test: a NUL byte in the first 8000 bytes. */
+  isBinaryBlob(rev, path) {
+    const id = this.blobId(rev, path);
+    if (!id) return false;
+    const r = (0, import_node_child_process.spawnSync)("git", ["cat-file", "blob", id], { cwd: this.cwd, maxBuffer: 1024 * 1024 * 512, env: { ...process.env, LC_ALL: "C" } });
+    if (r.status !== 0 || !r.stdout) return false;
+    return r.stdout.subarray(0, 8e3).includes(0);
   }
   out(args) {
     return this.run(args).stdout;
@@ -8186,6 +8222,17 @@ var Git = class {
     return ma > major || ma === major && mi >= minor;
   }
 };
+function subcommand(args) {
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === "-c" || a === "-C") {
+      i++;
+      continue;
+    }
+    if (!a.startsWith("-")) return a;
+  }
+  return "";
+}
 function parseGitVersion(text) {
   const m = /git version (\d+)\.(\d+)(?:\.(\d+))?/.exec(text);
   if (!m) throw new Error(`cannot parse git version from: ${text.trim()}`);
@@ -8298,9 +8345,9 @@ function isMoved(h, elsewhere) {
 function isExemptFromSoftening(...paths) {
   return paths.some((p) => p !== void 0 && matchesAny(p, NEVER_SOFTENED));
 }
-function isGenerated(git, rev, path) {
+function isGenerated(git, rev, path, attrRev = rev) {
   if (matchesAny(path, GENERATED_PATHS)) return true;
-  const attr = git.run(["check-attr", "--source", rev, "linguist-generated", "--", path], { okStatus: [0, 1, 128, 129] });
+  const attr = git.run(["check-attr", "--source", attrRev, "linguist-generated", "--", path], { okStatus: [0, 1, 128, 129] });
   if (attr.status === 0 && /: linguist-generated: (set|true)\s*$/.test(attr.stdout)) return true;
   const head = git.show(rev, path);
   return head !== void 0 && GENERATED_HEADER.test(head.split("\n", HEADER_LINES).join("\n"));
@@ -8308,7 +8355,6 @@ function isGenerated(git, rev, path) {
 
 // src/analyze.ts
 var plural = (n2, noun) => `${n2} ${noun}${n2 === 1 ? "" : "s"}`;
-var EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 var WINDOW = 2;
 var PARTIAL_THRESHOLD = 0.2;
 var SNIPPET = 12;
@@ -8339,6 +8385,7 @@ function analyzeMerge(git, rev, opts) {
   }
   if (parents.length > 2) {
     report.status = "unsupported";
+    report.error = `octopus merge with ${parents.length} parents: Intact checks only two-parent merges, so this merge was not checked. Merge one branch at a time.`;
     report.notes.push(`octopus merge with ${parents.length} parents is not supported; only two-parent merges are checked`);
     return report;
   }
@@ -8384,7 +8431,7 @@ function analyzeTwoParent(git, report, opts) {
   const mainIdx = report.mainParent ?? 1;
   for (const [idx, parent] of [p1, p2].entries()) {
     const side = idx === mainIdx ? "main" : "branch";
-    findings.push(...findDrops(git, { base, parent, merge: m, side, changed, auto, config }));
+    findings.push(...findDrops(git, { base, parent, merge: m, side, changed, auto, config, mainSha: opts.mainSha }));
   }
   findings.push(...findEvil(git, { merge: m, p1, p2, auto, files: relevant, drops: findings, config, report }));
   for (const f of findings) f.level = levelFor(config, f.path, f.level);
@@ -8397,13 +8444,17 @@ function mainParentIndex(git, m, p1, p2, mainSha) {
   if (line.has(m)) return 0;
   if (line.has(p2)) return 1;
   if (line.has(p1)) return 0;
+  const p1HasMain = git.isAncestor(mainSha, p1);
+  const p2HasMain = git.isAncestor(mainSha, p2);
+  if (p1HasMain && !p2HasMain) return 0;
+  if (p2HasMain && !p1HasMain) return 1;
   if (git.isAncestor(p2, mainSha)) return 1;
   if (git.isAncestor(p1, mainSha)) return 0;
   return 1;
 }
-var SIDE_DIFF = ["diff", "--no-color", "--no-ext-diff", "--find-renames", "-U0"];
+var SIDE_DIFF = ["diff", "--no-color", "--no-ext-diff", "--text", "--no-textconv", "--find-renames", "-U0"];
 function findDrops(git, ctx) {
-  const { base, parent, merge, side, changed, auto, config } = ctx;
+  const { base, parent, merge, changed, auto, config, mainSha } = ctx;
   const sideFiles = parseDiff(git.out([...SIDE_DIFF, base, parent])).filter(
     (f) => !isIgnored(config, f.oldPath, f.newPath)
   );
@@ -8419,13 +8470,14 @@ function findDrops(git, ctx) {
   const attr = { git, base, tip: parent, cache: /* @__PURE__ */ new Map() };
   const isConflicted = (...ps) => ps.some((p) => p != null && auto.conflicted.has(p));
   const out = [];
-  const mk = (kind, f) => ({
-    kind,
-    level: DEFAULT_LEVEL[kind][side],
-    side,
-    ...f
-  });
-  const sideWord = side === "main" ? "main" : "the branch";
+  const unmerged = mainSha !== void 0 && !git.isAncestor(merge, mainSha);
+  const originSide = (commit) => ctx.side === "branch" && unmerged && commit && git.isAncestor(commit.sha, mainSha) ? "main" : ctx.side;
+  const mk = (kind, f) => {
+    const side = originSide(f.commit);
+    const message = side === ctx.side ? f.message : f.message.replace(/\bthe branch\b/g, "main");
+    return { kind, level: DEFAULT_LEVEL[kind][side], side, ...f, message };
+  };
+  const sideWord = ctx.side === "main" ? "main" : "the branch";
   const addedByMerge = linesAddedByMerge(mapFiles);
   const soften = (f, reason) => {
     if (f.kind !== "dropped" || f.level !== "error" || isExemptFromSoftening(f.path, f.parentPath)) return;
@@ -8470,7 +8522,7 @@ function findDrops(git, ctx) {
         commit: introducingCommit(attr, { paths: [p, sf.oldPath], kind: "any" })
       }));
     }
-    if (sf.binary || mf.binary) {
+    if (git.isBinaryBlob(parent, p) || git.isBinaryBlob(base, sf.oldPath ?? p)) {
       const mBlob = git.blobId(merge, mPath);
       const baseBlob = git.blobId(base, sf.oldPath ?? p);
       if (mBlob && mBlob === baseBlob) {
@@ -8517,7 +8569,7 @@ function findDrops(git, ctx) {
   for (const f of out) {
     if (f.level !== "error") continue;
     const inParent = f.parentPath ?? f.path;
-    if (!generated.has(inParent)) generated.set(inParent, isGenerated(git, parent, inParent));
+    if (!generated.has(inParent)) generated.set(inParent, isGenerated(git, parent, inParent, base));
     if (generated.get(inParent)) soften(f, "generated");
   }
   return out;
@@ -8610,7 +8662,7 @@ function findEvil(git, ctx) {
     const conflicted = auto.conflicted.has(path) || af.oldPath != null && auto.conflicted.has(af.oldPath);
     const fileDrops = drops.filter((d) => d.path === path || d.parentPath === path || d.path === af.oldPath);
     const wholeFileDrop = fileDrops.some((d) => !d.mergeLines);
-    if (af.binary) {
+    if (git.isBinaryBlob(p1, path) || git.isBinaryBlob(p2, path)) {
       const mb = git.blobId(merge, path);
       if (!conflicted && !wholeFileDrop && mb && mb !== git.blobId(p1, path) && mb !== git.blobId(p2, path)) {
         out.push(mk({ path, conflicted, message: "binary file differs from both parents and from the automatic merge" }));
@@ -8785,7 +8837,7 @@ function summarize(merges) {
   };
 }
 function exitCodeFor(report, failOn = "warning") {
-  if (report.summary.errors > 0) return 2;
+  if (report.summary.errors > 0 || report.summary.unsupported > 0) return 2;
   const order = ["error", "warning", "notice"];
   const limit = order.indexOf(failOn);
   const failing = order.slice(0, limit + 1).some((l) => report.summary.findings[l] > 0);
@@ -8946,7 +8998,7 @@ var STATUS_LABEL = {
   clean: "ok    clean (identical to the automatic merge)",
   "conflict-resolution": "ok    conflicts resolved, nothing dropped",
   findings: "FAIL  findings",
-  unsupported: "skip  unsupported",
+  unsupported: "FAIL  not checked (octopus merge)",
   "not-a-merge": "skip  not a merge commit",
   error: "ERROR analysis failed"
 };

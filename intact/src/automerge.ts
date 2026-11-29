@@ -37,7 +37,9 @@ export function pickStrategy(git: Git, forced?: string): Strategy {
   return "worktree";
 }
 
-const DIFF_OPTS = ["--no-color", "--no-ext-diff", "--find-renames", FULL_CONTEXT];
+// --text: a file the merge made "binary" (a NUL byte, or a `-diff` attribute on older paths) must
+// still be compared line by line. --no-textconv: no attribute-selected converter may rewrite it.
+const DIFF_OPTS = ["--no-color", "--no-ext-diff", "--text", "--no-textconv", "--find-renames", FULL_CONTEXT];
 
 export function autoMergeDiff(git: Git, merge: string, p1: string, p2: string, strategy: Strategy): AutoMerge {
   if (strategy === "remerge-diff") {
@@ -57,7 +59,11 @@ export function autoMergeDiff(git: Git, merge: string, p1: string, p2: string, s
     const files = parseDiff(git.out(["diff", ...DIFF_OPTS, tree, merge]));
     return { strategy, files, conflicted };
   }
-  // worktree: works on any git that has `git worktree` (2.5+).
+  // worktree: works on any git that has `git worktree` (2.5+), but a work tree checks out the
+  // branch's .gitattributes, so only where git can read attributes from the empty tree instead.
+  if (!git.supportsAttrSource()) {
+    throw new Error(`git ${git.version().join(".")} is too old: Intact needs git 2.36 or later to check a merge without the branch's .gitattributes`);
+  }
   const dir = mkdtempSync(join(tmpdir(), "mainfast-wt-"));
   const wt = join(dir, "wt");
   try {

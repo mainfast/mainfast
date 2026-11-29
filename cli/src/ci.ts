@@ -184,7 +184,10 @@ async function intact(c: Ctx): Promise<Outcome> {
   if (!range) {
     return { check: "intact", failed: false, hasFindings: false, title: "No merge commits to check here", markdown: "", resolved: "", annotations: [], report: { skipped: "no range" }, noStatus: true, log: ["nothing to check: no change, no earlier commit and on the default branch"] };
   }
-  const config = await loadConfigAtRev(git, root, base && resolves(root, base) ? base : ci.sha, undefined);
+  // The config comes from the target branch. If that cannot be read, stop: falling back to the
+  // change's own .mainfast.yml would let it loosen its own check.
+  if (base && !resolves(root, base)) throw new CliError(`cannot read ${base} to load .mainfast.yml from it; fetch the target branch (GIT_DEPTH: 0)`);
+  const config = await loadConfigAtRev(git, root, base ?? ci.sha, undefined);
   const report = runIntact({ cwd: root, range, mainBranch: c.main, config });
   const code = exitCodeFor(report, failOn === "off" ? "error" : failOn);
   const failed = failOn !== "off" && code !== 0;
@@ -197,8 +200,8 @@ async function intact(c: Ctx): Promise<Outcome> {
   return {
     check: "intact",
     failed: failed || code === 2,
-    hasFindings: reportable > 0 || s.errors > 0,
-    title: reportable ? `${plural(s.findings.error, "error")}, ${plural(s.findings.warning, "warning")} in ${plural(s.withFindings, "merge commit")}` : s.merges ? `${plural(s.merges, "merge commit")} intact` : "No merge commits, nothing to check",
+    hasFindings: reportable > 0 || s.errors > 0 || s.unsupported > 0,
+    title: s.errors + s.unsupported > 0 ? `${plural(s.errors + s.unsupported, "merge commit")} not checked` : reportable ? `${plural(s.findings.error, "error")}, ${plural(s.findings.warning, "warning")} in ${plural(s.withFindings, "merge commit")}` : s.merges ? `${plural(s.merges, "merge commit")} intact` : "No merge commits, nothing to check",
     markdown: intactMarkdown(report) + (enforcement ? `\n\n${enforcement}\n` : ""),
     resolved: `### ${product("intact").productName}\n\nResolved: no merge commit in this ${CHANGE_NOUN[ci.platform]} drops or adds changes.`,
     annotations,

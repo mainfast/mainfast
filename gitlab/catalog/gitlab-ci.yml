@@ -2,7 +2,7 @@
 # components in templates/ to the GitLab CI/CD Catalog. Copied there as .gitlab-ci.yml.
 create-release:
   stage: deploy
-  image: registry.gitlab.com/gitlab-org/cli:latest
+  image: registry.gitlab.com/gitlab-org/cli:latest@sha256:be54f6c2f4848f49841b9cd6172b9c2fb571b7bd95d47431e05cf9936e2e84cc # pinned by digest
   rules:
     - if: $CI_COMMIT_TAG =~ /^\d+\.\d+\.\d+$/
   script:

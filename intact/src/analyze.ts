@@ -8,14 +8,13 @@ import { autoMergeDiff, pickStrategy, type AutoMerge, type Strategy } from "./au
 import { commitInfo, introducingCommit, type Attribution } from "./attribution.ts";
 import { isIgnored, levelFor, type Config, type Level } from "./config.ts";
 import { filePath, fullSide, parseDiff, type Block, type FileDiff } from "./diff.ts";
-import { splitLines, type Git } from "./git.ts";
+import { EMPTY_TREE, splitLines, type Git } from "./git.ts";
 import { MOVED_NOTE, SOFTEN_NOTE, isExemptFromSoftening, isGenerated, isMoved, isVersionOnly, linesAddedByMerge, type SoftenReason } from "./soften.ts";
 import { bagOf, significant, subtract, total } from "./tokens.ts";
-import type { Finding, FindingKind, MergeReport, Side } from "./types.ts";
+import type { CommitInfo, Finding, FindingKind, MergeReport, Side } from "./types.ts";
 
 const plural = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
-const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 /** Lines of surrounding context compared on both sides when judging a hunk. */
 const WINDOW = 2;
 /** Fraction of a hunk's added tokens that may go missing before it counts as partially dropped. */
@@ -57,7 +56,10 @@ export function analyzeMerge(git: Git, rev: string, opts: AnalyzeOptions): Merge
     return report;
   }
   if (parents.length > 2) {
+    // Not analysed, so not intact: an octopus merge can drop main's change as easily as any other.
+    // It fails the check (exitCodeFor counts it like an analysis error) whatever fail-on says.
     report.status = "unsupported";
+    report.error = `octopus merge with ${parents.length} parents: Intact checks only two-parent merges, so this merge was not checked. Merge one branch at a time.`;
     report.notes.push(`octopus merge with ${parents.length} parents is not supported; only two-parent merges are checked`);
     return report;
   }
@@ -111,7 +113,7 @@ function analyzeTwoParent(git: Git, report: MergeReport, opts: AnalyzeOptions): 
   const mainIdx = report.mainParent ?? 1;
   for (const [idx, parent] of [p1, p2].entries()) {
     const side: Side = idx === mainIdx ? "main" : "branch";
-    findings.push(...findDrops(git, { base, parent, merge: m, side, changed, auto, config }));
+    findings.push(...findDrops(git, { base, parent, merge: m, side, changed, auto, config, mainSha: opts.mainSha }));
   }
   findings.push(...findEvil(git, { merge: m, p1, p2, auto, files: relevant, drops: findings, config, report }));
 
@@ -128,6 +130,13 @@ function mainParentIndex(git: Git, m: string, p1: string, p2: string, mainSha?: 
   if (line.has(m)) return 0;
   if (line.has(p2)) return 1;
   if (line.has(p1)) return 0;
+  // A parent that already carries main's tip is the main side, whatever its position: otherwise a
+  // branch could put one commit on top of main, merge itself into that, and have main's changes
+  // graded as its own (a dropped branch change is only a notice).
+  const p1HasMain = git.isAncestor(mainSha, p1);
+  const p2HasMain = git.isAncestor(mainSha, p2);
+  if (p1HasMain && !p2HasMain) return 0;
+  if (p2HasMain && !p1HasMain) return 1;
   if (git.isAncestor(p2, mainSha)) return 1;
   if (git.isAncestor(p1, mainSha)) return 0;
   return 1;
@@ -143,12 +152,13 @@ interface DropCtx {
   changed: Set<string>;
   auto: AutoMerge;
   config: Config;
+  mainSha?: string;
 }
 
-const SIDE_DIFF = ["diff", "--no-color", "--no-ext-diff", "--find-renames", "-U0"];
+const SIDE_DIFF = ["diff", "--no-color", "--no-ext-diff", "--text", "--no-textconv", "--find-renames", "-U0"];
 
 function findDrops(git: Git, ctx: DropCtx): Finding[] {
-  const { base, parent, merge, side, changed, auto, config } = ctx;
+  const { base, parent, merge, changed, auto, config, mainSha } = ctx;
   const sideFiles = parseDiff(git.out([...SIDE_DIFF, base, parent])).filter(
     (f) => !isIgnored(config, f.oldPath, f.newPath),
   );
@@ -166,13 +176,19 @@ function findDrops(git: Git, ctx: DropCtx): Finding[] {
   const attr: Attribution = { git, base, tip: parent, cache: new Map() };
   const isConflicted = (...ps: Array<string | null | undefined>) => ps.some((p) => p != null && auto.conflicted.has(p));
   const out: Finding[] = [];
-  const mk = (kind: FindingKind, f: Omit<Finding, "kind" | "level" | "side">): Finding => ({
-    kind,
-    level: DEFAULT_LEVEL[kind][side],
-    side,
-    ...f,
-  });
-  const sideWord = side === "main" ? "main" : "the branch";
+  // Grade a change by where it came from, not only by which parent carried it: a change made by a
+  // commit already on main is main's change, also when it reached the merge through the branch
+  // parent. Only for a merge main does not contain yet (a pull request's), since once main has
+  // merged the branch every branch commit is on main too.
+  const unmerged = mainSha !== undefined && !git.isAncestor(merge, mainSha);
+  const originSide = (commit: CommitInfo | undefined): Side =>
+    ctx.side === "branch" && unmerged && commit && git.isAncestor(commit.sha, mainSha!) ? "main" : ctx.side;
+  const mk = (kind: FindingKind, f: Omit<Finding, "kind" | "level" | "side">): Finding => {
+    const side = originSide(f.commit);
+    const message = side === ctx.side ? f.message : f.message.replace(/\bthe branch\b/g, "main");
+    return { kind, level: DEFAULT_LEVEL[kind][side], side, ...f, message };
+  };
+  const sideWord = ctx.side === "main" ? "main" : "the branch";
   const addedByMerge = linesAddedByMerge(mapFiles);
   const soften = (f: Finding, reason: SoftenReason): void => {
     if (f.kind !== "dropped" || f.level !== "error" || isExemptFromSoftening(f.path, f.parentPath)) return;
@@ -222,7 +238,9 @@ function findDrops(git: Git, ctx: DropCtx): Finding[] {
       }));
     }
 
-    if (sf.binary || mf.binary) {
+    // Binary by content of the side's or the base's version, never by the merge's: a merge that
+    // drops main's change and adds a NUL byte must still be compared line by line.
+    if (git.isBinaryBlob(parent, p) || git.isBinaryBlob(base, sf.oldPath ?? p)) {
       const mBlob = git.blobId(merge, mPath);
       const baseBlob = git.blobId(base, sf.oldPath ?? p);
       if (mBlob && mBlob === baseBlob) {
@@ -272,7 +290,7 @@ function findDrops(git: Git, ctx: DropCtx): Finding[] {
   for (const f of out) {
     if (f.level !== "error") continue;
     const inParent = f.parentPath ?? f.path;
-    if (!generated.has(inParent)) generated.set(inParent, isGenerated(git, parent, inParent));
+    if (!generated.has(inParent)) generated.set(inParent, isGenerated(git, parent, inParent, base));
     if (generated.get(inParent)) soften(f, "generated");
   }
   return out;
@@ -406,7 +424,7 @@ function findEvil(git: Git, ctx: EvilCtx): Finding[] {
     const fileDrops = drops.filter((d) => d.path === path || d.parentPath === path || d.path === af.oldPath);
     const wholeFileDrop = fileDrops.some((d) => !d.mergeLines);
 
-    if (af.binary) {
+    if (git.isBinaryBlob(p1, path) || git.isBinaryBlob(p2, path)) {
       const mb = git.blobId(merge, path);
       if (!conflicted && !wholeFileDrop && mb && mb !== git.blobId(p1, path) && mb !== git.blobId(p2, path)) {
         out.push(mk({ path, conflicted, message: "binary file differs from both parents and from the automatic merge" }));

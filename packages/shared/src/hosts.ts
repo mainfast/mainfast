@@ -12,6 +12,7 @@
 import { request as httpRequest } from "node:http";
 import type { FetchInit, FetchLike, FetchResponse } from "./github.ts";
 import { GitHub, GitHubError } from "./github.ts";
+import { noQuickActions } from "./markdown.ts";
 
 export type Platform = "github" | "gitlab" | "bitbucket";
 export const PLATFORMS: readonly Platform[] = ["github", "gitlab", "bitbucket"];
@@ -511,7 +512,8 @@ export class GitLabHost implements Host {
   }
 
   async upsertNote(change: number, marker: string, body: string): Promise<NoteResult> {
-    const full = `${marker}\n${body}`;
+    // No line of a note may start a GitLab quick action: it would run as the Mainfast bot.
+    const full = noQuickActions(`${marker}\n${body}`);
     const mine = await this.findNote(change, marker);
     if (mine?.body === full) return "unchanged";
     if (mine) {
@@ -920,7 +922,7 @@ export class GitHubHost implements Host {
       for (const r of runs)
         out.push({
           context: r.name,
-          state: r.status !== "completed" ? "pending" : r.conclusion === "success" || r.conclusion === "neutral" ? "success" : r.conclusion === "skipped" ? "skipped" : r.conclusion === "cancelled" ? "canceled" : "failure",
+          state: r.status !== "completed" ? "pending" : r.conclusion === "success" ? "success" : r.conclusion === "skipped" || r.conclusion === "neutral" ? "skipped" : r.conclusion === "cancelled" ? "canceled" : "failure",
           url: r.html_url,
           kind: "check-run",
         });

@@ -38,14 +38,32 @@ export function oneLine(s: string): string {
 const MD_SPECIAL = /[&<>\\`*_[\]()!#|~]/g;
 const HTML: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;" };
 
-/** `@name` -> `@\u200Bname`: GitHub no longer reads it as a mention (users, `org/team`). */
+/**
+ * `@name` -> `@\u200Bname`, after every `@` that is followed by anything but a space: no host
+ * reads it as a mention any more (GitHub users and `org/team`, GitLab `@all` and `@_name`,
+ * Bitbucket `@{account-id}`).
+ */
 export function noMentions(s: string): string {
-  return s.replace(/@(?=[A-Za-z0-9])/g, "@\u200B");
+  return s.replace(/@(?=\S)/g, "@\u200B");
 }
 
-/** Untrusted text as inert Markdown (one line, capped, no mentions). */
+/** `https://x` -> `https\u200B://x`, `www.x` -> `www\u200B.x`: a URL from a PR stays visible but is not a link. */
+export function noAutolinks(s: string): string {
+  return s.replace(/\b(https?|ftp)(?=:\/\/)/gi, "$1\u200B").replace(/\b(www)(?=\.)/gi, "$1\u200B");
+}
+
+/**
+ * GitLab runs quick actions (`/approve`, `/merge`, `/assign_reviewer`) written at the start of a
+ * line in any note, also one posted through the API, as the note's author: our bot. Every line of
+ * a note we post that would start with `/` gets a zero-width space in front.
+ */
+export function noQuickActions(md: string): string {
+  return md.replace(/^([ \t>]*)\//gm, "$1\u200B/");
+}
+
+/** Untrusted text as inert Markdown (one line, capped, no mentions, no autolinks). */
 export function mdText(s: string, max = MAX_INLINE): string {
-  return noMentions(cap(oneLine(s), max).replace(MD_SPECIAL, (ch) => HTML[ch] ?? `\\${ch}`));
+  return noMentions(noAutolinks(cap(oneLine(s), max).replace(MD_SPECIAL, (ch) => HTML[ch] ?? `\\${ch}`)));
 }
 
 /** Untrusted text as a code span (one line, capped). Do not use inside a table cell. */

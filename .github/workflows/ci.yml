@@ -19,6 +19,6 @@ jobs:
       - name: Committed bundles match the source
         run: git diff --exit-code -- '*/dist/'
       - name: Lint example workflows
-        uses: docker://rhysd/actionlint:1.7.12
+        uses: docker://rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
         with:
           args: -color .github/workflows/ci.yml .github/workflows/release.yml intact/examples/mainfast-intact.yml migrations/examples/mainfast-migrations.yml rollcall/examples/rollcall.yml owners/examples/owners.yml owners/examples/owners-app-token.yml evidence/examples/workflows/evidence.yml
