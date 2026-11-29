@@ -11,6 +11,7 @@ The order:
 2. [Release the Actions](#release-the-actions) from that commit of `main`.
 3. [Pin](#pin-the-actions-in-init) their release commits in `cli/src/pins.json`, merge.
 4. [Tag](#release-the-npm-package) that merge commit: npm publishes the CLI.
+5. [Deploy the hosted App](#deploy-the-hosted-app) with the tagged engines.
 
 ## One-time setup on npmjs.com
 
@@ -101,3 +102,22 @@ for r in intact migrations rollcall owners evidence; do git ls-remote https://gi
 Run `npm run all` and merge. This changes only the CLI and the README, so a cut of the tag gives
 the action repositories the same files they already have (`sync-action-repos.sh` says
 "no change" for each).
+
+## Deploy the hosted App
+
+The hosted GitHub App does not depend on a published package: it bundles the check engines from a
+checkout of this repository when it is deployed. A release reaches the App only when the App is
+deployed again from the new tag, so every release ends with that deploy, also a patch release that
+changes one check.
+
+In the maintainers' private App repository:
+
+1. Check out the release tag in the engine checkout next to it (`git switch main && git pull`
+   once the tag is the head of `main`, or `git switch --detach vX.Y.Z`).
+2. Set `mainfastEngine` in the App's `package.json` to `X.Y.Z`, run its `npm run all` and merge.
+3. Run its production deploy, dry run first. The deploy refuses to build unless the engine
+   checkout is exactly at the latest `vX.Y.Z` tag with no local changes, the CLI version and
+   `cli/src/pins.json` match `mainfastEngine`, and npm has the same version. After deploying it
+   checks that the live App reports `X.Y.Z` (the `x-mainfast-engine` header on `/healthz`).
+
+Until this is done the Actions and the CLI run the new checks and the App the old ones.
