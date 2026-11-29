@@ -1,8 +1,9 @@
 # Example .mainfast.yml. Evidence reads only the `evidence:` section, from the PR's BASE commit,
 # so a PR cannot loosen its own gate. Other Mainfast products read their own sections.
 evidence:
-  # agents = only PRs with an agent signal are gated; all = every PR.
-  apply_to: agents
+  # agents = only PRs with an agent signal are gated; all = every PR. Agent signals are
+  # self-reported (an agent can strip them), so `all` is the enforcing mode.
+  apply_to: all
 
   agents:
     use_defaults: true            # Claude Code, Copilot coding agent, Codex, Cursor, Devin, Dawnfix, Aider
@@ -14,6 +15,9 @@ evidence:
 
   # Which checks count as "tests". Plain text = case-insensitive substring; /re/ = regex.
   test_checks: ["test", "/^ci\\/circleci: (unit|integration)$/"]
+  # Where a test check must come from. Unset: any app or commit status with a matching name.
+  # test_check_apps: [github-actions]                 # check runs from these apps only (no statuses)
+  # test_check_workflows: [.github/workflows/ci.yml]  # GitHub Actions runs of these files only
   # Required checks beyond what the base branch's rulesets / protection report.
   required_checks: [test]
   ignore_checks: ["codecov/patch"]
@@ -30,6 +34,8 @@ evidence:
   # Each list replaces the built-in defaults for that category.
   # paths:
   #   tests: ["spec/**", "**/*_spec.rb"]
+  #   build_scripts: [Makefile, justfile, package.json]   # package.json: `scripts` changes only
+  #   attributes: [.gitattributes]
 
   secrets:
     allow: ["^AKIAIOSFODNN7EXAMPLE$"]  # regexes matched against the secret value only (not the line)

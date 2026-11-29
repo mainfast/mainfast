@@ -30,20 +30,42 @@ export interface EvidenceReport {
   policyWarnings: string[];
 }
 
+/** GitHub lists at most 250 commits and 3,000 files per PR: what was not listed was not inspected. */
+export function incompleteFindings(snap: PrSnapshot): Finding[] {
+  const t = snap.totals;
+  if (!t) return [];
+  const parts: string[] = [];
+  if (t.commits !== undefined && t.commits > snap.commits.length)
+    parts.push(`${t.commits} commits, of which GitHub listed ${snap.commits.length}: agent signals in the others were not read`);
+  if (t.files !== undefined && t.files > snap.files.length)
+    parts.push(`${t.files} changed files, of which ${snap.files.length} were listed: the others were not checked for tampering, tests or secrets`);
+  return parts.length ? [{ id: "pr_not_fully_inspected", title: "PR too large to inspect fully", detail: `${parts.join("; ")}.` }] : [];
+}
+
 export function evaluate(snap: PrSnapshot, policy: EvidencePolicy, policyWarnings: string[] = []): EvidenceReport {
   const provenance = detectProvenance(snap, policy.agents);
-  const applies = policy.applyTo === "all" || provenance.isAgent;
+  const incomplete = incompleteFindings(snap);
+  // Fail closed: commits GitHub did not list were not inspected for agent signals, so "not an agent
+  // PR" cannot be concluded; the PR is judged as if it were one.
+  const commitsUnread = (snap.totals?.commits ?? 0) > snap.commits.length;
+  const applies = policy.applyTo === "all" || provenance.isAgent || commitsUnread;
   const appliesReason =
-    policy.applyTo === "all" ? "policy applies to every PR" : provenance.isAgent ? `agent PR (${provenance.agents.join(", ")})` : "no agent signal found";
+    policy.applyTo === "all"
+      ? "policy applies to every PR"
+      : provenance.isAgent
+        ? `agent PR (${provenance.agents.join(", ")})`
+        : commitsUnread
+          ? `${snap.totals!.commits} commits, only ${snap.commits.length} could be read for agent signals: judged as an agent PR`
+          : "no agent signal found";
 
   const checks = evaluateChecks(snap, policy);
-  const tamper = evaluateTamper(snap.files, policy);
+  const tamper = evaluateTamper(snap.files, policy, snap.manifests);
   const coverage = evaluateCoverage(snap.files, snap.coverage, policy, snap.coverageUnavailable);
   const { claims, findings: claimFindings } = evaluateClaims(snap.pr.title, snap.pr.body, tamper, checks);
   const size = evaluateSize(snap.files, policy);
   const secrets = scanSecrets(snap.files, policy);
 
-  const findings: Finding[] = [...checks.findings, ...tamper.findings, ...coverage.findings, ...claimFindings, ...size.findings, ...secrets.findings];
+  const findings: Finding[] = [...incomplete, ...checks.findings, ...tamper.findings, ...coverage.findings, ...claimFindings, ...size.findings, ...secrets.findings];
   const flags: Flag[] = [];
   if (applies)
     for (const f of findings) {

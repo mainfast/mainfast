@@ -4,8 +4,8 @@ import { resolve } from "node:path";
 import { readRepoFile, UnsafeRepoPathError } from "@mainfast/shared/repo-file";
 import { mergeCoverage, parseCoverage } from "./analyze/coverage.ts";
 import { CONFIG_FILE } from "./constants.ts";
-import { diffFiles, hasCommit, listCommits, readGitAiNotes, revParse, showFile, git } from "./diff/git.ts";
-import type { CoverageReport, PrSnapshot } from "./types.ts";
+import { assertGitCanIgnoreAttributes, diffFiles, GitTooOldError, hasCommit, listCommits, readGitAiNotes, revParse, showFile, git } from "./diff/git.ts";
+import type { CoverageReport, FileChange, ManifestTexts, PrSnapshot } from "./types.ts";
 
 /** Coverage reports are routinely over the default cap; this only bounds a hostile file. */
 const MAX_COVERAGE_BYTES = 256 * 1024 * 1024;
@@ -55,11 +55,24 @@ export interface LocalOptions {
   notes?: boolean;
 }
 
+/** Both versions of each changed package.json (merge base and head), from git. */
+export function localManifests(cwd: string, base: string, head: string, files: FileChange[]): Record<string, ManifestTexts> | undefined {
+  const changed = files.filter((f) => f.status !== "added" && f.status !== "removed" && /(^|\/)package\.json$/.test(f.path));
+  if (!changed.length) return undefined;
+  const mergeBase = git(cwd, ["merge-base", base, head], { allowFail: true }).trim();
+  if (!mergeBase) return undefined;
+  return Object.fromEntries(changed.map((f) => [f.path, { before: showFile(cwd, mergeBase, f.previousPath ?? f.path), after: showFile(cwd, head, f.path) }]));
+}
+
 /** Build a snapshot from git alone. Check results are absent, so check-based flags do not fire. */
 export function localSnapshot(cwd: string, o: LocalOptions): PrSnapshot {
+  // Fails closed: an old git would let the branch's .gitattributes hide its own diff.
+  assertGitCanIgnoreAttributes();
   const headSha = revParse(cwd, o.head ?? "HEAD");
   const baseSha = revParse(cwd, o.base);
   const commits = listCommits(cwd, baseSha, headSha);
+  const files = diffFiles(cwd, baseSha, headSha);
+  const manifests = localManifests(cwd, baseSha, headSha, files);
   const branch = o.branch ?? (git(cwd, ["rev-parse", "--abbrev-ref", o.head ?? "HEAD"], { allowFail: true }).trim() || "HEAD");
   return {
     repo: "local/local",
@@ -76,7 +89,8 @@ export function localSnapshot(cwd: string, o: LocalOptions): PrSnapshot {
       labels: o.labels ?? [],
     },
     commits,
-    files: diffFiles(cwd, baseSha, headSha),
+    files,
+    ...(manifests ? { manifests } : {}),
     gitAiNotes: o.notes === false ? undefined : readGitAiNotes(cwd, commits.map((c) => c.sha)),
   };
 }
@@ -90,14 +104,27 @@ export function localPolicyText(cwd: string, baseRev: string): string | undefine
  * When the Action runs in a full checkout (fetch-depth: 0) that contains both shas, replace the API
  * file list (whose patches GitHub truncates) with a local diff and read git-ai notes.
  */
-export function enrichFromLocal(snap: PrSnapshot, cwd: string): { snap: PrSnapshot; used: boolean } {
+export function enrichFromLocal(snap: PrSnapshot, cwd: string): { snap: PrSnapshot; used: boolean; reason?: string } {
+  try {
+    assertGitCanIgnoreAttributes();
+  } catch (e) {
+    // Falls back to the API diff (whose hidden patches are reported as diff_hidden) rather than
+    // trusting a local diff the checkout's .gitattributes could shape.
+    if (e instanceof GitTooOldError) return { snap, used: false, reason: e.message };
+    throw e;
+  }
   if (!existsSync(resolve(cwd, ".git")) && !git(cwd, ["rev-parse", "--git-dir"], { allowFail: true })) return { snap, used: false };
   if (!hasCommit(cwd, snap.pr.headSha) || !hasCommit(cwd, snap.pr.baseSha)) return { snap, used: false };
   const files = diffFiles(cwd, snap.pr.baseSha, snap.pr.headSha);
+  // The API lists at most 250 commits; git lists them all.
+  const commits = (snap.totals?.commits ?? 0) > snap.commits.length ? listCommits(cwd, snap.pr.baseSha, snap.pr.headSha) : snap.commits;
   const gitAiNotes = readGitAiNotes(
     cwd,
-    snap.commits.map((c) => c.sha),
+    commits.map((c) => c.sha),
     { fetch: true },
   );
-  return { snap: { ...snap, files, gitAiNotes: { ...snap.gitAiNotes, ...gitAiNotes } }, used: true };
+  const manifests = localManifests(cwd, snap.pr.baseSha, snap.pr.headSha, files);
+  // The local diff and commit list are complete: nothing is left unlisted.
+  const totals = { commits: Math.min(snap.totals?.commits ?? 0, commits.length) || undefined, files: undefined };
+  return { snap: { ...snap, files, commits, ...(manifests ? { manifests } : {}), totals, gitAiNotes: { ...snap.gitAiNotes, ...gitAiNotes } }, used: true };
 }

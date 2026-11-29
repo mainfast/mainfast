@@ -367,13 +367,32 @@ export function latestRuns(c: CommitChecks): ObservedRun[] {
 /** Latest status per context. */
 export const latestStatuses = (c: CommitChecks): ObservedStatus[] => latestBy(c.statuses, (s) => s.context, (s) => s.updatedAt ?? "");
 
-/** What `sha` reported for one required context (check runs and statuses of that name; the worst decides). */
+/**
+ * What `sha` reported for one required context (check runs and statuses of that name; the worst decides).
+ *
+ * A requirement pinned to an app (`app_id` / `integration_id`) is decided by that app's runs only:
+ * a same-named run from another app, or a commit status (which anyone with write access can post
+ * under any name), neither satisfies nor shadows it. `appSatisfied` is false when only such
+ * impostors reported under the name.
+ */
 export function classifyRequired(context: string, c: CommitChecks, sources: RequiredSource[] = []): RequiredResult {
-  const run = latestRuns(c).find((r) => r.name === context);
+  const named = c.runs.filter((r) => r.name === context && (r.headSha === undefined || r.headSha === c.sha));
+  const latest = (rs: readonly ObservedRun[]) => latestBy(rs, (r) => r.name, runOrder)[0];
   const status = latestStatuses(c).find((s) => s.context === context);
-  const states: CheckState[] = [];
-  if (run) states.push(checkRunState(run.status, run.conclusion));
-  if (status) states.push(commitStatusState(status.state));
-  const state = worstState(states);
-  return { context, state, outcome: outcomeOf(state), run, appSatisfied: !run || appSatisfies(sources, run.appId) };
+  const decide = (run: ObservedRun | undefined, withStatus: boolean): CheckState =>
+    worstState([...(run ? [checkRunState(run.status, run.conclusion)] : []), ...(withStatus && status ? [commitStatusState(status.state)] : [])]);
+  if (!pinnedApps(sources).length) {
+    const run = latest(named);
+    const state = decide(run, true);
+    return { context, state, outcome: outcomeOf(state), run, appSatisfied: true };
+  }
+  const own = latest(named.filter((r) => appSatisfies(sources, r.appId)));
+  if (own || (!named.length && !status)) {
+    const state = decide(own, false);
+    return { context, state, outcome: outcomeOf(state), run: own, appSatisfied: true };
+  }
+  // Only impostors reported: what they said, marked as not satisfying the pin.
+  const run = latest(named);
+  const state = decide(run, true);
+  return { context, state, outcome: outcomeOf(state), run, appSatisfied: false };
 }

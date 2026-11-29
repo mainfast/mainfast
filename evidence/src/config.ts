@@ -24,6 +24,13 @@ export interface EvidencePolicy {
   flags: Record<FlagId, Severity>;
   /** Check-run / status names that count as tests. Plain text = case-insensitive substring; /re/ = regex. */
   testChecks: string[];
+  /**
+   * Where a test check must come from. Empty (default): any check run or commit status with a
+   * matching name. `apps`: only check runs from these GitHub Apps (slug or numeric id, e.g.
+   * `github-actions` / 15368); commit statuses no longer count, since anyone with write access can
+   * post one under any name. `workflows`: only GitHub Actions runs of these workflow files.
+   */
+  testCheckSources: { apps: string[]; workflows: string[] };
   /** Required checks in addition to those GitHub reports for the base branch. */
   requiredChecks: string[];
   /** Checks to ignore entirely (e.g. other bots). This tool's own check is always ignored. */
@@ -36,6 +43,10 @@ export interface EvidencePolicy {
     lockfiles: string[];
     tests: string[];
     testConfig: string[];
+    /** Files that define the commands CI runs (Makefile, justfile, package.json `scripts`, ...). */
+    buildScripts: string[];
+    /** `.gitattributes`: decides how git and GitHub show a diff (binary, textconv, filters). */
+    attributes: string[];
     policy: string[];
   };
   /** `allow`: regexes tested against the extracted secret value only, never the surrounding line. */
@@ -60,6 +71,10 @@ export const DEFAULT_FLAGS: Record<FlagId, Severity> = {
   touched_tests: "warn",
   touched_test_config: "warn",
   touched_policy: "fail",
+  touched_build_scripts: "fail",
+  touched_gitattributes: "fail",
+  diff_hidden: "fail",
+  pr_not_fully_inspected: "fail",
   tests_deleted: "fail",
   tests_removed: "fail",
   assertions_dropped: "fail",
@@ -74,18 +89,28 @@ export const DEFAULT_FLAGS: Record<FlagId, Severity> = {
   diff_unanalyzed: "warn",
 };
 
+/** package.json is a build script only through its `scripts`: see tamper.ts packageScriptsChanged. */
+export const PACKAGE_JSON = "package.json";
+
 export const DEFAULT_PATHS: EvidencePolicy["paths"] = {
   workflows: [
     ".github/workflows/**",
     ".github/actions/**",
     ".gitlab-ci.yml",
+    "/.gitlab/**", // CI includes (`include: local:`); .gitlab/CODEOWNERS counts as CODEOWNERS
+    "bitbucket-pipelines.yml",
     ".circleci/**",
     ".buildkite/**",
     "azure-pipelines.yml",
     "/Jenkinsfile",
+    ".travis.yml",
+    ".drone.yml",
+    "appveyor.yml",
+    ".woodpecker.yml",
+    "/.woodpecker/**",
     ".pre-commit-config.yaml",
   ],
-  codeowners: ["/CODEOWNERS", ".github/CODEOWNERS", "docs/CODEOWNERS"],
+  codeowners: ["/CODEOWNERS", ".github/CODEOWNERS", "docs/CODEOWNERS", "/.gitlab/CODEOWNERS", "/.bitbucket/CODEOWNERS", "/.bitbucket/teams.yaml"],
   lockfiles: [
     "package-lock.json",
     "npm-shrinkwrap.json",
@@ -126,7 +151,33 @@ export const DEFAULT_PATHS: EvidencePolicy["paths"] = {
     ".coveragerc",
     "codecov.yml",
     ".codecov.yml",
+    ".nycrc*",
+    ".c8rc*",
+    "phpunit.xml*",
+    ".rspec",
+    // Manifests that also hold test settings ([tool.pytest], [tool:pytest], surefire skipTests).
+    "pyproject.toml",
+    "setup.cfg",
+    "pom.xml",
+    "build.gradle",
+    "build.gradle.kts",
   ],
+  buildScripts: [
+    "Makefile",
+    "GNUmakefile",
+    "*.mk",
+    "justfile",
+    "Justfile",
+    ".justfile",
+    "Taskfile.yml",
+    "Taskfile.yaml",
+    "noxfile.py",
+    "Rakefile",
+    "setup.py",
+    // Only a change to `scripts` (or a test runner's settings) is flagged; dependency edits are not.
+    PACKAGE_JSON,
+  ],
+  attributes: [".gitattributes"],
   policy: [`/${CONFIG_FILE}`, "/.mainfast.yaml"],
 };
 
@@ -140,6 +191,7 @@ export function defaultPolicy(): EvidencePolicy {
     agents: { useDefaults: true, authors: [], branchPrefixes: [], labels: [], trailers: [], emails: [] },
     flags: { ...DEFAULT_FLAGS },
     testChecks: [...DEFAULT_TEST_CHECKS],
+    testCheckSources: { apps: [], workflows: [] },
     requiredChecks: [],
     ignoreChecks: [],
     coverage: { files: [], minChangedLinesPct: 80 },
@@ -204,7 +256,7 @@ export function parsePolicy(yamlText: string | undefined | null): LoadedPolicy {
   const p = `${CONFIG_SECTION}.`;
   unknownKeys(
     raw,
-    ["enabled", "apply_to", "agents", "flags", "test_checks", "required_checks", "ignore_checks", "coverage", "diff", "paths", "secrets", "warn_conclusion"],
+    ["enabled", "apply_to", "agents", "flags", "test_checks", "test_check_apps", "test_check_workflows", "required_checks", "ignore_checks", "coverage", "diff", "paths", "secrets", "warn_conclusion"],
     p,
     warnings,
   );
@@ -257,6 +309,8 @@ export function parsePolicy(yamlText: string | undefined | null): LoadedPolicy {
 
   const tc = strList(raw.test_checks, `${p}test_checks`, warnings);
   if (tc) policy.testChecks = tc;
+  policy.testCheckSources.apps = strList(raw.test_check_apps, `${p}test_check_apps`, warnings) ?? [];
+  policy.testCheckSources.workflows = (strList(raw.test_check_workflows, `${p}test_check_workflows`, warnings) ?? []).map(normalizeWorkflowPath);
   policy.requiredChecks = strList(raw.required_checks, `${p}required_checks`, warnings) ?? [];
   policy.ignoreChecks = strList(raw.ignore_checks, `${p}ignore_checks`, warnings) ?? [];
 
@@ -289,6 +343,8 @@ export function parsePolicy(yamlText: string | undefined | null): LoadedPolicy {
         lockfiles: "lockfiles",
         tests: "tests",
         test_config: "testConfig",
+        build_scripts: "buildScripts",
+        attributes: "attributes",
       };
       unknownKeys(raw.paths, Object.keys(map), `${p}paths.`, warnings);
       for (const [yamlKey, key] of Object.entries(map)) {
@@ -316,6 +372,22 @@ export function parsePolicy(yamlText: string | undefined | null): LoadedPolicy {
   }
 
   return { policy, warnings };
+}
+
+/** `./.github/workflows/ci.yml`, `/.github/workflows/ci.yml@refs/heads/main` -> `.github/workflows/ci.yml`. */
+export function normalizeWorkflowPath(p: string): string {
+  return p.trim().replace(/@.*$/, "").replace(/^\.?\//, "");
+}
+
+/** GitHub Actions' app: slug `github-actions`, id 15368. */
+export const GITHUB_ACTIONS_APP = { slug: "github-actions", id: 15368 } as const;
+
+/** `github-actions` or `15368`: does a run from this app match the entry? */
+export function appMatcher(entry: string): (app: { slug?: string | null; id?: number | null }) => boolean {
+  const e = entry.trim();
+  if (/^\d+$/.test(e)) return (a) => a.id === Number(e);
+  const slug = e.toLowerCase().replace(/\[bot\]$/, "");
+  return (a) => !!a.slug && a.slug.toLowerCase() === slug;
 }
 
 /** `name`, or `/regex/flags`. Plain names match case-insensitively as substrings. */

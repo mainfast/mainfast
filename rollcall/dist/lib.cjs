@@ -7489,15 +7489,23 @@ var GitHub = class {
    * responses such as `{ total_count, check_runs: [...] }`.
    */
   async paginate(path, key) {
+    return (await this.paginatePages(path, { key })).items;
+  }
+  /**
+   * `paginate` with its own page cap, saying whether the list went on past it (`more`: GitHub
+   * still offered a next page). For lists that must not be judged on a silent prefix.
+   */
+  async paginatePages(path, opts = {}) {
     const out = [];
+    const max = opts.maxPages ?? this.maxPages;
     let next = path;
-    for (let page = 0; next && page < this.maxPages; page++) {
+    for (let page = 0; next && page < max; page++) {
       const res = await this.request("GET", next);
-      const items = key ? res.data[key] : res.data;
+      const items = opts.key ? res.data[opts.key] : res.data;
       if (Array.isArray(items)) out.push(...items);
       next = parseNextLink(res.headers.get("link"));
     }
-    return out;
+    return { items: out, more: next !== void 0 };
   }
   /**
    * A text file from the contents API at `ref` (default branch when omitted), or undefined
@@ -7689,13 +7697,23 @@ function latestRuns(c) {
 }
 var latestStatuses = (c) => latestBy(c.statuses, (s) => s.context, (s) => s.updatedAt ?? "");
 function classifyRequired(context, c, sources = []) {
-  const run = latestRuns(c).find((r) => r.name === context);
+  const named = c.runs.filter((r) => r.name === context && (r.headSha === void 0 || r.headSha === c.sha));
+  const latest = (rs) => latestBy(rs, (r) => r.name, runOrder)[0];
   const status = latestStatuses(c).find((s) => s.context === context);
-  const states = [];
-  if (run) states.push(checkRunState(run.status, run.conclusion));
-  if (status) states.push(commitStatusState(status.state));
-  const state = worstState(states);
-  return { context, state, outcome: outcomeOf(state), run, appSatisfied: !run || appSatisfies(sources, run.appId) };
+  const decide = (run2, withStatus) => worstState([...run2 ? [checkRunState(run2.status, run2.conclusion)] : [], ...withStatus && status ? [commitStatusState(status.state)] : []]);
+  if (!pinnedApps(sources).length) {
+    const run2 = latest(named);
+    const state2 = decide(run2, true);
+    return { context, state: state2, outcome: outcomeOf(state2), run: run2, appSatisfied: true };
+  }
+  const own = latest(named.filter((r) => appSatisfies(sources, r.appId)));
+  if (own || !named.length && !status) {
+    const state2 = decide(own, false);
+    return { context, state: state2, outcome: outcomeOf(state2), run: own, appSatisfied: true };
+  }
+  const run = latest(named);
+  const state = decide(run, true);
+  return { context, state, outcome: outcomeOf(state), run, appSatisfied: false };
 }
 
 // ../brand.json

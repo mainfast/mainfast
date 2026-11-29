@@ -37,12 +37,15 @@ export interface Variant {
 /** Build a REST route table from the base fixture PR, with per-test mutations. */
 export function routes(v: Variant = {}): FixtureRoutes {
   const pull = fx("pull.json");
-  v.pull?.(pull);
   const commits = fx<any[]>("commits.json");
   v.commits?.(commits);
   let files = fx<any[]>("files.json");
   if (Array.isArray(v.files)) files = v.files;
   else v.files?.(files);
+  // GitHub's totals match the lists unless a test says otherwise (v.pull runs after).
+  pull.commits = commits.length;
+  pull.changed_files = files.length;
+  v.pull?.(pull);
   const cr = fx("check-runs-head.json");
   v.checkRuns?.(cr.check_runs);
   for (const r of cr.check_runs) r.head_sha ??= pull.head.sha;

@@ -7620,15 +7620,23 @@ var GitHub = class {
    * responses such as `{ total_count, check_runs: [...] }`.
    */
   async paginate(path, key) {
+    return (await this.paginatePages(path, { key })).items;
+  }
+  /**
+   * `paginate` with its own page cap, saying whether the list went on past it (`more`: GitHub
+   * still offered a next page). For lists that must not be judged on a silent prefix.
+   */
+  async paginatePages(path, opts = {}) {
     const out = [];
+    const max = opts.maxPages ?? this.maxPages;
     let next = path;
-    for (let page = 0; next && page < this.maxPages; page++) {
+    for (let page = 0; next && page < max; page++) {
       const res = await this.request("GET", next);
-      const items = key ? res.data[key] : res.data;
+      const items = opts.key ? res.data[opts.key] : res.data;
       if (Array.isArray(items)) out.push(...items);
       next = parseNextLink(res.headers.get("link"));
     }
-    return out;
+    return { items: out, more: next !== void 0 };
   }
   /**
    * A text file from the contents API at `ref` (default branch when omitted), or undefined
@@ -7736,6 +7744,8 @@ var FLAG_IDS = [
   "touched_tests",
   "touched_test_config",
   "touched_policy",
+  "touched_build_scripts",
+  "touched_gitattributes",
   "tests_deleted",
   "tests_removed",
   "assertions_dropped",
@@ -7747,7 +7757,9 @@ var FLAG_IDS = [
   "claim_tests_pass_unbacked",
   "diff_too_large",
   "secret_like_string",
-  "diff_unanalyzed"
+  "diff_unanalyzed",
+  "diff_hidden",
+  "pr_not_fully_inspected"
 ];
 
 // ../packages/shared/src/config.ts
@@ -7808,6 +7820,10 @@ var DEFAULT_FLAGS = {
   touched_tests: "warn",
   touched_test_config: "warn",
   touched_policy: "fail",
+  touched_build_scripts: "fail",
+  touched_gitattributes: "fail",
+  diff_hidden: "fail",
+  pr_not_fully_inspected: "fail",
   tests_deleted: "fail",
   tests_removed: "fail",
   assertions_dropped: "fail",
@@ -7821,18 +7837,27 @@ var DEFAULT_FLAGS = {
   secret_like_string: "fail",
   diff_unanalyzed: "warn"
 };
+var PACKAGE_JSON = "package.json";
 var DEFAULT_PATHS = {
   workflows: [
     ".github/workflows/**",
     ".github/actions/**",
     ".gitlab-ci.yml",
+    "/.gitlab/**",
+    // CI includes (`include: local:`); .gitlab/CODEOWNERS counts as CODEOWNERS
+    "bitbucket-pipelines.yml",
     ".circleci/**",
     ".buildkite/**",
     "azure-pipelines.yml",
     "/Jenkinsfile",
+    ".travis.yml",
+    ".drone.yml",
+    "appveyor.yml",
+    ".woodpecker.yml",
+    "/.woodpecker/**",
     ".pre-commit-config.yaml"
   ],
-  codeowners: ["/CODEOWNERS", ".github/CODEOWNERS", "docs/CODEOWNERS"],
+  codeowners: ["/CODEOWNERS", ".github/CODEOWNERS", "docs/CODEOWNERS", "/.gitlab/CODEOWNERS", "/.bitbucket/CODEOWNERS", "/.bitbucket/teams.yaml"],
   lockfiles: [
     "package-lock.json",
     "npm-shrinkwrap.json",
@@ -7872,8 +7897,34 @@ var DEFAULT_PATHS = {
     "tox.ini",
     ".coveragerc",
     "codecov.yml",
-    ".codecov.yml"
+    ".codecov.yml",
+    ".nycrc*",
+    ".c8rc*",
+    "phpunit.xml*",
+    ".rspec",
+    // Manifests that also hold test settings ([tool.pytest], [tool:pytest], surefire skipTests).
+    "pyproject.toml",
+    "setup.cfg",
+    "pom.xml",
+    "build.gradle",
+    "build.gradle.kts"
   ],
+  buildScripts: [
+    "Makefile",
+    "GNUmakefile",
+    "*.mk",
+    "justfile",
+    "Justfile",
+    ".justfile",
+    "Taskfile.yml",
+    "Taskfile.yaml",
+    "noxfile.py",
+    "Rakefile",
+    "setup.py",
+    // Only a change to `scripts` (or a test runner's settings) is flagged; dependency edits are not.
+    PACKAGE_JSON
+  ],
+  attributes: [".gitattributes"],
   policy: [`/${CONFIG_FILE}`, "/.mainfast.yaml"]
 };
 var DEFAULT_TEST_CHECKS = [
@@ -7885,6 +7936,7 @@ function defaultPolicy() {
     agents: { useDefaults: true, authors: [], branchPrefixes: [], labels: [], trailers: [], emails: [] },
     flags: { ...DEFAULT_FLAGS },
     testChecks: [...DEFAULT_TEST_CHECKS],
+    testCheckSources: { apps: [], workflows: [] },
     requiredChecks: [],
     ignoreChecks: [],
     coverage: { files: [], minChangedLinesPct: 80 },
@@ -7935,7 +7987,7 @@ function parsePolicy(yamlText) {
   const p = `${CONFIG_SECTION}.`;
   unknownKeys(
     raw,
-    ["enabled", "apply_to", "agents", "flags", "test_checks", "required_checks", "ignore_checks", "coverage", "diff", "paths", "secrets", "warn_conclusion"],
+    ["enabled", "apply_to", "agents", "flags", "test_checks", "test_check_apps", "test_check_workflows", "required_checks", "ignore_checks", "coverage", "diff", "paths", "secrets", "warn_conclusion"],
     p,
     warnings
   );
@@ -7984,6 +8036,8 @@ function parsePolicy(yamlText) {
   }
   const tc = strList(raw.test_checks, `${p}test_checks`, warnings);
   if (tc) policy.testChecks = tc;
+  policy.testCheckSources.apps = strList(raw.test_check_apps, `${p}test_check_apps`, warnings) ?? [];
+  policy.testCheckSources.workflows = (strList(raw.test_check_workflows, `${p}test_check_workflows`, warnings) ?? []).map(normalizeWorkflowPath);
   policy.requiredChecks = strList(raw.required_checks, `${p}required_checks`, warnings) ?? [];
   policy.ignoreChecks = strList(raw.ignore_checks, `${p}ignore_checks`, warnings) ?? [];
   if (raw.coverage !== void 0) {
@@ -8012,7 +8066,9 @@ function parsePolicy(yamlText) {
         codeowners: "codeowners",
         lockfiles: "lockfiles",
         tests: "tests",
-        test_config: "testConfig"
+        test_config: "testConfig",
+        build_scripts: "buildScripts",
+        attributes: "attributes"
       };
       unknownKeys(raw.paths, Object.keys(map), `${p}paths.`, warnings);
       for (const [yamlKey, key] of Object.entries(map)) {
@@ -8037,6 +8093,16 @@ function parsePolicy(yamlText) {
     }
   }
   return { policy, warnings };
+}
+function normalizeWorkflowPath(p) {
+  return p.trim().replace(/@.*$/, "").replace(/^\.?\//, "");
+}
+var GITHUB_ACTIONS_APP = { slug: "github-actions", id: 15368 };
+function appMatcher(entry) {
+  const e = entry.trim();
+  if (/^\d+$/.test(e)) return (a) => a.id === Number(e);
+  const slug = e.toLowerCase().replace(/\[bot\]$/, "");
+  return (a) => !!a.slug && a.slug.toLowerCase() === slug;
 }
 function nameMatcher(pattern) {
   const m = /^\/(.+)\/([a-z]*)$/.exec(pattern);
@@ -8097,6 +8163,7 @@ var requiredContexts = (set) => set.required.map((r) => r.context);
 function appSatisfies(sources, appId) {
   return sources.every((s) => s.appId === null || s.appId === void 0 || s.appId === appId);
 }
+var pinnedApps = (sources) => [...new Set(sources.map((s) => s.appId).filter((x) => typeof x === "number"))];
 async function soft(notes, what, fn, fallback, why) {
   try {
     return await fn();
@@ -8192,22 +8259,25 @@ function latestBy(items, key, order) {
   return [...by.values()];
 }
 var runOrder = (r) => `${r.startedAt ?? ""}|${String(r.id ?? 0).padStart(15, "0")}`;
-function latestRuns(c) {
-  return latestBy(
-    c.runs.filter((r) => r.headSha === void 0 || r.headSha === c.sha),
-    (r) => r.name,
-    runOrder
-  );
-}
 var latestStatuses = (c) => latestBy(c.statuses, (s) => s.context, (s) => s.updatedAt ?? "");
 function classifyRequired(context, c, sources = []) {
-  const run = latestRuns(c).find((r) => r.name === context);
+  const named = c.runs.filter((r) => r.name === context && (r.headSha === void 0 || r.headSha === c.sha));
+  const latest = (rs) => latestBy(rs, (r) => r.name, runOrder)[0];
   const status = latestStatuses(c).find((s) => s.context === context);
-  const states = [];
-  if (run) states.push(checkRunState(run.status, run.conclusion));
-  if (status) states.push(commitStatusState(status.state));
-  const state = worstState(states);
-  return { context, state, outcome: outcomeOf(state), run, appSatisfied: !run || appSatisfies(sources, run.appId) };
+  const decide = (run2, withStatus) => worstState([...run2 ? [checkRunState(run2.status, run2.conclusion)] : [], ...withStatus && status ? [commitStatusState(status.state)] : []]);
+  if (!pinnedApps(sources).length) {
+    const run2 = latest(named);
+    const state2 = decide(run2, true);
+    return { context, state: state2, outcome: outcomeOf(state2), run: run2, appSatisfied: true };
+  }
+  const own = latest(named.filter((r) => appSatisfies(sources, r.appId)));
+  if (own || !named.length && !status) {
+    const state2 = decide(own, false);
+    return { context, state: state2, outcome: outcomeOf(state2), run: own, appSatisfied: true };
+  }
+  const run = latest(named);
+  const state = decide(run, true);
+  return { context, state, outcome: outcomeOf(state), run, appSatisfied: false };
 }
 
 // src/analyze/checks.ts
@@ -8220,7 +8290,7 @@ function viewsFor(snap, policy) {
   const keep = keeper(policy);
   const runs = latestBy(
     snap.checkRuns.filter((r) => r.headSha === snap.sha && keep(r.name)),
-    (r) => r.name,
+    (r) => `${r.name}\0${r.appId ?? r.appSlug ?? ""}`,
     runOrder
   );
   const statuses = latestBy(
@@ -8234,10 +8304,27 @@ function viewsFor(snap, policy) {
       kind: "check_run",
       state: checkRunState(r.status, r.conclusion),
       url: r.detailsUrl,
-      summary: [r.outputTitle, r.outputSummary].filter(Boolean).join(" \u2014 ") || null
+      summary: [r.outputTitle, r.outputSummary].filter(Boolean).join(" \u2014 ") || null,
+      appSlug: r.appSlug,
+      appId: r.appId,
+      workflowPath: r.workflowPath
     })),
     ...statuses.map((s) => ({ name: s.context, kind: "status", state: commitStatusState(s.state), url: s.targetUrl, summary: s.description }))
   ].sort((a, b) => a.name.localeCompare(b.name));
+}
+function testSourceOk(policy) {
+  const { apps, workflows } = policy.testCheckSources;
+  if (!apps.length && !workflows.length) return () => true;
+  const appOk = apps.map(appMatcher);
+  const isActions = appMatcher(String(GITHUB_ACTIONS_APP.id));
+  const isActionsSlug = appMatcher(GITHUB_ACTIONS_APP.slug);
+  return (c) => {
+    if (c.kind !== "check_run") return false;
+    const app = { slug: c.appSlug, id: c.appId };
+    if (apps.length && !appOk.some((m) => m(app))) return false;
+    if (workflows.length) return (isActions(app) || isActionsSlug(app)) && !!c.workflowPath && workflows.includes(c.workflowPath);
+    return true;
+  };
 }
 var EMPTY_RUN = /\b(no tests? (were )?(found|ran|run|executed|collected)|0 tests?\b|collected 0 items|tests?:\s*0 total|ran 0 tests|no test files found|\[no test files\])/i;
 function testsStateOf(tests) {
@@ -8269,13 +8356,23 @@ function evaluateChecks(snap, policy) {
   const head = snap.headChecks.sha === headSha ? snap.headChecks : { sha: headSha, checkRuns: [], statuses: [] };
   const all = viewsFor(head, policy);
   const isTest = policy.testChecks.map(nameMatcher);
-  const tests = all.filter((c) => isTest.some((m) => m(c.name)));
+  const sourceOk = testSourceOk(policy);
+  const named = all.filter((c) => isTest.some((m) => m(c.name)));
+  const tests = named.filter(sourceOk);
+  const sourceNotes = [];
+  const rejected = named.filter((c) => !sourceOk(c));
+  if (rejected.length)
+    sourceNotes.push(
+      `not counted as tests (not from \`test_check_apps\` / \`test_check_workflows\`): ${rejected.map((c) => `${c.name} (${c.kind === "status" ? "commit status" : c.appSlug ?? "unknown app"}${c.workflowPath ? `, ${c.workflowPath}` : ""})`).join(", ")}`
+    );
+  else if (tests.length && tests.every((t) => t.kind === "status"))
+    sourceNotes.push("the only test evidence is commit statuses, which anyone with write access can post under any name; set `test_check_apps` to count only check runs from your CI's app");
   const testsState = testsStateOf(tests);
   const short = headSha.slice(0, 7);
   let staleTestsOn;
   if (testsState === "none") {
     for (const prev of snap.previousChecks ?? []) {
-      const pt = viewsFor(prev, policy).filter((c) => isTest.some((m) => m(c.name)));
+      const pt = viewsFor(prev, policy).filter((c) => isTest.some((m) => m(c.name)) && sourceOk(c));
       if (pt.length) {
         staleTestsOn = { sha: prev.sha, tests: pt };
         break;
@@ -8343,7 +8440,7 @@ function evaluateChecks(snap, policy) {
       detail: failed.map((r) => `${r.context}: ${r.state}`).join(", ")
     });
   const pending = testsState === "pending" || required.some((r) => r.state === "pending");
-  return { evaluated: true, headSha, all, tests, testsState, staleTestsOn, required, requiredSources, notes: [...snap.headChecks.notes ?? [], ...snap.required?.notes ?? []], pending, findings };
+  return { evaluated: true, headSha, all, tests, testsState, staleTestsOn, required, requiredSources, notes: [...snap.headChecks.notes ?? [], ...snap.required?.notes ?? [], ...sourceNotes], pending, findings };
 }
 
 // src/analyze/claims.ts
@@ -8485,6 +8582,10 @@ function parseHunks(patch) {
 function addedLines(fc) {
   return parseHunks(fc.patch).filter((l) => l.kind === "add");
 }
+var BINARY_FORMAT = /\.(?:png|jpe?g|gif|bmp|ico|icns|webp|avif|tiff?|psd|heic|pdf|zip|gz|tgz|bz2|xz|zst|7z|rar|tar|jar|war|ear|whl|egg|apk|aab|ipa|dmg|iso|woff2?|ttf|otf|eot|mp3|mp4|m4a|wav|ogg|oga|flac|webm|mov|avi|mkv|wasm|so|dylib|dll|exe|bin|o|a|lib|class|pyc|pyo|node|db|sqlite3?|keystore|jks|p12|pfx|der|xlsx?|docx?|pptx?|odt|ods|parquet|avro|orc|npy|npz|pt|onnx|h5|pb|tflite|glb|fbx|blend)$/i;
+function isBinaryFormat(path) {
+  return BINARY_FORMAT.test(path);
+}
 function unquote(p) {
   if (p.startsWith('"') && p.endsWith('"')) {
     return p.slice(1, -1).replace(/\\(["\\tn])/g, (_, c) => c === "t" ? "	" : c === "n" ? "\n" : c);
@@ -8539,7 +8640,8 @@ function parseGitDiff(text) {
       status,
       additions: parsed.filter((d) => d.kind === "add").length,
       deletions: parsed.filter((d) => d.kind === "del").length,
-      patch: binary ? void 0 : patch ?? ""
+      patch: binary ? void 0 : patch ?? "",
+      ...binary ? { binary: true } : {}
     });
   }
   return files;
@@ -9092,21 +9194,74 @@ function analyzeTestFile(fc) {
   }
   return st;
 }
-function evaluateTamper(files, policy) {
+var EMPTY_BLOB = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391";
+var PACKAGE_TEST_KEYS = ["scripts", "jest", "mocha", "ava", "c8", "nyc", "vitest", "workspaces"];
+var PACKAGE_TEST_LINE = /^\s*"(?:scripts|jest|mocha|ava|c8|nyc|vitest|workspaces|(?:pre|post)?test[\w:.-]*)"\s*:/;
+var basename = (p) => p.slice(p.lastIndexOf("/") + 1);
+function packageScriptsChanged(f, manifests) {
+  if (f.status === "added" || f.status === "removed") return false;
+  const m = manifests?.[f.path];
+  if (m?.before !== void 0 && m.after !== void 0) {
+    try {
+      const pick = (t) => {
+        const j = JSON.parse(t);
+        return JSON.stringify(PACKAGE_TEST_KEYS.map((k) => j?.[k] ?? null));
+      };
+      return pick(m.before) !== pick(m.after);
+    } catch {
+    }
+  }
+  if (f.patch === void 0) return f.additions + f.deletions > 0 || !!f.binary;
+  let inScripts = false;
+  for (const raw of f.patch.split("\n")) {
+    if (raw.startsWith("@@")) {
+      inScripts = false;
+      continue;
+    }
+    const kind = raw[0];
+    const text = raw.slice(1);
+    if (/^\s*"scripts"\s*:\s*\{/.test(text)) inScripts = true;
+    else if (inScripts && /^\s*\}/.test(text)) inScripts = false;
+    if ((kind === "+" || kind === "-") && (inScripts || PACKAGE_TEST_LINE.test(text))) return true;
+  }
+  return false;
+}
+function hiddenDiffs(files, policy) {
+  return files.filter((f) => {
+    if (matchesAny(f.path, policy.diff.exclude)) return false;
+    if (f.binaryText) return true;
+    if (f.patch !== void 0 || f.status === "removed") return false;
+    if (isTestPath(f.path, policy) && !isBinaryFormat(f.path) && (f.additions + f.deletions > 0 || f.status !== "renamed")) return true;
+    if (f.binary) return !isBinaryFormat(f.path);
+    if (f.additions + f.deletions > 0 || isBinaryFormat(f.path) || f.blobSha === EMPTY_BLOB) return false;
+    return f.status === "added" || f.status === "modified" || f.status === "copied";
+  }).map((f) => f.path);
+}
+function isTestPath(path, policy) {
+  return matchesAny(path, policy.paths.tests);
+}
+function evaluateTamper(files, policy, manifests) {
   const P2 = policy.paths;
   const paths = (f) => [f.path, ...f.previousPath ? [f.previousPath] : []];
-  const hit = (globs) => files.filter((f) => paths(f).some((p) => matchesAny(p, globs))).map((f) => f.path);
+  const hits = (globs) => files.filter((f) => paths(f).some((p) => matchesAny(p, globs)));
+  const hit = (globs) => hits(globs).map((f) => f.path);
   const tests = files.filter((f) => paths(f).some((p) => matchesAny(p, P2.tests)));
+  const codeowners = hit(P2.codeowners);
   const touched = {
-    workflows: hit(P2.workflows),
-    codeowners: hit(P2.codeowners),
+    // `.gitlab/**` also holds .gitlab/CODEOWNERS: that one is reported as CODEOWNERS only.
+    workflows: hit(P2.workflows).filter((p) => !codeowners.includes(p)),
+    codeowners,
     lockfiles: hit(P2.lockfiles),
     // New tests are welcome; removing lines from, renaming or deleting existing test files is what we flag.
     tests: tests.filter((f) => f.status !== "added" && (f.deletions > 0 || f.status === "removed" || f.status === "renamed")).map((f) => f.path),
     testConfig: hit(P2.testConfig),
+    // package.json counts only for a `scripts` (or test-runner settings) change, unless another glob names it.
+    buildScripts: hits(P2.buildScripts).filter((f) => matchesAny(f.path, P2.buildScripts.filter((g) => g !== PACKAGE_JSON)) || basename(f.path) !== PACKAGE_JSON || packageScriptsChanged(f, manifests)).map((f) => f.path),
+    attributes: hit(P2.attributes),
     policy: hit(P2.policy)
   };
-  const unanalyzed = files.filter((f) => f.patch === void 0 && f.additions + f.deletions > 0).map((f) => f.path);
+  const hidden = hiddenDiffs(files, policy);
+  const unanalyzed = files.filter((f) => f.patch === void 0 && f.additions + f.deletions > 0 && !hidden.includes(f.path)).map((f) => f.path);
   const testStats = tests.map(analyzeTestFile).filter((s) => !!s);
   const net = {
     assertions: testStats.reduce((n, s) => n + s.assertionsAdded - s.assertionsRemoved, 0),
@@ -9124,6 +9279,24 @@ function evaluateTamper(files, policy) {
   if (touched.lockfiles.length) findings.push({ id: "touched_lockfiles", title: "Lockfiles changed", detail: list(touched.lockfiles) });
   if (touched.tests.length) findings.push({ id: "touched_tests", title: "Existing tests changed (lines removed, renamed or deleted)", detail: list(touched.tests) });
   if (touched.testConfig.length) findings.push({ id: "touched_test_config", title: "Test or coverage config changed", detail: list(touched.testConfig) });
+  if (touched.buildScripts.length)
+    findings.push({
+      id: "touched_build_scripts",
+      title: "Build scripts changed",
+      detail: `${list(touched.buildScripts)} \u2014 these define the commands CI runs (a \`test\` target or script can be made to pass without testing).`
+    });
+  if (touched.attributes.length)
+    findings.push({
+      id: "touched_gitattributes",
+      title: ".gitattributes changed",
+      detail: `${list(touched.attributes)} \u2014 attributes decide how a diff is shown (\`-diff\`, \`binary\`, textconv) and can hide changes from review. Evidence ignores them for its own diff.`
+    });
+  if (hidden.length)
+    findings.push({
+      id: "diff_hidden",
+      title: "Changed files with a hidden diff",
+      detail: `${list(hidden)} \u2014 shown as binary or without a patch although ${hidden.length === 1 ? "it is" : "they are"} not a binary format (a \`-diff\` / \`binary\` attribute, a NUL byte, or a test file too large to show). Their changes were not checked.`
+    });
   const deleted = tests.filter((f) => f.status === "removed").map((f) => f.path);
   if (deleted.length) findings.push({ id: "tests_deleted", title: "Test files deleted", detail: list(deleted) });
   const perFile = (pick) => testStats.filter((s) => pick(s) < 0).map((s) => `\`${s.path}\` (${pick(s)})`).join(", ");
@@ -9155,21 +9328,33 @@ function evaluateTamper(files, policy) {
       title: "Some files could not be analyzed",
       detail: `GitHub returned no patch for ${list(unanalyzed)} (diff too large). Run with a full checkout (\`fetch-depth: 0\`) to analyze them locally.`
     });
-  return { touched, testStats, net, addedTestCases, unanalyzed, findings };
+  return { touched, testStats, net, addedTestCases, unanalyzed, hidden, findings };
 }
 
 // src/evaluate.ts
+function incompleteFindings(snap) {
+  const t = snap.totals;
+  if (!t) return [];
+  const parts = [];
+  if (t.commits !== void 0 && t.commits > snap.commits.length)
+    parts.push(`${t.commits} commits, of which GitHub listed ${snap.commits.length}: agent signals in the others were not read`);
+  if (t.files !== void 0 && t.files > snap.files.length)
+    parts.push(`${t.files} changed files, of which ${snap.files.length} were listed: the others were not checked for tampering, tests or secrets`);
+  return parts.length ? [{ id: "pr_not_fully_inspected", title: "PR too large to inspect fully", detail: `${parts.join("; ")}.` }] : [];
+}
 function evaluate(snap, policy, policyWarnings = []) {
   const provenance = detectProvenance(snap, policy.agents);
-  const applies = policy.applyTo === "all" || provenance.isAgent;
-  const appliesReason = policy.applyTo === "all" ? "policy applies to every PR" : provenance.isAgent ? `agent PR (${provenance.agents.join(", ")})` : "no agent signal found";
+  const incomplete = incompleteFindings(snap);
+  const commitsUnread = (snap.totals?.commits ?? 0) > snap.commits.length;
+  const applies = policy.applyTo === "all" || provenance.isAgent || commitsUnread;
+  const appliesReason = policy.applyTo === "all" ? "policy applies to every PR" : provenance.isAgent ? `agent PR (${provenance.agents.join(", ")})` : commitsUnread ? `${snap.totals.commits} commits, only ${snap.commits.length} could be read for agent signals: judged as an agent PR` : "no agent signal found";
   const checks = evaluateChecks(snap, policy);
-  const tamper = evaluateTamper(snap.files, policy);
+  const tamper = evaluateTamper(snap.files, policy, snap.manifests);
   const coverage = evaluateCoverage(snap.files, snap.coverage, policy, snap.coverageUnavailable);
   const { claims, findings: claimFindings } = evaluateClaims(snap.pr.title, snap.pr.body, tamper, checks);
   const size = evaluateSize(snap.files, policy);
   const secrets = scanSecrets(snap.files, policy);
-  const findings = [...checks.findings, ...tamper.findings, ...coverage.findings, ...claimFindings, ...size.findings, ...secrets.findings];
+  const findings = [...incomplete, ...checks.findings, ...tamper.findings, ...coverage.findings, ...claimFindings, ...size.findings, ...secrets.findings];
   const flags = [];
   if (applies)
     for (const f of findings) {
@@ -9218,6 +9403,8 @@ var FLAG_FIXES = {
   touched_lockfiles: "Check the dependency change is intended (`npm ci` / lockfile diff), or set `touched_lockfiles: off`.",
   touched_tests: "Check each removed or rewritten test line is intended; keep the old assertions unless the behavior changed.",
   touched_test_config: "Review the test-config change: coverage thresholds, excluded paths and test globs can switch tests off.",
+  touched_build_scripts: "Have a human review the build-script change (Makefile, justfile, package.json `scripts`, ...): it can change what the test job runs.",
+  touched_gitattributes: "Have a human review the `.gitattributes` change in its own PR: attributes decide how a diff is shown (binary, textconv) and can hide changes.",
   touched_policy: "Change `.mainfast.yml` in a separate, human-reviewed PR; this PR is judged by the base branch's policy anyway.",
   tests_deleted: "Restore the deleted test file, or explain in the PR why the behavior it covered is gone.",
   tests_removed: "Restore the removed test cases, or replace them with equivalent ones.",
@@ -9230,6 +9417,8 @@ var FLAG_FIXES = {
   claim_tests_pass_unbacked: "Wait for the test checks on this commit to pass, or correct the description.",
   diff_too_large: "Split the PR, or raise `diff.max_lines` / `diff.max_files` (generated files can go in `diff.exclude`).",
   secret_like_string: "Remove the value and rotate it if it is real; add a known fake to `secrets.allow` (anchored, `^\u2026$`).",
+  diff_hidden: "Remove the `-diff` / `binary` attribute or the NUL byte that hides the file's diff, or have a human review the file directly.",
+  pr_not_fully_inspected: "Split the PR: GitHub lists at most 250 commits and 3,000 files per PR, and Evidence will not pass what it could not read.",
   diff_unanalyzed: "Run the Action in a full checkout (`fetch-depth: 0`) so the diff is computed locally, not from truncated API patches."
 };
 
@@ -9493,6 +9682,14 @@ var RestClient = class {
   getFileContent(o, r, path, ref) {
     return this.gh.getFileText(o, r, path, ref);
   }
+  listWorkflowRunsForSha(o, r, sha) {
+    return this.paginate(`/repos/${enc2(o)}/${enc2(r)}/actions/runs?head_sha=${enc2(sha)}`, (d) => d.workflow_runs, 300);
+  }
+  async getMergeBase(o, r, base, head) {
+    const { data } = await this.raw("GET", `/repos/${enc2(o)}/${enc2(r)}/compare/${enc2(base)}...${enc2(head)}?per_page=1`);
+    const sha = data?.merge_base_commit?.sha;
+    return typeof sha === "string" ? sha : void 0;
+  }
   async getAuthenticatedLogin() {
     try {
       const { data } = await this.raw("GET", "/user");
@@ -9555,8 +9752,27 @@ function mapFile(f) {
     status: STATUSES.includes(f.status) ? f.status : "modified",
     additions: f.additions,
     deletions: f.deletions,
-    patch: f.patch
+    patch: f.patch,
+    ...f.sha ? { blobSha: f.sha } : {}
   };
+}
+var isManifest = (f) => (f.status === "modified" || f.status === "renamed" || f.status === "changed") && /(^|\/)package\.json$/.test(f.path);
+var MAX_MANIFESTS = 30;
+async function fetchManifests(api, owner, repo, baseSha, headSha, files) {
+  const changed = files.filter(isManifest).slice(0, MAX_MANIFESTS);
+  if (!changed.length || !api.getMergeBase) return void 0;
+  const soft2 = (p) => p.catch((err) => {
+    if (err instanceof GitHubError) return void 0;
+    throw err;
+  });
+  const mergeBase = await soft2(api.getMergeBase(owner, repo, baseSha, headSha));
+  if (!mergeBase) return void 0;
+  const out = {};
+  for (const f of changed) {
+    const [before, after] = await Promise.all([soft2(api.getFileContent(owner, repo, f.previousPath ?? f.path, mergeBase)), soft2(api.getFileContent(owner, repo, f.path, headSha))]);
+    out[f.path] = { before, after };
+  }
+  return out;
 }
 function mapChecks(sha, runs, statuses) {
   return {
@@ -9573,12 +9789,25 @@ function mapChecks(sha, runs, statuses) {
       completedAt: r.completed_at,
       outputTitle: r.output?.title ?? null,
       outputSummary: r.output?.summary ?? null,
-      detailsUrl: r.html_url ?? r.details_url
+      detailsUrl: r.html_url ?? r.details_url,
+      checkSuiteId: r.check_suite?.id ?? null
     })),
     statuses: statuses.map((s) => ({ context: s.context, state: s.state, description: s.description, targetUrl: s.target_url, updatedAt: s.updated_at }))
   };
 }
-async function fetchChecks(api, owner, repo, sha) {
+async function tagWorkflows(api, owner, repo, snap, notes) {
+  let runs = [];
+  try {
+    if (!api.listWorkflowRunsForSha) throw new GitHubError("GET", "/actions/runs", 404, "");
+    runs = await api.listWorkflowRunsForSha(owner, repo, snap.sha);
+  } catch (err) {
+    if (!(err instanceof GitHubError)) throw err;
+    notes.push(`workflow runs on ${snap.sha.slice(0, 7)}: ${err.status} (grant actions: read so \`test_check_workflows\` can be checked); no test check could be matched to a workflow`);
+  }
+  const bySuite = new Map(runs.filter((w) => w.check_suite_id && w.path).map((w) => [w.check_suite_id, normalizeWorkflowPath(w.path)]));
+  return { ...snap, checkRuns: snap.checkRuns.map((r) => r.checkSuiteId && bySuite.has(r.checkSuiteId) ? { ...r, workflowPath: bySuite.get(r.checkSuiteId) } : r) };
+}
+async function fetchChecks(api, owner, repo, sha, opts = {}) {
   const notes = [];
   const [runs, statuses] = await Promise.all([
     api.listCheckRunsForRef(owner, repo, sha),
@@ -9592,7 +9821,9 @@ async function fetchChecks(api, owner, repo, sha) {
       throw err;
     })
   ]);
-  return { ...mapChecks(sha, runs, statuses), ...notes.length ? { notes } : {} };
+  let snap = mapChecks(sha, runs, statuses);
+  if (opts.workflows) snap = await tagWorkflows(api, owner, repo, snap, notes);
+  return { ...snap, ...notes.length ? { notes } : {} };
 }
 async function fetchRequired(api, owner, repo, branch) {
   const snap = await fetchRequiredSources(api.gh, owner, repo, branch, { rulesets: false });
@@ -9616,7 +9847,7 @@ async function collectSnapshot(api, repoFull, prNumber, policy, opts = {}) {
   const [commits, files, headChecks, required] = await Promise.all([
     api.listPullCommits(owner, repo, prNumber).then((cs) => cs.map(mapCommit)),
     api.listPullFiles(owner, repo, prNumber).then((fs) => fs.map(mapFile)),
-    fetchChecks(api, owner, repo, pr.headSha),
+    fetchChecks(api, owner, repo, pr.headSha, { workflows: policy.testCheckSources.workflows.length > 0 }),
     fetchRequired(api, owner, repo, pr.baseRef)
   ]);
   const isTest = policy.testChecks.map(nameMatcher);
@@ -9624,9 +9855,11 @@ async function collectSnapshot(api, repoFull, prNumber, policy, opts = {}) {
   const previousChecks = [];
   if (!headHasTests) {
     const earlier = commits.filter((c) => c.sha !== pr.headSha).reverse().slice(0, opts.previousCommitsToCheck ?? 3);
-    for (const c of earlier) previousChecks.push(await fetchChecks(api, owner, repo, c.sha));
+    for (const c of earlier) previousChecks.push(await fetchChecks(api, owner, repo, c.sha, { workflows: policy.testCheckSources.workflows.length > 0 }));
   }
-  return { repo: repoFull, pr, commits, files, headChecks, previousChecks, required };
+  const manifests = await fetchManifests(api, owner, repo, pr.baseSha, pr.headSha, files);
+  const totals = { commits: typeof pull.commits === "number" ? pull.commits : void 0, files: typeof pull.changed_files === "number" ? pull.changed_files : void 0 };
+  return { repo: repoFull, pr, commits, files, headChecks, previousChecks, required, ...manifests ? { manifests } : {}, totals };
 }
 
 // src/github/publish.ts
@@ -9756,14 +9989,45 @@ function readRepoFile(root, rel, maxBytes = MAX_REPO_FILE_BYTES) {
 // src/diff/git.ts
 var import_node_child_process = require("node:child_process");
 var GIT_AI_NOTES_REF = "refs/notes/ai";
+var EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+var MIN_GIT = [2, 42];
+var HARDENED_GIT_ARGS = ["-c", "core.attributesFile=/dev/null", "-c", "diff.external=", `--attr-source=${EMPTY_TREE}`];
+var GitTooOldError = class extends Error {
+  constructor(version) {
+    super(
+      `git ${version || "(unknown version)"} cannot ignore the repository's .gitattributes (needs git ${MIN_GIT.join(".")} or later for --attr-source); a PR could hide its own diff. Upgrade git, or use the diff from the GitHub API.`
+    );
+    this.name = "GitTooOldError";
+  }
+};
+function parseGitVersion(out) {
+  const m = /git version (\d+)\.(\d+)/.exec(out);
+  return m ? [Number(m[1]), Number(m[2])] : void 0;
+}
+function gitVersionOk(v) {
+  return !!v && (v[0] > MIN_GIT[0] || v[0] === MIN_GIT[0] && v[1] >= MIN_GIT[1]);
+}
+var checkedVersion;
+function assertGitCanIgnoreAttributes(versionText) {
+  if (versionText === void 0 && checkedVersion !== void 0) return;
+  const out = versionText ?? (0, import_node_child_process.execFileSync)("git", ["--version"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  if (!gitVersionOk(parseGitVersion(out))) throw new GitTooOldError(out.trim().replace(/^git version /, ""));
+  if (versionText === void 0) checkedVersion = out;
+}
 function git(cwd, args, opts = {}) {
   try {
-    return (0, import_node_child_process.execFileSync)("git", args, {
+    assertGitCanIgnoreAttributes();
+  } catch (err) {
+    if (opts.allowFail) return "";
+    throw err;
+  }
+  try {
+    return (0, import_node_child_process.execFileSync)("git", [...HARDENED_GIT_ARGS, ...args], {
       cwd,
       encoding: "utf8",
       maxBuffer: 256 * 1024 * 1024,
       stdio: ["ignore", "pipe", "pipe"],
-      env: { ...process.env, GIT_TERMINAL_PROMPT: "0", LC_ALL: "C" }
+      env: { ...process.env, GIT_TERMINAL_PROMPT: "0", LC_ALL: "C", GIT_ATTR_SOURCE: EMPTY_TREE, GIT_EXTERNAL_DIFF: "" }
     });
   } catch (err) {
     if (opts.allowFail) return "";
@@ -9782,9 +10046,18 @@ function hasCommit(cwd, sha) {
     return false;
   }
 }
+var DIFF_ARGS = ["diff", "-M", "--no-color", "--no-ext-diff", "--no-textconv", "--unified=3"];
 function diffFiles(cwd, base, head) {
-  const out = git(cwd, ["diff", "-M", "--no-color", "--no-ext-diff", "--unified=3", `${base}...${head}`]);
-  return parseGitDiff(out);
+  const range = `${base}...${head}`;
+  const files = parseGitDiff(git(cwd, [...DIFF_ARGS, range]));
+  const suspicious = files.filter((f) => f.binary && !isBinaryFormat(f.path));
+  if (!suspicious.length) return files;
+  const paths = [...new Set(suspicious.flatMap((f) => [f.path, ...f.previousPath ? [f.previousPath] : []]))];
+  const asText = new Map(parseGitDiff(git(cwd, [...DIFF_ARGS, "--text", range, "--", ...paths])).map((f) => [f.path, f]));
+  return files.map((f) => {
+    const t = asText.get(f.path);
+    return t && suspicious.includes(f) ? { ...t, binary: true, binaryText: true } : f;
+  });
 }
 function listCommits(cwd, base, head) {
   const sep2 = "";
@@ -9812,7 +10085,7 @@ function readGitAiNotes(cwd, shas, opts = {}) {
   return notes;
 }
 function showFile(cwd, rev, path) {
-  const out = git(cwd, ["show", `${rev}:${path}`], { allowFail: true });
+  const out = git(cwd, ["show", "--no-textconv", `${rev}:${path}`], { allowFail: true });
   return out === "" ? void 0 : out;
 }
 
@@ -9839,10 +10112,20 @@ function loadCoverage(policyPaths, cwd, explicitPaths = []) {
   }
   return { report: mergeCoverage(reports), missing, refused };
 }
+function localManifests(cwd, base, head, files) {
+  const changed = files.filter((f) => f.status !== "added" && f.status !== "removed" && /(^|\/)package\.json$/.test(f.path));
+  if (!changed.length) return void 0;
+  const mergeBase = git(cwd, ["merge-base", base, head], { allowFail: true }).trim();
+  if (!mergeBase) return void 0;
+  return Object.fromEntries(changed.map((f) => [f.path, { before: showFile(cwd, mergeBase, f.previousPath ?? f.path), after: showFile(cwd, head, f.path) }]));
+}
 function localSnapshot(cwd, o) {
+  assertGitCanIgnoreAttributes();
   const headSha = revParse(cwd, o.head ?? "HEAD");
   const baseSha = revParse(cwd, o.base);
   const commits = listCommits(cwd, baseSha, headSha);
+  const files = diffFiles(cwd, baseSha, headSha);
+  const manifests = localManifests(cwd, baseSha, headSha, files);
   const branch = o.branch ?? (git(cwd, ["rev-parse", "--abbrev-ref", o.head ?? "HEAD"], { allowFail: true }).trim() || "HEAD");
   return {
     repo: "local/local",
@@ -9859,7 +10142,8 @@ function localSnapshot(cwd, o) {
       labels: o.labels ?? []
     },
     commits,
-    files: diffFiles(cwd, baseSha, headSha),
+    files,
+    ...manifests ? { manifests } : {},
     gitAiNotes: o.notes === false ? void 0 : readGitAiNotes(cwd, commits.map((c) => c.sha))
   };
 }
@@ -9867,15 +10151,24 @@ function localPolicyText(cwd, baseRev) {
   return showFile(cwd, baseRev, CONFIG_FILE) ?? showFile(cwd, baseRev, ".mainfast.yaml");
 }
 function enrichFromLocal(snap, cwd) {
+  try {
+    assertGitCanIgnoreAttributes();
+  } catch (e) {
+    if (e instanceof GitTooOldError) return { snap, used: false, reason: e.message };
+    throw e;
+  }
   if (!(0, import_node_fs2.existsSync)((0, import_node_path2.resolve)(cwd, ".git")) && !git(cwd, ["rev-parse", "--git-dir"], { allowFail: true })) return { snap, used: false };
   if (!hasCommit(cwd, snap.pr.headSha) || !hasCommit(cwd, snap.pr.baseSha)) return { snap, used: false };
   const files = diffFiles(cwd, snap.pr.baseSha, snap.pr.headSha);
+  const commits = (snap.totals?.commits ?? 0) > snap.commits.length ? listCommits(cwd, snap.pr.baseSha, snap.pr.headSha) : snap.commits;
   const gitAiNotes = readGitAiNotes(
     cwd,
-    snap.commits.map((c) => c.sha),
+    commits.map((c) => c.sha),
     { fetch: true }
   );
-  return { snap: { ...snap, files, gitAiNotes: { ...snap.gitAiNotes, ...gitAiNotes } }, used: true };
+  const manifests = localManifests(cwd, snap.pr.baseSha, snap.pr.headSha, files);
+  const totals = { commits: Math.min(snap.totals?.commits ?? 0, commits.length) || void 0, files: void 0 };
+  return { snap: { ...snap, files, commits, ...manifests ? { manifests } : {}, totals, gitAiNotes: { ...snap.gitAiNotes, ...gitAiNotes } }, used: true };
 }
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {

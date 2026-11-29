@@ -141,15 +141,24 @@ export class GitHub {
    * responses such as `{ total_count, check_runs: [...] }`.
    */
   async paginate<T>(path: string, key?: string): Promise<T[]> {
+    return (await this.paginatePages<T>(path, { key })).items;
+  }
+
+  /**
+   * `paginate` with its own page cap, saying whether the list went on past it (`more`: GitHub
+   * still offered a next page). For lists that must not be judged on a silent prefix.
+   */
+  async paginatePages<T>(path: string, opts: { key?: string; maxPages?: number } = {}): Promise<{ items: T[]; more: boolean }> {
     const out: T[] = [];
+    const max = opts.maxPages ?? this.maxPages;
     let next: string | undefined = path;
-    for (let page = 0; next && page < this.maxPages; page++) {
+    for (let page = 0; next && page < max; page++) {
       const res: GitHubResponse<unknown> = await this.request("GET", next);
-      const items = key ? (res.data as Record<string, unknown>)[key] : res.data;
+      const items = opts.key ? (res.data as Record<string, unknown>)[opts.key] : res.data;
       if (Array.isArray(items)) out.push(...(items as T[]));
       next = parseNextLink(res.headers.get("link"));
     }
-    return out;
+    return { items: out, more: next !== undefined };
   }
 
   /**

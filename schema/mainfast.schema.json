@@ -440,6 +440,8 @@
               "touched_tests",
               "touched_test_config",
               "touched_policy",
+              "touched_build_scripts",
+              "touched_gitattributes",
               "tests_deleted",
               "tests_removed",
               "assertions_dropped",
@@ -451,7 +453,9 @@
               "claim_tests_pass_unbacked",
               "diff_too_large",
               "secret_like_string",
-              "diff_unanalyzed"
+              "diff_unanalyzed",
+              "diff_hidden",
+              "pr_not_fully_inspected"
             ]
           },
           "additionalProperties": {
@@ -477,6 +481,34 @@
             }
           ],
           "description": "Check names that count as tests. Plain text = case-insensitive substring; /re/ = regex."
+        },
+        "test_check_apps": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ],
+          "description": "Only check runs from these GitHub Apps count as tests (slug such as github-actions, or numeric id such as 15368). When set, commit statuses never count: anyone with write access can post one under any name."
+        },
+        "test_check_workflows": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ],
+          "description": "Only GitHub Actions runs of these workflow files count as tests (e.g. .github/workflows/ci.yml). Needs actions: read."
         },
         "required_checks": {
           "anyOf": [
@@ -626,6 +658,34 @@
                   }
                 }
               ]
+            },
+            "build_scripts": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              ],
+              "description": "Files that define the commands CI runs. package.json counts only when its scripts or test-runner settings change."
+            },
+            "attributes": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              ],
+              "description": ".gitattributes files (they decide how a diff is shown)."
             }
           }
         },
