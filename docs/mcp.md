@@ -65,6 +65,13 @@ a `pr` read the GitHub API: the server takes `GITHUB_TOKEN` or `GH_TOKEN` from t
 starts in and never prints it. Set it in your shell before you start the agent. Never paste a
 token into the chat.
 
+The workflows `init` writes pin each Mainfast action to a release commit; an agent keeps that pin
+unless the user asks for `@v0`, which follows a tag that can be moved. On GitLab and Bitbucket,
+`init` lists the pipeline tokens to create: on GitLab `MAINFAST_GITLAB_TOKEN` is a protected
+variable (merge request pipelines run the branch's own code, so they run without it), and on
+Bitbucket `MAINFAST_BITBUCKET_TOKEN` gets read scopes only, never one that can approve
+([GitLab](gitlab.md#the-tokens), [Bitbucket](bitbucket.md#the-tokens)).
+
 ## Try it
 
 ```bash

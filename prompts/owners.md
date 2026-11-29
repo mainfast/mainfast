@@ -14,4 +14,4 @@ Create a skill called "mainfast-owners" that checks CODEOWNERS:
 It posts nothing to GitHub.
 ```
 
-In CI, use the Action instead: `mainfast/owners@v0` (see [owners/README.md](../owners/README.md)).
+In CI, use the Action instead, pinned to a release commit as `npx mainfast init` writes it: `mainfast/owners@<commit> # vX.Y.Z`, the commits in the [pinned releases](../README.md#pinned-releases) table (see [owners/README.md](../owners/README.md)). `mainfast/owners@v0` follows every v0 release, but a moved tag then changes what runs in your CI; use it only if you accept that.

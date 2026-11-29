@@ -1,5 +1,5 @@
 // `init` pins each action to a release commit: README's table and pins.json must say the same.
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -25,5 +25,46 @@ describe("cli/src/pins.json", () => {
     for (const [slug, sha] of Object.entries(pins.actions)) expect(table).toContain(`| \`mainfast/${slug}\` | \`${sha}\` |`);
     expect(readme).toContain(`uses: mainfast/intact@${pins.actions.intact} # v${pins.version}`);
     expect(table).toContain(`| \`gitlab.com/mainfast-ci/mainfast\` (GitLab components, tag ${pins.gitlab.version}) | \`${pins.gitlab.commit}\` |`);
+  });
+});
+
+// Copy-paste users get what the docs show, so every README, doc and example in this list shows the
+// pinned form, with the commits of pins.json. `@v0` appears only as the opt-in, never on a `uses:`
+// line. `UPDATE_PINS=1 npx vitest run --root . test/pins.test.ts` rewrites them after a pin bump.
+// (owners/ and evidence/ follow once their examples carry pins too.)
+const PINNED_DOCS = [
+  "README.md",
+  "intact/README.md",
+  "migrations/README.md",
+  "rollcall/README.md",
+  "docs/platforms.md",
+  "docs/config.md",
+  "intact/examples/mainfast-intact.yml",
+  "migrations/examples/mainfast-migrations.yml",
+  "rollcall/examples/rollcall.yml",
+  "prompts/intact.md",
+  "prompts/migrations.md",
+  "prompts/rollcall.md",
+];
+const PIN_RE = /mainfast\/(intact|migrations|rollcall|owners|evidence)@[0-9a-f]{40} # v\d+\.\d+\.\d+/g;
+const PINNED_COMMENT_RE = /Pinned to the v\d+\.\d+\.\d+ release commit/g;
+
+describe("pins shown in the docs and examples", () => {
+  for (const rel of PINNED_DOCS) {
+    it(`${rel} shows the pinned form of pins.json`, () => {
+      const path = join(ROOT, rel);
+      const text = readFileSync(path, "utf8");
+      const want = text
+        .replace(PIN_RE, (_m, slug: string) => `mainfast/${slug}@${pins.actions[slug]} # v${pins.version}`)
+        .replace(PINNED_COMMENT_RE, `Pinned to the v${pins.version} release commit`);
+      if (process.env.UPDATE_PINS && want !== text) writeFileSync(path, want);
+      expect(text).toBe(want);
+      for (const line of text.split("\n")) expect(line, rel).not.toMatch(/^\s*(- )?uses: mainfast\/[\w-]+@v\d+\s*$/);
+    });
+  }
+
+  it("each example pins its own action", () => {
+    for (const [rel, slug] of [["intact/examples/mainfast-intact.yml", "intact"], ["migrations/examples/mainfast-migrations.yml", "migrations"], ["rollcall/examples/rollcall.yml", "rollcall"]] as const)
+      expect(readFileSync(join(ROOT, rel), "utf8")).toContain(`uses: mainfast/${slug}@${pins.actions[slug]} # v${pins.version}`);
   });
 });

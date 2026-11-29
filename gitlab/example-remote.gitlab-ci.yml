@@ -1,13 +1,15 @@
 # Mainfast checks (mainfast 0.4.1). Docs: https://github.com/mainfast/mainfast/blob/main/docs/gitlab.md
-# Set MAINFAST_GITLAB_TOKEN (masked CI/CD variable) so the checks can post statuses and MR notes.
+# MAINFAST_GITLAB_TOKEN: a PROTECTED and masked CI/CD variable (docs/gitlab.md#the-tokens). Merge request
+# pipelines run without it: jobs fail on findings and write Code Quality reports, but post nothing.
+# A passing pipeline does not prove these jobs ran: see docs/gitlab.md#blocking-merges.
 include:
   - remote: https://raw.githubusercontent.com/mainfast/mainfast/v0.4.1/gitlab/templates/intact.yml
-    integrity: sha256-tn3JB+eUI146s7Kc6s/ChYsUrBytj0uL22GGz89eZAg=
+    integrity: sha256-wgV65e3CLR08m6Nerdk6SkZknGrTnM//mEMj06t+dQg=
   - remote: https://raw.githubusercontent.com/mainfast/mainfast/v0.4.1/gitlab/templates/migrations.yml
-    integrity: sha256-hxtL8LOfk6GesPnjSxJ3c+7erpYJk3mz9g9fnl0OGgc=
+    integrity: sha256-wBrsIu30h9VDtG4gP1T5++58IPpP9IPWOt6Tt305JJ0=
   - remote: https://raw.githubusercontent.com/mainfast/mainfast/v0.4.1/gitlab/templates/rollcall.yml
-    integrity: sha256-MxT3sC3z4nzGGfWAZogPHJ8DlXVqQU+KU0qHUqNn//o=
+    integrity: sha256-zaZGXTsUa0Q8yBfUXwtLzLGp4BVftuMZ7zbOOCzBV3Y=
   - remote: https://raw.githubusercontent.com/mainfast/mainfast/v0.4.1/gitlab/templates/owners.yml
-    integrity: sha256-VRx0Bnnt47kPLQORe5GgEOT12YpOmA06Xu9jADNTRzs=
+    integrity: sha256-BNWnR62kaHXT9zSr2V/JBuYWShMV6Ecbd4I9ryOzJIA=
   - remote: https://raw.githubusercontent.com/mainfast/mainfast/v0.4.1/gitlab/templates/evidence.yml
-    integrity: sha256-jDYEkbgZLpw/hrXSrJJbuqGoYT0Jsceiy0iotBWX0xg=
+    integrity: sha256-i763Xm0/ARzc4ZSIAA0XEGrWgB02vfCoqmYNM7Ok2/g=

@@ -20,7 +20,9 @@ jobs:
         with:
           fetch-depth: 0                                   # the check needs both parents and the merge base
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - uses: mainfast/intact@v0
+          persist-credentials: false                       # the check reads git; nothing needs the token in .git/config
+      # Pinned to the v0.4.1 release commit. To follow every v0 release instead, use mainfast/intact@v0.
+      - uses: mainfast/intact@1dbf7a47069256a308403f6a9174f20763e8cd1b # v0.4.1
         # Report-only by default: findings show as annotations and a neutral check run, which
         # GitHub counts as passing, so requiring "Mainfast Intact" blocks nothing yet. To block,
         # uncomment `with:` and `fail-on:` (error fails on dropped changes; warning also fails on

@@ -17,7 +17,15 @@ One file at the repository root configures every Mainfast check. JSON Schema:
 - **Unknown keys inside a section** are errors for that check only (Evidence shows a warning on
   the card).
 - **Read from the base.** The Actions read the file as committed on the base of the change
-  (the pull request's base commit, or main), so a pull request cannot loosen its own check.
+  (the pull request's base commit, or main), so editing `.mainfast.yml` in a pull request does
+  not change how that pull request is checked. That is all it guarantees: the workflow file that
+  runs the check comes from the pull request's own branch (`pull_request` runs the head's
+  workflows), so a pull request can still edit or remove the Mainfast step, change its inputs
+  (`config:`, `fail-on:`), or add a job that reports the same check name. What stops that is
+  requiring the check from a trusted source (GitHub Actions, app id `15368`, or the Mainfast App,
+  app id `5655650`; see [Require the checks from a trusted source](../README.md#require-the-checks-from-a-trusted-source))
+  and requiring review of changes to `.github/workflows/` (CODEOWNERS). The hosted App reads the
+  file from the base too and runs no workflow from the pull request.
   A first `.mainfast.yml` takes effect once it is merged. An explicit `config:` input reads a
   file from the checkout instead. Rollcall has no pull request: it reads the file from the
   default branch through the API. Owners reads it through the API from the PR's base branch

@@ -43,7 +43,9 @@ jobs:
         with:
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - uses: mainfast/intact@v0
+          persist-credentials: false
+      # Pinned to the v0.4.1 release commit. To follow every v0 release instead, use mainfast/intact@v0.
+      - uses: mainfast/intact@1dbf7a47069256a308403f6a9174f20763e8cd1b # v0.4.1
         # Report-only by default: a neutral check run, which GitHub counts as passing.
         # `with: { fail-on: error }` fails it on dropped changes; then require "Mainfast Intact".
 ```
@@ -59,10 +61,12 @@ The other checks:
 
 ### Pinned releases
 
-`npx mainfast init` pins each Mainfast action to the full commit SHA of the release it ships
-with, like the third-party actions: a new release reaches your workflows only through a change in
-your repository. The examples above use the moving tag `@v0` instead, which follows every v0
-release; use it only if you want that. The release commits:
+`npx mainfast init` and every example here pin each Mainfast action to the full commit SHA of a
+release, like the third-party actions: a new release reaches your workflows only through a change
+in your repository, which you review. The moving tag `@v0` (`uses: mainfast/intact@v0`) is the
+opt-in alternative: it follows every v0 release without a change on your side, but whoever can
+move the tag then decides what code runs in your CI with your workflow's token. Use it only if
+you accept that trade-off. The release commits:
 
 <!-- pins:start -->
 | Action | v0.4.1 |
@@ -76,6 +80,23 @@ release; use it only if you want that. The release commits:
 <!-- pins:end -->
 
 So a pinned line reads `uses: mainfast/intact@1dbf7a47069256a308403f6a9174f20763e8cd1b # v0.4.1`.
+
+### Require the checks from a trusted source
+
+A required check is satisfied by any check run or commit status with the same name, unless the
+requirement names its source. A pull request can add a job called `Mainfast Intact` to its own
+workflow file (workflows run from the PR's branch on `pull_request`), and anyone with write access
+can post a `mainfast/migrations` status. So when you require a Mainfast check, set its expected
+source: in a ruleset's "Require status checks to pass", pick the source next to each check
+(`integration_id` in the API), or in classic branch protection pick it in the check's source menu:
+
+- the Actions: **GitHub Actions** (app id `15368`), which also covers the `mainfast/migrations`
+  status the Migrations action posts with the workflow's token;
+- the hosted App (Enterprise): the **Mainfast** App (app id `5655650`).
+
+GitHub Actions as the source still accepts a job of the same name from any workflow, so also
+require review of changes to `.github/workflows/` (CODEOWNERS with "Require review from Code
+Owners"). Rollcall reports a required Mainfast check with no source set (`unpinned-source`).
 
 ## GitLab and Bitbucket
 
@@ -94,6 +115,12 @@ included.
 - Bitbucket Cloud: [docs/bitbucket.md](docs/bitbucket.md), with the full
   [`bitbucket-pipelines.yml`](bitbucket/bitbucket-pipelines.yml).
 - What each check means on each host, and what does not map one to one: [docs/platforms.md](docs/platforms.md).
+
+On both, "Pipelines must succeed" and Bitbucket's passing-builds check do not prove that Mainfast
+ran: a merge request can delete the include or the steps from its own pipeline file and still
+have a passing pipeline. [Blocking merges on GitLab](docs/gitlab.md#blocking-merges) and
+[on Bitbucket](docs/bitbucket.md#blocking-merges) say how to close that gap, and Rollcall reports
+merges that went through without any Mainfast result.
 
 ## Set up with one command
 

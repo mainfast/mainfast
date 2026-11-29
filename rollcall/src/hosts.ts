@@ -8,6 +8,11 @@
 //            last merged MRs: did each have the Mainfast statuses, did its pipeline pass.
 // Bitbucket  branch restrictions on the default branch (passing builds required, merge checks
 //            enforced, force push, direct pushes), and the last merged PRs' build statuses.
+//
+// On both, "the pipeline passed" does not prove Mainfast ran: a change can delete the include or
+// the steps from its own pipeline file. A merged change whose head has no Mainfast result at all
+// (no status, no job, no Code Insights report) while newer and older merges have one is reported
+// as `merged-without-mainfast`.
 import type { BitbucketHost, ChangeInfo, CommitStatus, GitLabHost, Host } from '@mainfast/shared/hosts';
 import { mdCode, mdText } from '@mainfast/shared/markdown';
 import { PRODUCT } from './brand.js';
@@ -57,8 +62,9 @@ async function sampleMerged(host: Host, branch: string, n: number, notes: string
 }
 
 /** Findings from the merged changes: Mainfast missing, failing or still running when they merged. */
-function mergedFindings(prefix: string, rows: Array<{ c: ChangeInfo; statuses: CommitStatus[] }>, expected: string[]): HostFinding[] {
+function mergedFindings(prefix: string, rows: Array<{ c: ChangeInfo; statuses: CommitStatus[] }>, expected: string[], without: number[] = []): HostFinding[] {
   const out: HostFinding[] = [];
+  const noResult = new Set(without);
   for (const key of expected) {
     const missing: number[] = [];
     const failing: number[] = [];
@@ -72,14 +78,65 @@ function mergedFindings(prefix: string, rows: Array<{ c: ChangeInfo; statuses: C
     const refs = (ns: number[]) => ns.map((n) => `${prefix}${n}`).join(', ');
     if (missing.length === rows.length && rows.length)
       out.push({ code: 'never-ran', severity: 'error', message: `${mdCode(key)} never reported on the last ${rows.length} merged changes`, hint: 'Check that the Mainfast job runs on merge request / pull request pipelines (rules, path filters, `only:`), and that it has a token to post its status.', changes: missing });
-    else if (missing.length)
-      out.push({ code: 'missing-on-merge', severity: 'warning', message: `${mdCode(key)} did not report on ${missing.length} of ${rows.length} merged changes (${refs(missing)}): those merged without it`, hint: 'A path filter or a rule skipped the job, or the pipeline did not run. Run Mainfast on every change.', changes: missing });
+    else {
+      // Changes with no Mainfast result at all are reported once, as merged-without-mainfast.
+      const partial = missing.filter((id) => !noResult.has(id));
+      if (partial.length)
+        out.push({ code: 'missing-on-merge', severity: 'warning', message: `${mdCode(key)} did not report on ${partial.length} of ${rows.length} merged changes (${refs(partial)}): those merged without it`, hint: 'A path filter or a rule skipped the job, or the pipeline did not run. Run Mainfast on every change.', changes: partial });
+    }
     if (failing.length)
       out.push({ code: 'merged-while-failing', severity: 'error', message: `${refs(failing)} merged with ${mdCode(key)} failing`, hint: 'Nothing made the failure block the merge: require a passing pipeline (GitLab) or passing builds with enforced merge checks (Bitbucket).', changes: failing });
     if (pending.length)
       out.push({ code: 'merged-while-pending', severity: 'warning', message: `${refs(pending)} merged while ${mdCode(key)} was still running`, hint: 'The merge did not wait for the result.', changes: pending });
   }
   return out;
+}
+
+/**
+ * Merged changes whose head has no Mainfast result at all, newer than the oldest change that has
+ * one (rows are newest first; changes merged before Mainfast was set up are left out). `ran` says
+ * whether a change without a status still shows another sign that Mainfast ran (a Code Insights report).
+ */
+async function mergedWithoutMainfast(rows: Array<{ c: ChangeInfo; statuses: CommitStatus[] }>, ran: (c: ChangeInfo) => Promise<boolean>, notes: string[]): Promise<number[]> {
+  let oldest = -1;
+  for (let i = 0; i < rows.length; i++) if (rows[i]!.statuses.some(isMainfast)) oldest = i;
+  const out: number[] = [];
+  for (let i = 0; i < oldest; i++) {
+    const { c, statuses } = rows[i]!;
+    if (statuses.some(isMainfast)) continue;
+    try {
+      if (await ran(c)) continue;
+    } catch (e) {
+      notes.push(`Mainfast results of ${c.id} could not be read: ${e instanceof Error ? e.message : e}`);
+      continue;
+    }
+    out.push(c.id);
+  }
+  const before = rows.slice(oldest + 1).filter((r) => !r.statuses.some(isMainfast)).length;
+  if (oldest >= 0 && before) notes.push(`${before} older merged change${before === 1 ? '' : 's'} with no Mainfast result, merged before the oldest one that has one, left out (set up before Mainfast?).`);
+  return out;
+}
+
+function withoutFinding(prefix: string, ids: number[], platform: 'gitlab' | 'bitbucket'): HostFinding[] {
+  if (!ids.length) return [];
+  const refs = ids.map((n) => `${prefix}${n}`).join(', ');
+  return [
+    platform === 'gitlab'
+      ? {
+          code: 'merged-without-mainfast',
+          severity: 'error',
+          message: `${refs} merged with no Mainfast result at all (no \`mainfast/*\` status or job on the head commit), while other merges have one: the merge request's pipeline did not run Mainfast, for example because it removed the include from \`.gitlab-ci.yml\``,
+          hint: '"Pipelines must succeed" passes a pipeline without the Mainfast jobs. Inject Mainfast with a pipeline execution policy, or require it as an external status check (Ultimate), and require code owner approval for `.gitlab-ci.yml` (Premium).',
+          changes: ids,
+        }
+      : {
+          code: 'merged-without-mainfast',
+          severity: 'error',
+          message: `${refs} merged with no Mainfast result at all (no \`mainfast-*\` build status or Code Insights report on the head commit), while other merges have one: the pull request's pipeline did not run Mainfast, for example because it removed the steps from \`bitbucket-pipelines.yml\``,
+          hint: 'A minimum number of successful builds counts any builds, not the Mainfast ones. Require code owner or default reviewer approval for `bitbucket-pipelines.yml`, and check the named `mainfast-<check>` builds with a custom merge check (Premium).',
+          changes: ids,
+        },
+  ];
 }
 
 function expectedKeys(rows: Array<{ statuses: CommitStatus[] }>, given?: string[]): string[] {
@@ -128,7 +185,10 @@ export async function auditGitLab(host: GitLabHost, o: HostAuditOptions = {}): P
   const rows = await sampleMerged(host, branch, o.sample ?? 20, notes);
   const expected = expectedKeys(rows, o.expect);
   if (!expected.length && rows.length) notes.push(`No Mainfast status on the last ${rows.length} merged merge requests: nothing to audit there yet.`);
-  findings.push(...mergedFindings('!', rows, expected));
+  // GitLab lists the jobs of the head's pipeline as statuses, so a no-token run still shows `mainfast-<check>`.
+  const without = expected.length ? await mergedWithoutMainfast(rows, async () => false, notes) : [];
+  findings.push(...withoutFinding('!', without, 'gitlab'));
+  findings.push(...mergedFindings('!', rows, expected, without));
   // A merged MR whose own pipeline failed is the clearest sign nothing blocks.
   const red = rows.filter((r) => r.statuses.some((s) => s.state === 'failure' && !isMainfast(s))).map((r) => r.c.id);
   if (red.length) findings.push({ code: 'merged-with-failed-jobs', severity: 'warning', message: `${red.map((n) => `!${n}`).join(', ')} merged with failed jobs on their head commit`, hint: 'Turn on "Pipelines must succeed"; mark jobs that may fail with `allow_failure: true` instead.', changes: red });
@@ -159,8 +219,18 @@ export async function auditBitbucket(host: BitbucketHost, o: HostAuditOptions = 
   const rows = await sampleMerged(host, branch, o.sample ?? 20, notes);
   const expected = expectedKeys(rows, o.expect);
   if (!expected.length && rows.length) notes.push(`No Mainfast build status on the last ${rows.length} merged pull requests: nothing to audit there yet.`);
-  findings.push(...mergedFindings('#', rows, expected));
+  // Without a token a step posts only its Code Insights report, so a report counts as "Mainfast ran".
+  const without = expected.length ? await mergedWithoutMainfast(rows, (c) => hasMainfastReport(host, c.headSha), notes) : [];
+  findings.push(...withoutFinding('#', without, 'bitbucket'));
+  findings.push(...mergedFindings('#', rows, expected, without));
   return finish('bitbucket', host.ctx.repo, branch, expected, rows, findings, notes);
+}
+
+/** A `mainfast-<check>` Code Insights report on the commit (what a step posts without a token). */
+async function hasMainfastReport(host: BitbucketHost, sha: string): Promise<boolean> {
+  const full = await host.fullSha(sha);
+  const reports = await host.rest.pagesByNext<{ external_id?: string; uuid?: string }>(`${host.repoPath}/commit/${full}/reports?pagelen=100`);
+  return reports.some((r) => /^mainfast-/i.test(r.external_id ?? ''));
 }
 
 function finish(platform: 'gitlab' | 'bitbucket', repository: string, branch: string, expected: string[], rows: Array<{ c: ChangeInfo }>, findings: HostFinding[], notes: string[]): HostAuditReport {

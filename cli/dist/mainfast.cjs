@@ -17040,6 +17040,8 @@ var CONFIG_FILE2 = SUITE.configFile;
 var CONFIG_FILE_ALT2 = SUITE.configFileAlt;
 var CONFIG_SECTION2 = P2.configSection;
 var CHECK_NAME = P2.checkName;
+var GITHUB_ACTIONS_APP_ID = 15368;
+var MAINFAST_APP_ID = 5655650;
 var USER_AGENT2 = `${P2.cliName}/${VERSION3}`;
 var ISSUE_MARKER = P2.commentMarker;
 
@@ -17058,8 +17060,9 @@ async function sampleMerged(host, branch, n2, notes) {
   }
   return out;
 }
-function mergedFindings(prefix, rows, expected) {
+function mergedFindings(prefix, rows, expected, without = []) {
   const out = [];
+  const noResult = new Set(without);
   for (const key2 of expected) {
     const missing = [];
     const failing = [];
@@ -17073,14 +17076,55 @@ function mergedFindings(prefix, rows, expected) {
     const refs = (ns) => ns.map((n2) => `${prefix}${n2}`).join(", ");
     if (missing.length === rows.length && rows.length)
       out.push({ code: "never-ran", severity: "error", message: `${mdCode(key2)} never reported on the last ${rows.length} merged changes`, hint: "Check that the Mainfast job runs on merge request / pull request pipelines (rules, path filters, `only:`), and that it has a token to post its status.", changes: missing });
-    else if (missing.length)
-      out.push({ code: "missing-on-merge", severity: "warning", message: `${mdCode(key2)} did not report on ${missing.length} of ${rows.length} merged changes (${refs(missing)}): those merged without it`, hint: "A path filter or a rule skipped the job, or the pipeline did not run. Run Mainfast on every change.", changes: missing });
+    else {
+      const partial2 = missing.filter((id) => !noResult.has(id));
+      if (partial2.length)
+        out.push({ code: "missing-on-merge", severity: "warning", message: `${mdCode(key2)} did not report on ${partial2.length} of ${rows.length} merged changes (${refs(partial2)}): those merged without it`, hint: "A path filter or a rule skipped the job, or the pipeline did not run. Run Mainfast on every change.", changes: partial2 });
+    }
     if (failing.length)
       out.push({ code: "merged-while-failing", severity: "error", message: `${refs(failing)} merged with ${mdCode(key2)} failing`, hint: "Nothing made the failure block the merge: require a passing pipeline (GitLab) or passing builds with enforced merge checks (Bitbucket).", changes: failing });
     if (pending.length)
       out.push({ code: "merged-while-pending", severity: "warning", message: `${refs(pending)} merged while ${mdCode(key2)} was still running`, hint: "The merge did not wait for the result.", changes: pending });
   }
   return out;
+}
+async function mergedWithoutMainfast(rows, ran, notes) {
+  let oldest = -1;
+  for (let i = 0; i < rows.length; i++) if (rows[i].statuses.some(isMainfast)) oldest = i;
+  const out = [];
+  for (let i = 0; i < oldest; i++) {
+    const { c, statuses } = rows[i];
+    if (statuses.some(isMainfast)) continue;
+    try {
+      if (await ran(c)) continue;
+    } catch (e) {
+      notes.push(`Mainfast results of ${c.id} could not be read: ${e instanceof Error ? e.message : e}`);
+      continue;
+    }
+    out.push(c.id);
+  }
+  const before = rows.slice(oldest + 1).filter((r) => !r.statuses.some(isMainfast)).length;
+  if (oldest >= 0 && before) notes.push(`${before} older merged change${before === 1 ? "" : "s"} with no Mainfast result, merged before the oldest one that has one, left out (set up before Mainfast?).`);
+  return out;
+}
+function withoutFinding(prefix, ids, platform) {
+  if (!ids.length) return [];
+  const refs = ids.map((n2) => `${prefix}${n2}`).join(", ");
+  return [
+    platform === "gitlab" ? {
+      code: "merged-without-mainfast",
+      severity: "error",
+      message: `${refs} merged with no Mainfast result at all (no \`mainfast/*\` status or job on the head commit), while other merges have one: the merge request's pipeline did not run Mainfast, for example because it removed the include from \`.gitlab-ci.yml\``,
+      hint: '"Pipelines must succeed" passes a pipeline without the Mainfast jobs. Inject Mainfast with a pipeline execution policy, or require it as an external status check (Ultimate), and require code owner approval for `.gitlab-ci.yml` (Premium).',
+      changes: ids
+    } : {
+      code: "merged-without-mainfast",
+      severity: "error",
+      message: `${refs} merged with no Mainfast result at all (no \`mainfast-*\` build status or Code Insights report on the head commit), while other merges have one: the pull request's pipeline did not run Mainfast, for example because it removed the steps from \`bitbucket-pipelines.yml\``,
+      hint: "A minimum number of successful builds counts any builds, not the Mainfast ones. Require code owner or default reviewer approval for `bitbucket-pipelines.yml`, and check the named `mainfast-<check>` builds with a custom merge check (Premium).",
+      changes: ids
+    }
+  ];
 }
 function expectedKeys(rows, given) {
   if (given?.length) return given;
@@ -17117,7 +17161,9 @@ async function auditGitLab(host, o = {}) {
   const rows = await sampleMerged(host, branch, o.sample ?? 20, notes);
   const expected = expectedKeys(rows, o.expect);
   if (!expected.length && rows.length) notes.push(`No Mainfast status on the last ${rows.length} merged merge requests: nothing to audit there yet.`);
-  findings.push(...mergedFindings("!", rows, expected));
+  const without = expected.length ? await mergedWithoutMainfast(rows, async () => false, notes) : [];
+  findings.push(...withoutFinding("!", without, "gitlab"));
+  findings.push(...mergedFindings("!", rows, expected, without));
   const red = rows.filter((r) => r.statuses.some((s) => s.state === "failure" && !isMainfast(s))).map((r) => r.c.id);
   if (red.length) findings.push({ code: "merged-with-failed-jobs", severity: "warning", message: `${red.map((n2) => `!${n2}`).join(", ")} merged with failed jobs on their head commit`, hint: 'Turn on "Pipelines must succeed"; mark jobs that may fail with `allow_failure: true` instead.', changes: red });
   return finish("gitlab", host.ctx.repo || project.path_with_namespace || "", branch, expected, rows, findings, notes);
@@ -17145,8 +17191,15 @@ async function auditBitbucket(host, o = {}) {
   const rows = await sampleMerged(host, branch, o.sample ?? 20, notes);
   const expected = expectedKeys(rows, o.expect);
   if (!expected.length && rows.length) notes.push(`No Mainfast build status on the last ${rows.length} merged pull requests: nothing to audit there yet.`);
-  findings.push(...mergedFindings("#", rows, expected));
+  const without = expected.length ? await mergedWithoutMainfast(rows, (c) => hasMainfastReport(host, c.headSha), notes) : [];
+  findings.push(...withoutFinding("#", without, "bitbucket"));
+  findings.push(...mergedFindings("#", rows, expected, without));
   return finish("bitbucket", host.ctx.repo, branch, expected, rows, findings, notes);
+}
+async function hasMainfastReport(host, sha) {
+  const full = await host.fullSha(sha);
+  const reports = await host.rest.pagesByNext(`${host.repoPath}/commit/${full}/reports?pagelen=100`);
+  return reports.some((r) => /^mainfast-/i.test(r.external_id ?? ""));
 }
 function finish(platform, repository, branch, expected, rows, findings, notes) {
   return { platform, repository, branch, expected, sampled: rows.map((r) => r.c.id), findings, notes, ok: !findings.some((f) => f.severity === "error") };
@@ -22875,6 +22928,7 @@ var FIXES2 = {
   "merged-with-failure": "Review the bypass; if the check is flaky, fix it rather than merging over it.",
   "merged-while-pending": "Do not merge until required checks finish; limit who can bypass, or turn on the merge queue.",
   "protection-drift": "Keep one source of truth: move every required check into the ruleset and empty the classic list (or the reverse).",
+  "unpinned-source": `Set the expected source of the requirement: GitHub Actions (app id ${GITHUB_ACTIONS_APP_ID}) for the Mainfast Actions, the Mainfast App (app id ${MAINFAST_APP_ID}) for the hosted App. In a ruleset that is the source next to the check (\`integration_id\`).`,
   "ruleset-not-enforced": "Switch the ruleset to Active once its checks report reliably, or delete it.",
   "ambiguous-name": "Give each job a unique name.",
   "workflow-unparsable": "Fix the YAML; GitHub will not run this workflow either."
@@ -22998,6 +23052,16 @@ function audit(s, opts = {}) {
         message: `"require branches to be up to date" is ${classicStrict ? "on" : "off"} in branch protection but ${rulesetStrict ? "on" : "off"} in the ruleset`,
         hint: 'Set "require branches to be up to date" the same way in both layers; the stricter one wins anyway.'
       });
+  }
+  const mainfastNames = new Set(PRODUCTS.flatMap((p) => [p.checkName, ...p.statusContext ? [p.statusContext] : []]));
+  for (const r of required2) {
+    if (!mainfastNames.has(r.context) || pinnedApps(r.sources).length) continue;
+    findings.push({
+      code: "unpinned-source",
+      severity: "warning",
+      context: r.context,
+      message: `\`${r.context}\` is required from any source (${r.sources.map(sourceLabel).join(", ")}): a job, check run or commit status of the same name from any workflow, app or token with write access satisfies it, including one a pull request adds to its own workflow`
+    });
   }
   const tallies = [];
   const lateFailures = [];
@@ -23772,8 +23836,9 @@ function gitlabTemplate(slug, version2 = CLI_VERSION) {
     `# ${p.productName}: ${s.about}.`,
     `# On gitlab.com, from the CI/CD Catalog: include: [{ component: ${GITLAB_COMPONENT_PROJECT}/${slug}@<commit of the ${version2} tag> }] (npx mainfast init --platform gitlab writes it)`,
     `# Elsewhere: include: [{ remote: ${rawTemplateUrl(slug, version2)}, integrity: sha256-\u2026 }] (the hash: npx mainfast init --platform gitlab --include remote)`,
-    `# Token: MAINFAST_GITLAB_TOKEN (masked CI/CD variable, a project access token with the api scope, Developer role) ${s.needsToken}.`,
-    `#        Without it the job's exit code, its log and the Code Quality report still work.`,
+    `# Token: MAINFAST_GITLAB_TOKEN (PROTECTED and masked CI/CD variable, a project access token with the api scope, Developer role) ${s.needsToken}.`,
+    `#        Protected, so merge request pipelines (which run the branch's own .gitlab-ci.yml) never see it.`,
+    `#        Without it (merge requests from unprotected branches) the job's exit code, its log and the Code Quality report still work.`,
     `# Docs: ${SUITE.homepageUrl}/blob/main/docs/gitlab.md`,
     `spec:`,
     `  inputs:`,
@@ -23827,14 +23892,17 @@ function bitbucketPipelines(slugs, version2 = CLI_VERSION, main7 = "main") {
     `# Mainfast checks for Bitbucket Pipelines (mainfast ${version2}). Docs: ${SUITE.homepageUrl}/blob/main/docs/bitbucket.md`,
     `# Tokens (docs/bitbucket.md):`,
     `# - MAINFAST_BITBUCKET_TOKEN, secured repository variable: a repository access token with`,
-    `#   Repositories read and Pull requests read (Pull requests write to comment). Pull request`,
-    `#   pipelines run the PR's code, so never give this token more. Without it, each step posts only`,
-    `#   its Code Insights report (through the Pipelines proxy) and fails on findings.`,
+    `#   Repositories read and Pull requests read, which cannot approve. Pull request pipelines run the`,
+    `#   PR's code, so anyone who can push a branch can read it: never give it more. Pull requests write`,
+    `#   (for the PR comment) can approve and push. Without a token, each step posts only its Code`,
+    `#   Insights report (through the Pipelines proxy) and fails on findings.`,
     `# - MAINFAST_BITBUCKET_ROLLCALL_TOKEN (repository admin, for branch restrictions): a deployment`,
     `#   variable of the "mainfast-rollcall" environment ONLY, restricted to the main branch (Premium).`,
     `#   Without deployment permissions any branch's pipeline can use that environment: then keep the`,
     `#   admin token out of Bitbucket and run "npx mainfast audit rollcall" yourself.`,
-    `# To block merges on a failing check: a "passing builds" merge check, enforced (Premium).`,
+    `# To block merges on a failing check: a "passing builds" merge check, enforced (Premium). It counts`,
+    `# builds, not which ones: a PR that deletes these steps still passes. Count the mainfast-<check>`,
+    `# builds in the minimum and review changes to this file (docs/bitbucket.md#blocking-merges).`,
     `definitions:`,
     `  steps:`,
     ...PRODUCT_SLUGS.filter(on).flatMap((s) => bitbucketStep(s, version2)),
@@ -23861,7 +23929,9 @@ var templateIntegrity = (slug, version2 = CLI_VERSION) => `sha256-${(0, import_n
 function gitlabInclude(slugs, how = "remote", version2 = CLI_VERSION) {
   const lines = [
     `# Mainfast checks (mainfast ${how === "component" ? `${GITLAB_PIN.version}, GitLab CI/CD Catalog` : version2}). Docs: ${SUITE.homepageUrl}/blob/main/docs/gitlab.md`,
-    `# Set MAINFAST_GITLAB_TOKEN (masked CI/CD variable) so the checks can post statuses and MR notes.`,
+    `# MAINFAST_GITLAB_TOKEN: a PROTECTED and masked CI/CD variable (docs/gitlab.md#the-tokens). Merge request`,
+    `# pipelines run without it: jobs fail on findings and write Code Quality reports, but post nothing.`,
+    `# A passing pipeline does not prove these jobs ran: see docs/gitlab.md#blocking-merges.`,
     `include:`
   ];
   for (const s of slugs)
@@ -23995,23 +24065,24 @@ jobs:
 `;
 
 // raw:../intact/examples/mainfast-intact.yml
-var mainfast_intact_default = '# Copy to .github/workflows/mainfast-intact.yml\nname: Mainfast Intact\n\non:\n  pull_request:         # posts the "Mainfast Intact" check run on every PR, with or without merge commits\n  # To also check branches that have no pull request, add a push trigger. On a branch with an open\n  # PR it runs the check a second time for the same commit.\n  # push:\n  #   branches-ignore: [main]   # your default branch: PR merges into it are clean by construction\n\npermissions:\n  contents: read\n  checks: write         # optional: without it the action reports via job summary + annotations\n\njobs:\n  intact:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0\n        with:\n          fetch-depth: 0                                   # the check needs both parents and the merge base\n          ref: ${{ github.event.pull_request.head.sha || github.sha }}\n      - uses: mainfast/intact@v0\n        # Report-only by default: findings show as annotations and a neutral check run, which\n        # GitHub counts as passing, so requiring "Mainfast Intact" blocks nothing yet. To block,\n        # uncomment `with:` and `fail-on:` (error fails on dropped changes; warning also fails on\n        # evil merges and partial drops), then make "Mainfast Intact" required.\n        # with:\n        #   fail-on: error\n';
+var mainfast_intact_default = '# Copy to .github/workflows/mainfast-intact.yml\nname: Mainfast Intact\n\non:\n  pull_request:         # posts the "Mainfast Intact" check run on every PR, with or without merge commits\n  # To also check branches that have no pull request, add a push trigger. On a branch with an open\n  # PR it runs the check a second time for the same commit.\n  # push:\n  #   branches-ignore: [main]   # your default branch: PR merges into it are clean by construction\n\npermissions:\n  contents: read\n  checks: write         # optional: without it the action reports via job summary + annotations\n\njobs:\n  intact:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0\n        with:\n          fetch-depth: 0                                   # the check needs both parents and the merge base\n          ref: ${{ github.event.pull_request.head.sha || github.sha }}\n          persist-credentials: false                       # the check reads git; nothing needs the token in .git/config\n      # Pinned to the v0.4.1 release commit. To follow every v0 release instead, use mainfast/intact@v0.\n      - uses: mainfast/intact@1dbf7a47069256a308403f6a9174f20763e8cd1b # v0.4.1\n        # Report-only by default: findings show as annotations and a neutral check run, which\n        # GitHub counts as passing, so requiring "Mainfast Intact" blocks nothing yet. To block,\n        # uncomment `with:` and `fail-on:` (error fails on dropped changes; warning also fails on\n        # evil merges and partial drops), then make "Mainfast Intact" required.\n        # with:\n        #   fail-on: error\n';
 
 // raw:../migrations/examples/mainfast-migrations.yml
-var mainfast_migrations_default = '# Copy to .github/workflows/mainfast-migrations.yml.\n#\n# pull_request:   checks this PR\'s migrations against the current main.\n# push to main:   re-checks every open PR, because main moving can make a clean PR stale.\n# Both set the commit status `mainfast/migrations` on the PR head (failure = stale, success = clean).\n# Only that status blocks a merge, and only once branch protection (or a ruleset) requires it:\n#   Settings > Branches > main > Require status checks > add "mainfast/migrations".\nname: Mainfast Migrations\non:\n  pull_request:\n  push:\n    branches: [main]\n\npermissions:\n  contents: read\n  pull-requests: write # sticky comment + stale label on PRs\n  statuses: write # the blocking mainfast/migrations commit status\n\nconcurrency:\n  group: mainfast-migrations-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: true\n\njobs:\n  migrations:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0\n        with:\n          fetch-depth: 0 # the merge-base must be reachable\n      - uses: mainfast/migrations@v0\n        # with:\n        #   status: false   # no commit status: comment + label only (then nothing blocks the merge)\n';
+var mainfast_migrations_default = '# Copy to .github/workflows/mainfast-migrations.yml.\n#\n# pull_request:   checks this PR\'s migrations against the current main.\n# push to main:   re-checks every open PR, because main moving can make a clean PR stale.\n# Both set the commit status `mainfast/migrations` on the PR head (failure = stale, success = clean).\n# Only that status blocks a merge, and only once branch protection (or a ruleset) requires it:\n#   Settings > Branches > main > Require status checks > add "mainfast/migrations".\nname: Mainfast Migrations\non:\n  pull_request:\n  push:\n    branches: [main]\n\npermissions:\n  contents: read\n  pull-requests: write # sticky comment + stale label on PRs\n  statuses: write # the blocking mainfast/migrations commit status\n\nconcurrency:\n  group: mainfast-migrations-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: true\n\njobs:\n  migrations:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0\n        with:\n          fetch-depth: 0 # the merge-base must be reachable\n          # persist-credentials stays on (the default): the action fetches refs/pull/<n>/head with\n          # git, which needs the job token on a private repository. Only this pinned action runs\n          # after the checkout, and the token can only read code, comment and set statuses.\n      # Pinned to the v0.4.1 release commit. To follow every v0 release instead, use mainfast/migrations@v0.\n      - uses: mainfast/migrations@30e4eb27f5ec4a1fcb5409d0833c1a7cb61a8cef # v0.4.1\n        # with:\n        #   status: false   # no commit status: comment + label only (then nothing blocks the merge)\n';
 
 // raw:../owners/examples/owners.yml
 var owners_default = '# Copy to .github/workflows/mainfast-owners.yml.\n# No checkout step: Owners reads CODEOWNERS, .mainfast.yml and the tree through the API at the\n# right refs (the PR\'s base branch, the PR\'s head when it edits CODEOWNERS, the default branch\n# for the weekly audit), never from a checkout.\nname: Mainfast Owners\non:\n  pull_request: # changed files judged with the base CODEOWNERS; a CODEOWNERS edit is linted on its own\n  schedule:\n    - cron: "23 6 * * 1" # weekly full audit, with dormant owners (180 days by default)\n  workflow_dispatch:\n\npermissions:\n  contents: read # CODEOWNERS, .mainfast.yml, git tree\n  pull-requests: write # PR files + the one sticky comment\n  checks: write # the "Mainfast Owners" check run on each PR\n\nconcurrency:\n  group: mainfast-owners-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: true\n\njobs:\n  owners:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: mainfast/owners@v0\n        with:\n          # Optional: org membership, team existence and team access. GITHUB_TOKEN cannot read\n          # them; a fine-grained token (or GitHub App token) with Organization > Members: read\n          # can. Without it those checks are skipped with one note. Never used on fork PRs.\n          org-token: ${{ secrets.MAINFAST_OWNERS_ORG_TOKEN }}\n';
 
 // raw:../rollcall/examples/rollcall.yml
-var rollcall_default = '# Copy to .github/workflows/mainfast-rollcall.yml.\n# No checkout step: Rollcall reads .mainfast.yml (default branch) and .github/workflows (audited\n# branch) through the API, so a manual run from any branch audits exactly what the schedule does.\nname: Mainfast Rollcall\non:\n  schedule:\n    - cron: "17 6 * * 1" # Mondays: also catches ruleset changes, which trigger no workflow event\n  workflow_dispatch: # run it by hand after editing a ruleset\n  branch_protection_rule: # classic branch protection created / edited / deleted\n  push:\n    branches: [main]\n    paths: [".github/workflows/**", ".mainfast.yml"]\n\npermissions:\n  contents: read # .mainfast.yml, workflow files, "Get a branch" (classic required checks)\n  pull-requests: read # the merged and open PRs to sample\n  statuses: read # commit statuses on each sampled PR head\n  checks: write # read check runs, post the Rollcall check run\n  issues: write # the one tracking issue\n\nconcurrency:\n  group: mainfast-rollcall\n  cancel-in-progress: true\n\njobs:\n  rollcall:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: mainfast/rollcall@v0\n        with:\n          pulls: 30\n';
+var rollcall_default = '# Copy to .github/workflows/mainfast-rollcall.yml.\n# No checkout step: Rollcall reads .mainfast.yml (default branch) and .github/workflows (audited\n# branch) through the API, so a manual run from any branch audits exactly what the schedule does.\nname: Mainfast Rollcall\non:\n  schedule:\n    - cron: "17 6 * * 1" # Mondays: also catches ruleset changes, which trigger no workflow event\n  workflow_dispatch: # run it by hand after editing a ruleset\n  branch_protection_rule: # classic branch protection created / edited / deleted\n  push:\n    branches: [main]\n    paths: [".github/workflows/**", ".mainfast.yml"]\n\npermissions:\n  contents: read # .mainfast.yml, workflow files, "Get a branch" (classic required checks)\n  pull-requests: read # the merged and open PRs to sample\n  statuses: read # commit statuses on each sampled PR head\n  checks: write # read check runs, post the Rollcall check run\n  issues: write # the one tracking issue\n\nconcurrency:\n  group: mainfast-rollcall\n  cancel-in-progress: true\n\njobs:\n  rollcall:\n    runs-on: ubuntu-latest\n    steps:\n      # Pinned to the v0.4.1 release commit. To follow every v0 release instead, use mainfast/rollcall@v0.\n      - uses: mainfast/rollcall@e2fc735bb4319a09a9e1ab1b626aba887e9a773e # v0.4.1\n        with:\n          pulls: 30\n';
 
 // src/templates.ts
 var PINS = pins_default;
 function pinWorkflow(slug, text, pin = { version: PINS.version, sha: PINS.actions[slug] }) {
   const action = product(slug).actionRef.split("@")[0];
   if (!/^[0-9a-f]{40}$/.test(pin.sha)) throw new Error(`pins.json: ${slug} is not a full commit SHA`);
-  const re = new RegExp(`^([ \\t]*)(- )?uses: ${action.replace(/[/.]/g, "\\$&")}@v\\d+[ \\t]*$`, "gm");
+  const a = action.replace(/[/.]/g, "\\$&");
+  const re = new RegExp(`^(?:[ \\t]*# Pinned to [^\\n]*\\n)?([ \\t]*)(- )?uses: ${a}@(?:v\\d+|[0-9a-f]{40} # v[\\d.]+)[ \\t]*$`, "gm");
   return text.replace(re, (_all, indent, dash = "") => `${indent}# Pinned to the v${pin.version} release commit. To follow every v0 release instead, use ${action}@v0.
 ${indent}${dash}uses: ${action}@${pin.sha} # v${pin.version}`);
 }
@@ -24056,17 +24127,20 @@ function platformSteps(platform, slugs, root, merge2, how) {
   if (platform === "gitlab") {
     if (how === "remote") steps.push(`The checks are included as files from the release tag on GitHub, each pinned by its integrity hash (GitLab 17.9+). On gitlab.com, --include component includes them from the GitLab CI/CD Catalog (${GITLAB_CATALOG_URL}) instead, pinned to the commit of the release.`);
     else if (how === "component") steps.push(`The checks are CI/CD components from the GitLab CI/CD Catalog (${GITLAB_CATALOG_URL}), each pinned to the commit of the ${GITLAB_PIN.version} release tag, so a moved tag changes nothing. They resolve on gitlab.com only; elsewhere use --include remote.`);
-    steps.push("Add a masked CI/CD variable MAINFAST_GITLAB_TOKEN: a project access token with the api scope and the Developer role (Settings > Access tokens). Without it the jobs still run and fail on findings, but post no status or MR note.");
+    steps.push("Add a protected and masked CI/CD variable MAINFAST_GITLAB_TOKEN: a project access token with the api scope and the Developer role (Settings > Access tokens; Developer is the least that posts statuses, Reporter is enough if you skip the Migrations re-check). Protected, because a merge request pipeline runs the branch's own .gitlab-ci.yml and anyone who can push a branch could read an unprotected token, then approve, push or post a fake mainfast/<check> status with it. Keep the token's bot out of your approval rules.");
+    steps.push(`Merge request pipelines from unprotected branches then run without the token: each job still fails on findings and writes its Code Quality report, but posts no status or MR note. Pushes to the default branch (the Migrations re-check) and schedules use the token. Do not turn on "Run pipelines in the parent project for merge requests from forked projects" unless you review fork code first: it runs fork code with the parent's unprotected variables.`);
     if (slugs.includes("rollcall")) steps.push("Rollcall reads its own MAINFAST_GITLAB_ROLLCALL_TOKEN: make it protected and masked, so merge request pipelines (which run branch code) never see it (read_api, or api with the Reporter role for its tracking issue).");
     steps.push('To block merges on findings: Settings > Merge requests > "Pipelines must succeed" on, and "Skipped pipelines are considered successful" off. The failing job (and its mainfast/<check> status) then blocks the merge.');
+    steps.push("A passing pipeline does not prove Mainfast ran: a merge request can delete the include from its own .gitlab-ci.yml. Inject Mainfast with a pipeline execution policy or require an external status check (Ultimate), put .gitlab-ci.yml in CODEOWNERS with code owner approval (Premium), and let Rollcall report merges with no Mainfast result (docs/gitlab.md#blocking-merges).");
     if (slugs.includes("intact")) steps.push("Intact is report-only as installed: on a finding its status stays green. To block, include it with inputs: { fail_on: error }.");
     if (slugs.includes("rollcall") || slugs.includes("owners")) steps.push(`Rollcall${slugs.includes("owners") ? " and the full Owners audit" : ""} run on a schedule: Build > Pipeline schedules > New schedule (weekly) on the default branch.`);
     if (slugs.includes("evidence")) steps.push("Evidence runs in the .post stage, after your test jobs; it reads their results from the MR's head commit (job names matching test, spec, jest, pytest, \u2026; set evidence.test_checks in .mainfast.yml for others).");
     if (slugs.includes("owners")) steps.push("Owners reads CODEOWNERS (root, docs/ or .gitlab/) with GitLab's rules: [Sections], ^[Optional] sections, default owners and !exclusions. Code owner approval itself needs GitLab Premium.");
   } else {
-    steps.push("Add a secured repository variable MAINFAST_BITBUCKET_TOKEN: a repository access token with Repositories read and Pull requests read (Pull requests write for the PR comment; never more, pull request pipelines run the PR's code). Without it each step posts only its Code Insights report and fails on findings.");
+    steps.push("Add a secured repository variable MAINFAST_BITBUCKET_TOKEN: a repository access token with Repositories read and Pull requests read, which cannot approve. Pull request pipelines run the PR's own code, so anyone who can push a branch can read it: never give it more. Pull requests write (for the PR comment) can approve and push; if you add it, count only approvals from default reviewers that exclude the token. Without a token each step posts only its Code Insights report and fails on findings.");
     if (slugs.includes("rollcall")) steps.push('Rollcall runs in the custom pipeline "mainfast-rollcall", in the deployment environment mainfast-rollcall: create it (Repository settings > Deployments), restrict it to the main branch (Premium) and put MAINFAST_BITBUCKET_ROLLCALL_TOKEN (Repository admin) there as its only variable. Without deployment permissions, keep the admin token out of Bitbucket and run "npx mainfast audit rollcall" yourself.');
     steps.push('To block merges on findings: Repository settings > Branch restrictions on your main branch: "Minimum number of successful builds" with no failed builds, and "Prevent a merge with unresolved merge checks" (Premium).');
+    steps.push("A passing build does not prove Mainfast ran: a pull request can delete the steps from its own bitbucket-pipelines.yml. Set the minimum number of successful builds to include the mainfast-<check> builds (or require them with a custom merge check, Premium), put bitbucket-pipelines.yml in .bitbucket/CODEOWNERS with the code owner merge check, and let Rollcall report merges with no Mainfast result (docs/bitbucket.md#blocking-merges).");
     if (slugs.includes("intact")) steps.push("Intact is report-only as installed: add --fail-on error to its script line to block on findings.");
     if (slugs.includes("rollcall") || slugs.includes("owners")) steps.push('Schedule the custom pipelines weekly (Repository settings > Pipelines > Schedules): "mainfast-audit" (the Owners audit) and "mainfast-rollcall".');
     if (slugs.includes("evidence")) steps.push("Evidence is the last step of the pull-requests pipeline: put your build and test steps before it.");
@@ -24106,7 +24180,7 @@ function nextSteps(root, slugs) {
   if (slugs.includes("owners")) required2.push(`"${product("owners").checkName}" (or the job "owners")`);
   if (slugs.includes("evidence")) required2.push(`"${product("evidence").checkName}"`);
   if (slugs.includes("migrations")) required2.push(`"${product("migrations").statusContext ?? "mainfast/migrations"}"`);
-  if (required2.length) steps.push(`To block merges on findings, make ${required2.join(", ")} required in branch protection or a ruleset.`);
+  if (required2.length) steps.push(`To block merges on findings, make ${required2.join(", ")} required in branch protection or a ruleset, with GitHub Actions (app id 15368) as the expected source: required from any source, a same-named job a pull request adds to its own workflow satisfies it. Also require review of .github/workflows/ changes (CODEOWNERS).`);
   if (slugs.includes("intact"))
     steps.push(
       `Intact is report-only as installed: on a finding its check run is neutral, which GitHub counts as passing. To block on dropped changes, set fail-on: error in ${workflowPath("intact")}, then make "${product("intact").checkName}" required too (it is posted on every pull request).`
@@ -24264,7 +24338,7 @@ function runDoctor(dir, platformArg) {
   } else {
     const name = platform === "gitlab" ? "MAINFAST_GITLAB_TOKEN (or GITLAB_TOKEN)" : "MAINFAST_BITBUCKET_TOKEN (or BITBUCKET_TOKEN)";
     if (!repo) missing.push(`No ${platform === "gitlab" ? "GitLab" : "Bitbucket"} origin remote, so audit cannot read the repository through its API.`);
-    if (!token) missing.push(`No ${name} here: audit rollcall needs one, and audit owners checks owners only with one. In the pipeline, set it as a ${platform === "gitlab" ? "masked CI/CD" : "secured repository"} variable so checks can post statuses and notes.`);
+    if (!token) missing.push(`No ${name} here: audit rollcall needs one, and audit owners checks owners only with one. In the pipeline, set it as a ${platform === "gitlab" ? "protected, masked CI/CD" : "secured repository"} variable so checks can post statuses and notes.`);
   }
   if (migrations3 && !migrations3.roots.length) missing.push(nothingToMigrate(migrations3));
   if (installed.includes("owners") && !codeowners) missing.push(`Owners is installed but there is no CODEOWNERS file. Add ${platform === "github" ? ".github/CODEOWNERS" : LOCATIONS[platform][0]}.`);
@@ -24602,7 +24676,7 @@ async function rollcall(c) {
   };
 }
 function tokenHint(p) {
-  return p === "gitlab" ? "MAINFAST_GITLAB_TOKEN (a project access token with the api scope, Developer role) as a masked CI/CD variable" : p === "bitbucket" ? "MAINFAST_BITBUCKET_TOKEN (a repository access token: Repositories read and Pull requests read; Pull requests write to comment) as a secured variable" : "GITHUB_TOKEN";
+  return p === "gitlab" ? "MAINFAST_GITLAB_TOKEN (a project access token with the api scope, Developer role) as a protected, masked CI/CD variable; merge request pipelines from unprotected branches run without it" : p === "bitbucket" ? "MAINFAST_BITBUCKET_TOKEN (a repository access token: Repositories read and Pull requests read; Pull requests write to comment) as a secured variable" : "GITHUB_TOKEN";
 }
 var STATE = (o) => o.statusFailed ?? o.failed ? "failure" : "success";
 async function post(c, o, change, posted) {

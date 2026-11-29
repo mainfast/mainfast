@@ -16,4 +16,4 @@ Django, Prisma, Rails, Flyway, Drizzle or TypeORM):
 It posts nothing to GitHub and needs no token.
 ```
 
-In CI, use the Action instead: `mainfast/migrations@v0` (see [migrations/README.md](../migrations/README.md)).
+In CI, use the Action instead, pinned to a release commit as `npx mainfast init` writes it: `mainfast/migrations@<commit> # vX.Y.Z`, the commits in the [pinned releases](../README.md#pinned-releases) table (see [migrations/README.md](../migrations/README.md)). `mainfast/migrations@v0` follows every v0 release, but a moved tag then changes what runs in your CI; use it only if you accept that.

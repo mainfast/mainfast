@@ -1,14 +1,17 @@
 # Mainfast checks for Bitbucket Pipelines (mainfast 0.4.1). Docs: https://github.com/mainfast/mainfast/blob/main/docs/bitbucket.md
 # Tokens (docs/bitbucket.md):
 # - MAINFAST_BITBUCKET_TOKEN, secured repository variable: a repository access token with
-#   Repositories read and Pull requests read (Pull requests write to comment). Pull request
-#   pipelines run the PR's code, so never give this token more. Without it, each step posts only
-#   its Code Insights report (through the Pipelines proxy) and fails on findings.
+#   Repositories read and Pull requests read, which cannot approve. Pull request pipelines run the
+#   PR's code, so anyone who can push a branch can read it: never give it more. Pull requests write
+#   (for the PR comment) can approve and push. Without a token, each step posts only its Code
+#   Insights report (through the Pipelines proxy) and fails on findings.
 # - MAINFAST_BITBUCKET_ROLLCALL_TOKEN (repository admin, for branch restrictions): a deployment
 #   variable of the "mainfast-rollcall" environment ONLY, restricted to the main branch (Premium).
 #   Without deployment permissions any branch's pipeline can use that environment: then keep the
 #   admin token out of Bitbucket and run "npx mainfast audit rollcall" yourself.
-# To block merges on a failing check: a "passing builds" merge check, enforced (Premium).
+# To block merges on a failing check: a "passing builds" merge check, enforced (Premium). It counts
+# builds, not which ones: a PR that deletes these steps still passes. Count the mainfast-<check>
+# builds in the minimum and review changes to this file (docs/bitbucket.md#blocking-merges).
 definitions:
   steps:
     - step: &mainfast-intact

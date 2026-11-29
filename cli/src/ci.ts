@@ -444,7 +444,7 @@ async function rollcall(c: Ctx): Promise<Outcome> {
 
 function tokenHint(p: Platform): string {
   return p === "gitlab"
-    ? "MAINFAST_GITLAB_TOKEN (a project access token with the api scope, Developer role) as a masked CI/CD variable"
+    ? "MAINFAST_GITLAB_TOKEN (a project access token with the api scope, Developer role) as a protected, masked CI/CD variable; merge request pipelines from unprotected branches run without it"
     : p === "bitbucket"
       ? "MAINFAST_BITBUCKET_TOKEN (a repository access token: Repositories read and Pull requests read; Pull requests write to comment) as a secured variable"
       : "GITHUB_TOKEN";

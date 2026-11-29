@@ -30,9 +30,12 @@ against this project with `git ls-remote https://gitlab.com/mainfast-ci/mainfast
 A version (`@0.4.1`) or `@~latest` also works, but follows the tag. Write `gitlab.com/` and not
 `$CI_SERVER_FQDN/`: the variable names whatever GitLab runs the pipeline.
 
-Set a masked CI/CD variable
-`MAINFAST_GITLAB_TOKEN` (project access token, `api` scope, Developer role) so the jobs post a
-commit status and one note on the merge request. Setup and what each check needs:
+Set `MAINFAST_GITLAB_TOKEN` (project access token, `api` scope, Developer role) as a **protected**
+and masked CI/CD variable, so the jobs post a commit status and a note from pushes to the default
+branch and from schedules. Merge request pipelines run the branch's own `.gitlab-ci.yml`, so they
+must not see a token that can approve or post statuses: from unprotected branches they run without
+it, fail on findings and write Code Quality reports. A passing pipeline does not prove these jobs
+ran (a merge request can delete the include). Setup, the token roles and how to require Mainfast:
 https://github.com/mainfast/mainfast/blob/main/docs/gitlab.md
 
 This project is a mirror of `gitlab/templates/` in the GitHub repository, published at each release.
