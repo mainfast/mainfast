@@ -13,7 +13,7 @@ inputs:
     description: "PR to evaluate. Defaults to the PR of the triggering event: pull_request_target, pull_request, check_suite, or workflow_run (fork PRs, which workflow_run does not list, are found by head sha and checked against the PR record)."
     required: false
   coverage-files:
-    description: Comma or newline separated lcov / Cobertura files (paths relative to working-directory). Optional.
+    description: "Comma or newline separated lcov / Cobertura files, relative to working-directory and inside it. A path through a symlink, or one the PR changes (the file or a parent directory), is not read. Optional."
     required: false
   comment:
     description: "Sticky PR comment: always | on-flags | never."

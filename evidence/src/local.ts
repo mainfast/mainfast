@@ -1,7 +1,7 @@
 // Offline mode and Action enrichment from a local checkout.
-import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { readRepoFile, UnsafeRepoPathError } from "@mainfast/shared/repo-file";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { readRepoFile, repoPathKind, UnsafeRepoPathError } from "@mainfast/shared/repo-file";
 import { mergeCoverage, parseCoverage } from "./analyze/coverage.ts";
 import { CONFIG_FILE } from "./constants.ts";
 import { assertGitCanIgnoreAttributes, diffFiles, GitTooOldError, hasCommit, listCommits, readGitAiNotes, revParse, showFile, git } from "./diff/git.ts";
@@ -42,6 +42,34 @@ export function loadCoverage(policyPaths: string[], cwd: string, explicitPaths: 
     else reports.push(parseCoverage(readFileSync(abs, "utf8"), p));
   }
   return { report: mergeCoverage(reports), missing, refused };
+}
+
+export type CoverageRefusal = { kind: "changed" | "unsafe"; reason: string };
+
+/**
+ * Why the Action must not read a requested coverage file, or undefined when it may. The PR controls
+ * the checkout, so a requested path is refused when it leaves the workspace, when it or any parent
+ * directory is changed by the PR (`changed`: repository paths the PR adds, edits, renames or
+ * deletes), when any component is a symlink, or when its realpath is not the path itself.
+ */
+export function coverageRefusal(root: string, p: string, changed: ReadonlySet<string>): CoverageRefusal | undefined {
+  const rel = relative(root, resolve(root, p));
+  if (!rel || isAbsolute(rel) || rel === ".." || rel.startsWith(`..${sep}`)) return { kind: "unsafe", reason: `${p}: outside the workspace` };
+  const parts = rel.split(sep);
+  for (let i = 1; i <= parts.length; i++) {
+    const prefix = parts.slice(0, i).join("/");
+    if (changed.has(prefix)) return { kind: "changed", reason: `${p}: ${i === parts.length ? "the file" : `\`${prefix}\``} is changed by this PR` };
+  }
+  let kind: ReturnType<typeof repoPathKind>;
+  try {
+    kind = repoPathKind(root, rel);
+  } catch (e) {
+    if (e instanceof UnsafeRepoPathError) return { kind: "unsafe", reason: `${p}: ${e.message}` };
+    throw e;
+  }
+  if (kind === undefined) return undefined; // missing: reported as not found
+  if (realpathSync(join(root, rel)) !== join(realpathSync(root), rel)) return { kind: "unsafe", reason: `${p}: resolves somewhere else` };
+  return undefined;
 }
 
 export interface LocalOptions {

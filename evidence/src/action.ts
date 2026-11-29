@@ -11,7 +11,7 @@ import { GitHubError, RestClient, type GitHubApi, type RawPull } from "./github/
 import { collectSnapshot, fetchChecks, fetchPolicyText } from "./github/collect.ts";
 import { publish } from "./github/publish.ts";
 import { resolveWorkflowRunPr, type WorkflowRunPayload } from "./github/resolve.ts";
-import { enrichFromLocal, loadCoverage } from "./local.ts";
+import { coverageRefusal, enrichFromLocal, loadCoverage } from "./local.ts";
 import { PRODUCT_NAME } from "./constants.ts";
 import { renderCard } from "./render.ts";
 
@@ -119,24 +119,31 @@ export async function run(deps: RunDeps): Promise<{ report?: EvidenceReport; exi
   // it is never read. The card says so instead of showing a figure or a coverage flag.
   // Fail closed: a missing head repo (deleted fork) counts as a fork, not as this repo.
   const fromFork = !pull.head.repo?.full_name || pull.head.repo.full_name.toLowerCase() !== repoFull.toLowerCase();
-  // A coverage file the PR itself adds or edits says whatever the PR wants: it is never read.
+  // Coverage is read from the checkout the PR may control, so every requested file (policy or
+  // input) is read like a repository file: inside the workspace, through no symlink, and not
+  // changed by the PR, nor any directory above it (a file the PR adds says whatever it wants).
   // Coverage belongs in a CI artifact (see the workflow_run example), not in the repository.
   const changed = new Set(snap.files.flatMap((f) => [f.path, ...(f.previousPath ? [f.previousPath] : [])]));
-  const inPr = (p: string) => changed.has(relative(workspace, resolve(workspace, p)).split(sep).join("/"));
-  const requestedPolicy = fromFork ? [] : policy.coverage.files;
-  const requestedInput: string[] = fromFork ? [] : input(env, "coverage-files").split(/[\n,]/).map((s) => s.trim()).filter(Boolean);
-  const committed = [...requestedPolicy, ...requestedInput].filter(inPr);
-  for (const p of committed) log("warning", `Coverage file ${p} is changed by this PR; ignored (read coverage from a CI artifact).`);
-  const policyCoverage = requestedPolicy.filter((p) => !inPr(p));
-  const inputCoverage = requestedInput.filter((p) => !inPr(p));
-  const coverageFiles = [...policyCoverage, ...inputCoverage];
+  const requested = fromFork
+    ? []
+    : [...policy.coverage.files, ...input(env, "coverage-files").split(/[\n,]/).map((s) => s.trim()).filter(Boolean)];
+  const accepted: string[] = [];
+  let committed = 0;
+  for (const p of requested) {
+    const no = coverageRefusal(workspace, p, changed);
+    if (!no) accepted.push(relative(workspace, resolve(workspace, p)).split(sep).join("/"));
+    else {
+      if (no.kind === "changed") committed++;
+      log("warning", `Coverage file not read: ${no.reason}${no.kind === "changed" ? " (read coverage from a CI artifact)" : ""}.`);
+    }
+  }
   if (fromFork) {
     snap = { ...snap, coverage: undefined, coverageUnavailable: FORK_COVERAGE_NOTE };
     log("info", `Fork PR: coverage ${FORK_COVERAGE_NOTE}; ignored.`);
-  } else if (committed.length && !coverageFiles.length) {
+  } else if (committed && !accepted.length) {
     snap = { ...snap, coverage: undefined, coverageUnavailable: PR_COVERAGE_NOTE };
-  } else if (coverageFiles.length) {
-    const { report, missing, refused } = loadCoverage(policyCoverage, workspace, inputCoverage);
+  } else if (accepted.length) {
+    const { report, missing, refused } = loadCoverage(accepted, workspace);
     if (missing.length) log("warning", `Coverage ${missing.length === 1 ? "file" : "files"} not found: ${missing.join(", ")}`);
     for (const r of refused) log("warning", `Coverage file not read: ${r.reason}`);
     snap = { ...snap, coverage: report };

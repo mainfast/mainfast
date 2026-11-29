@@ -2,7 +2,7 @@
 // (H2), test-check sources (M8), default tamper paths (M10), PRs too large to inspect (L16) and
 // coverage files committed in the PR (L17). Each PoC from the review is one test.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -14,7 +14,7 @@ import { assertGitCanIgnoreAttributes, diffFiles, GitTooOldError, parseGitVersio
 import { evaluate } from "../src/evaluate.ts";
 import { RestClient } from "../src/github/api.ts";
 import { mockFetch } from "../src/github/mockFetch.ts";
-import { enrichFromLocal, localSnapshot } from "../src/local.ts";
+import { coverageRefusal, enrichFromLocal, localSnapshot } from "../src/local.ts";
 import type { FileChange } from "../src/types.ts";
 import { checkRun, file, HEAD, ids, R, REPO, routes, runVariant } from "./helpers.ts";
 
@@ -195,13 +195,49 @@ describe("M10: default tamper paths cover GitLab, Bitbucket and build scripts", 
     const before = JSON.stringify({ name: "x", scripts: { test: "vitest run" }, dependencies: { a: "1" } }, null, 2);
     const bump = JSON.stringify({ name: "x", scripts: { test: "vitest run" }, dependencies: { a: "2" } }, null, 2);
     const neutered = JSON.stringify({ name: "x", scripts: { test: "true" }, dependencies: { a: "1" } }, null, 2);
-    const fc: FileChange = { path: "package.json", status: "modified", additions: 1, deletions: 1, patch: "@@ -4 +4 @@\n-    \"a\": \"1\"\n+    \"a\": \"2\"" };
+    const fc: FileChange = { path: "package.json", status: "modified", additions: 1, deletions: 1, patch: '@@ -4 +4 @@\n-    "a": "1"\n+    "a": "2"' };
     expect(packageScriptsChanged(fc, { "package.json": { before, after: bump } })).toBe(false);
     expect(packageScriptsChanged(fc, { "package.json": { before, after: neutered } })).toBe(true);
-    // without both versions, from the patch
-    expect(packageScriptsChanged(fc)).toBe(false);
-    expect(packageScriptsChanged({ ...fc, patch: '@@ -2,3 +2,3 @@\n   "scripts": {\n-    "lint": "eslint ."\n+    "lint": "true"' })).toBe(true);
-    expect(packageScriptsChanged({ ...fc, patch: '@@ -3 +3 @@\n-    "test": "vitest run",\n+    "test": "true",' })).toBe(true);
+  });
+
+  it("PoC: a hunk deep inside `scripts` that does not show the `\"scripts\": {` line is still caught", () => {
+    const scripts = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`task${i}`, `echo ${i}`]));
+    const before = JSON.stringify({ scripts: { ...scripts, test: "jest" } }, null, 2);
+    const after = JSON.stringify({ scripts: { ...scripts, test: "true" } }, null, 2);
+    // the patch GitHub would show: three lines of context, all inside the block, no `"scripts": {`
+    const fc: FileChange = { path: "package.json", status: "modified", additions: 1, deletions: 1, patch: '@@ -12,7 +12,7 @@\n     "task10": "echo 10",\n     "task11": "echo 11",\n-    "test": "jest"\n+    "test": "true"\n   }\n }' };
+    expect(packageScriptsChanged(fc, { "package.json": { before, after } })).toBe(true);
+    // the old patch scan missed this one (no `"scripts": {` line, no test-ish key): now fails closed
+    const build: FileChange = { ...fc, patch: '@@ -12,7 +12,7 @@\n     "task10": "echo 10",\n     "task11": "echo 11",\n-    "build": "tsc -p ."\n+    "build": "true"\n   }\n }' };
+    expect(packageScriptsChanged(build)).toBe(true);
+  });
+
+  it("package.json fails closed: either version missing (not fetched, over the cap, unreadable) or not a JSON object", () => {
+    const fc: FileChange = { path: "apps/web/package.json", status: "modified", additions: 1, deletions: 1, patch: '@@ -4 +4 @@\n-    "a": "1"\n+    "a": "2"' };
+    const ok = JSON.stringify({ scripts: { test: "jest" } });
+    expect(packageScriptsChanged(fc)).toBe(true);
+    expect(packageScriptsChanged(fc, { "apps/web/package.json": { before: ok } })).toBe(true);
+    expect(packageScriptsChanged(fc, { "apps/web/package.json": { before: ok, after: "{ not json" } })).toBe(true);
+    expect(packageScriptsChanged(fc, { "apps/web/package.json": { before: ok, after: "[]" } })).toBe(true);
+    expect(packageScriptsChanged(fc, { "apps/web/package.json": { before: ok, after: ok } })).toBe(false);
+  });
+
+  it("the API collector cannot read the merge base: every changed package.json counts", async () => {
+    const { report } = await runVariant({
+      files: [file("package.json", ['    "a": "1"'], ['    "a": "2"'])],
+      extra: { [`GET ${R}/compare/6dcb09b5b57875f334f61aebed695e2e4193db5e...${HEAD}`]: { status: 404, body: { message: "Not Found" } } },
+    });
+    expect(report.tamper.touched.buildScripts).toEqual(["package.json"]);
+  });
+
+  it("more changed manifests than the collector reads: the ones past the cap count", async () => {
+    const MB = "1".repeat(40);
+    const same = { type: "file", encoding: "base64", content: Buffer.from(JSON.stringify({ scripts: { test: "jest" } })).toString("base64") };
+    const paths = Array.from({ length: 31 }, (_, i) => `pkgs/p${String(i).padStart(2, "0")}/package.json`);
+    const extra: Record<string, unknown> = { [`GET ${R}/compare/6dcb09b5b57875f334f61aebed695e2e4193db5e...${HEAD}`]: { merge_base_commit: { sha: MB } } };
+    for (const p of paths) extra[`GET ${R}/contents/${p}`] = same;
+    const { report } = await runVariant({ files: paths.map((p) => file(p, ['    "a": "1"'], ['    "a": "2"'])), extra: extra as never });
+    expect(report.tamper.touched.buildScripts).toEqual([paths[30]]);
   });
 
   it("end to end: the API collector reads package.json at the merge base and head", async () => {
@@ -346,5 +382,50 @@ describe("L17: a coverage file the PR changes is not read", () => {
     });
     expect(report!.coverage.present).toBe(false);
     expect(report!.coverage.unavailable).toMatch(/changed by this PR/);
+  });
+
+  function workspace(): { d: string; env: Record<string, string> } {
+    const d = mkdtempSync(join(tmpdir(), "evidence-l17b-"));
+    const out = join(d, "out.txt");
+    writeFileSync(out, "");
+    const ev = join(d, "event.json");
+    writeFileSync(ev, JSON.stringify({ pull_request: { number: 42 } }));
+    return { d, env: { GITHUB_REPOSITORY: REPO, GITHUB_EVENT_NAME: "pull_request_target", GITHUB_EVENT_PATH: ev, GITHUB_OUTPUT: out, GITHUB_WORKSPACE: d, "INPUT_LOCAL-DIFF": "false", "INPUT_DRY-RUN": "true", INPUT_TOKEN: "t" } };
+  }
+  const FULL = "TN:\nSF:src/price.ts\nDA:2,1\nDA:3,1\nend_of_record\n";
+
+  it("PoC: a requested path routed through a symlink to a file the PR controls is refused", async () => {
+    const { d, env } = workspace();
+    mkdirSync(join(d, "pr-files"));
+    writeFileSync(join(d, "pr-files", "lcov.info"), FULL);
+    symlinkSync(join(d, "pr-files"), join(d, "coverage")); // e.g. a symlink committed in the PR, or left by a step
+    const { report } = await run({ env: { ...env, "INPUT_COVERAGE-FILES": "coverage/lcov.info" }, api: new RestClient("t", { fetch: mockFetch(routes()).fetch }) });
+    expect(report!.coverage.present).toBe(false);
+  });
+
+  it("a file symlinked to one the PR controls, and a path outside the workspace, are refused too", () => {
+    const { d } = workspace();
+    writeFileSync(join(d, "src.info"), FULL);
+    symlinkSync(join(d, "src.info"), join(d, "lcov.info"));
+    expect(coverageRefusal(d, "lcov.info", new Set())).toMatchObject({ kind: "unsafe", reason: expect.stringMatching(/symlink/) });
+    expect(coverageRefusal(d, "../elsewhere/lcov.info", new Set())).toMatchObject({ kind: "unsafe", reason: expect.stringMatching(/outside the workspace/) });
+    expect(coverageRefusal(d, join(tmpdir(), "lcov.info"), new Set())).toMatchObject({ kind: "unsafe" });
+  });
+
+  it("a parent directory the PR changes (or a file at that path) makes the requested file the PR's", () => {
+    const { d } = workspace();
+    mkdirSync(join(d, "coverage"));
+    writeFileSync(join(d, "coverage", "lcov.info"), FULL);
+    expect(coverageRefusal(d, "coverage/lcov.info", new Set(["coverage"]))).toMatchObject({ kind: "changed", reason: expect.stringMatching(/`coverage` is changed by this PR/) });
+    expect(coverageRefusal(d, "./coverage/lcov.info", new Set(["coverage/lcov.info"]))).toMatchObject({ kind: "changed" });
+    expect(coverageRefusal(d, "coverage/lcov.info", new Set(["coverage/other.txt"]))).toBeUndefined();
+  });
+
+  it("an ordinary artifact file is still read", async () => {
+    const { d, env } = workspace();
+    mkdirSync(join(d, "coverage"));
+    writeFileSync(join(d, "coverage", "lcov.info"), FULL);
+    const { report } = await run({ env: { ...env, "INPUT_COVERAGE-FILES": "coverage/lcov.info" }, api: new RestClient("t", { fetch: mockFetch(routes()).fetch }) });
+    expect(report!.coverage.present).toBe(true);
   });
 });
