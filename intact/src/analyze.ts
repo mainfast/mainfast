@@ -113,7 +113,7 @@ function analyzeTwoParent(git: Git, report: MergeReport, opts: AnalyzeOptions): 
   const mainIdx = report.mainParent ?? 1;
   for (const [idx, parent] of [p1, p2].entries()) {
     const side: Side = idx === mainIdx ? "main" : "branch";
-    findings.push(...findDrops(git, { base, parent, merge: m, side, changed, auto, config, mainSha: opts.mainSha }));
+    findings.push(...findDrops(git, { base, parent, other: idx === 0 ? p2 : p1, merge: m, side, changed, auto, config, mainSha: opts.mainSha }));
   }
   findings.push(...findEvil(git, { merge: m, p1, p2, auto, files: relevant, drops: findings, config, report }));
 
@@ -153,12 +153,14 @@ interface DropCtx {
   auto: AutoMerge;
   config: Config;
   mainSha?: string;
+  /** The other parent of the merge. */
+  other: string;
 }
 
 const SIDE_DIFF = ["diff", "--no-color", "--no-ext-diff", "--text", "--no-textconv", "--find-renames", "-U0"];
 
 function findDrops(git: Git, ctx: DropCtx): Finding[] {
-  const { base, parent, merge, changed, auto, config, mainSha } = ctx;
+  const { base, parent, other, merge, changed, auto, config, mainSha } = ctx;
   const sideFiles = parseDiff(git.out([...SIDE_DIFF, base, parent])).filter(
     (f) => !isIgnored(config, f.oldPath, f.newPath),
   );
@@ -238,24 +240,46 @@ function findDrops(git: Git, ctx: DropCtx): Finding[] {
       }));
     }
 
-    // Binary only when the merge base's version is binary too (or, for a file the side added, the
-    // side's own version), never by the merge's: a NUL byte added on a branch or in the merge must
-    // not turn a line-by-line comparison into a blob comparison.
-    const basePath = sf.oldPath ?? p;
-    const inBase = git.blobId(base, basePath) !== undefined;
-    if (git.isBinaryBlob(parent, p) && (!inBase || git.isBinaryBlob(base, basePath))) {
+    // Binary only when every trusted version is binary: the merge base's (if it has the file) and
+    // main's tip (for a merge main does not contain yet). Never on the word of a side or the merge:
+    // a NUL byte added on a branch or in the merge must not turn a line-by-line comparison into a
+    // blob comparison.
+    if (git.isBinaryBlob(parent, p)) {
+      const trusted = [base, ...(unmerged ? [mainSha!] : [])]
+        .map((rev) => ({ rev, path: rev === base ? sf.oldPath ?? p : p }))
+        .filter((t) => git.blobId(t.rev, t.path) !== undefined);
       const mBlob = git.blobId(merge, mPath);
-      const baseBlob = git.blobId(base, sf.oldPath ?? p);
-      if (mBlob && mBlob === baseBlob) {
-        out.push(mk("dropped", {
-          path: mPath,
-          parentPath: p !== mPath ? p : undefined,
-          conflicted,
-          message: `binary file: the merge has the merge-base version, ${sideWord}'s change is gone`,
-          commit: introducingCommit(attr, { paths: [p], kind: "any" }),
-        }));
+      if (trusted.length > 0 && trusted.every((t) => git.isBinaryBlob(t.rev, t.path))) {
+        const baseBlob = git.blobId(base, sf.oldPath ?? p);
+        if (mBlob && mBlob === baseBlob) {
+          out.push(mk("dropped", {
+            path: mPath,
+            parentPath: p !== mPath ? p : undefined,
+            conflicted,
+            message: `binary file: the merge has the merge-base version, ${sideWord}'s change is gone`,
+            commit: introducingCommit(attr, { paths: [p], kind: "any" }),
+          }));
+        }
+        continue;
       }
-      continue;
+      if (trusted.length === 0) {
+        // Nothing trusted says what this file is. If the merge kept neither parent's version it
+        // cannot be checked: an error, never a skip.
+        if (mBlob !== git.blobId(parent, p) && mBlob !== git.blobId(other, p)) {
+          out.push({
+            ...mk("dropped", {
+              path: mPath,
+              parentPath: p !== mPath ? p : undefined,
+              conflicted,
+              message: `binary-looking file with no trusted version: the merge keeps neither parent's version, so it cannot be checked`,
+              commit: introducingCommit(attr, { paths: [p], kind: "any" }),
+            }),
+            level: "error",
+          });
+        }
+        continue;
+      }
+      // A trusted version is text: compare line by line below.
     }
 
     const psLines = splitLines(git.show(parent, p) ?? "");
