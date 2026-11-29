@@ -73,6 +73,19 @@ jobs:
               echo "::error::mainfast/$slug $TAG is ${got:-missing}, cli/src/pins.json says $want"; exit 1
             fi
           done
+      # init --platform gitlab writes this commit into users' pipelines: it must be the Catalog
+      # project's X.Y.Z tag (no v), published before the CLI.
+      - name: cli/src/pins.json pins this release of the GitLab components
+        run: |
+          gl_version=$(node -p 'require("./cli/src/pins.json").gitlab.version')
+          want=$(node -p 'require("./cli/src/pins.json").gitlab.commit')
+          if [ "v$gl_version" != "$TAG" ]; then
+            echo "::error::cli/src/pins.json pins GitLab components $gl_version, the tag is $TAG"; exit 1
+          fi
+          got=$(git ls-remote "https://gitlab.com/mainfast-ci/mainfast.git" "refs/tags/$gl_version" "refs/tags/$gl_version^{}" | sort -k2 | awk 'END{print $1}')
+          if [ "$got" != "$want" ]; then
+            echo "::error::gitlab.com/mainfast-ci/mainfast $gl_version is ${got:-missing}, cli/src/pins.json says $want"; exit 1
+          fi
       - name: Not published yet
         run: |
           if npm view "mainfast@$VERSION" version 2>/dev/null | grep -q .; then

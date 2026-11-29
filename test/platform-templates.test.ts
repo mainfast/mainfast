@@ -7,12 +7,13 @@ import { describe, expect, it } from "vitest";
 import { parseAllDocuments, parse } from "yaml";
 import { PRODUCT_SLUGS } from "@mainfast/shared/brand";
 import { createHash } from "node:crypto";
-import { bitbucketPipelines, CLI_VERSION, gitlabInclude, gitlabTemplate, NODE_IMAGE, templateIntegrity } from "../cli/src/platform-templates.ts";
+import { bitbucketPipelines, CLI_VERSION, GITLAB_PIN, gitlabInclude, gitlabTemplate, NODE_IMAGE, templateIntegrity } from "../cli/src/platform-templates.ts";
 
 const ROOT = join(import.meta.dirname, "..");
 const files: Record<string, string> = {
   ...Object.fromEntries(PRODUCT_SLUGS.map((s) => [`gitlab/templates/${s}.yml`, gitlabTemplate(s)])),
-  "gitlab/example.gitlab-ci.yml": gitlabInclude(PRODUCT_SLUGS),
+  "gitlab/example.gitlab-ci.yml": gitlabInclude(PRODUCT_SLUGS, "component"),
+  "gitlab/example-remote.gitlab-ci.yml": gitlabInclude(PRODUCT_SLUGS, "remote"),
   "bitbucket/bitbucket-pipelines.yml": bitbucketPipelines(PRODUCT_SLUGS),
 };
 
@@ -63,8 +64,22 @@ describe("platform templates", () => {
     for (const s of PRODUCT_SLUGS) {
       const committed = readFileSync(join(ROOT, `gitlab/templates/${s}.yml`));
       expect(templateIntegrity(s)).toBe(`sha256-${createHash("sha256").update(committed).digest("base64")}`);
-      expect(files["gitlab/example.gitlab-ci.yml"]).toContain(`integrity: ${templateIntegrity(s)}`);
+      expect(files["gitlab/example-remote.gitlab-ci.yml"]).toContain(`integrity: ${templateIntegrity(s)}`);
     }
+  });
+
+  it("the Catalog example includes each check from gitlab.com, pinned to the commit of the pinned release", () => {
+    const doc = parse(files["gitlab/example.gitlab-ci.yml"]!);
+    expect(GITLAB_PIN.commit).toMatch(/^[0-9a-f]{40}$/);
+    expect(doc.include).toEqual(PRODUCT_SLUGS.map((s) => ({ component: `gitlab.com/mainfast-ci/mainfast/${s}@${GITLAB_PIN.commit}` })));
+    for (const s of PRODUCT_SLUGS) expect(files["gitlab/example.gitlab-ci.yml"]).toContain(`@${GITLAB_PIN.commit} # ${GITLAB_PIN.version}\n`);
+  });
+
+  it("never names a component by $CI_SERVER_FQDN, which resolves on whatever GitLab runs the pipeline", () => {
+    const named = /component:\s*\$\{?CI_SERVER_(?:FQDN|HOST)/;
+    for (const [p, t] of Object.entries(files)) expect(t, p).not.toMatch(named);
+    for (const p of ["gitlab/catalog/README.md", "docs/gitlab.md", "docs/platforms.md", "README.md"]) expect(readFileSync(join(ROOT, p), "utf8"), p).not.toMatch(named);
+    for (const [p, t] of Object.entries(files)) for (const m of t.matchAll(/component: (\S+)/g)) expect(m[1], p).toMatch(/^gitlab\.com\/mainfast-ci\/mainfast\/[a-z]+@/);
   });
 
   it("Bitbucket: Rollcall alone in its own custom pipeline and deployment environment, never on pull requests", () => {

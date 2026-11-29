@@ -1,5 +1,5 @@
 {
-  "_comment": "The release commit of each action repository, written into the workflows `init` installs. Updated at each release once the action repositories are tagged (see RELEASING.md).",
+  "_comment": "The release commit of each action repository, written into the workflows `init` installs, and the commit of the GitLab CI/CD Catalog project's X.Y.Z tag, written into the components `init --platform gitlab` includes. Updated at each release once the action repositories and the Catalog project are tagged (see RELEASING.md).",
   "version": "0.4.0",
   "actions": {
     "intact": "1dbf7a47069256a308403f6a9174f20763e8cd1b",
@@ -7,5 +7,9 @@
     "rollcall": "e2fc735bb4319a09a9e1ab1b626aba887e9a773e",
     "owners": "8a183f0d65f499a367b00751d5c987a6d9b79b20",
     "evidence": "7e1487a5b915eb6d06197c16f5390ccd412d14a6"
+  },
+  "gitlab": {
+    "version": "0.4.0",
+    "commit": "b350b32f743f95a389a0c66ea401eaf5ddb31449"
   }
 }

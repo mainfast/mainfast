@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.1 (2026-11-29)
+
+- The GitLab checks are in the GitLab CI/CD Catalog:
+  [gitlab.com/explore/catalog/mainfast-ci/mainfast](https://gitlab.com/explore/catalog/mainfast-ci/mainfast).
+  On a gitlab.com origin, `mainfast init --platform gitlab` includes them as components pinned to
+  the commit of the release tag (`component: gitlab.com/mainfast-ci/mainfast/<check>@<commit> # 0.4.1`,
+  the commit from `cli/src/pins.json`), so a moved tag changes nothing. Anywhere else (self-managed
+  GitLab, no origin) it writes the remote includes from GitHub pinned by `integrity:`, as in 0.4.0;
+  `--include remote|component` chooses. Components are always named on `gitlab.com`, never
+  `$CI_SERVER_FQDN`, which would resolve on a self-managed server. `gitlab/example.gitlab-ci.yml`
+  shows the components, `gitlab/example-remote.gitlab-ci.yml` the remote includes. The checks
+  themselves are unchanged.
+- The Release workflow checks that the Catalog project's `X.Y.Z` tag is the commit `pins.json` pins.
+
 ## 0.4.0 (2026-11-29)
 
 GitLab and Bitbucket. The five checks run in GitLab CI and Bitbucket Pipelines, with the same engines

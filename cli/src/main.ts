@@ -28,15 +28,16 @@ Token: GITHUB_TOKEN or GH_TOKEN; on GitLab MAINFAST_GITLAB_TOKEN, on Bitbucket M
   init: `usage: mainfast init [--platform github|gitlab|bitbucket] [--checks intact,owners,...] [--dry-run] [--force]
 
 GitHub: writes .github/workflows/mainfast-<check>.yml for each check. GitLab: writes .gitlab-ci.yml
-including the Mainfast job files (from the release tag on GitHub, pinned by hash). Bitbucket: writes bitbucket-pipelines.yml with the Mainfast
+including the Mainfast jobs: the GitLab CI/CD Catalog components on gitlab.com, else the files from GitHub, pinned by hash. Bitbucket: writes bitbucket-pipelines.yml with the Mainfast
 steps. An existing pipeline file is never edited: init prints what to add. Also writes a starter
 config. Leaves a file that already has different content alone unless you pass --force. Does not
 commit, push or change branch protection or merge settings.
 
   --platform <p>  github, gitlab or bitbucket (default: from the origin remote, else github)
   --checks <a,b>  intact, migrations, rollcall, owners, evidence (default: all)
-  --include <how> GitLab: remote (default: the files from GitHub, pinned by integrity hash) or component
-                  (the same files from the GitLab CI/CD Catalog)
+  --include <how> GitLab: component (the GitLab CI/CD Catalog, pinned to its release commit; the default
+                  when origin is gitlab.com) or remote (the files from GitHub, pinned by integrity
+                  hash; the default anywhere else)
   --dry-run       show what would change without writing anything
   --force         replace files that have different content
 ${COMMON}`,

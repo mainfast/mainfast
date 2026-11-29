@@ -72,6 +72,7 @@ release; use it only if you want that. The release commits:
 | `mainfast/rollcall` | `e2fc735bb4319a09a9e1ab1b626aba887e9a773e` |
 | `mainfast/owners` | `8a183f0d65f499a367b00751d5c987a6d9b79b20` |
 | `mainfast/evidence` | `7e1487a5b915eb6d06197c16f5390ccd412d14a6` |
+| `gitlab.com/mainfast-ci/mainfast` (GitLab components, tag 0.4.0) | `b350b32f743f95a389a0c66ea401eaf5ddb31449` |
 <!-- pins:end -->
 
 So a pinned line reads `uses: mainfast/intact@1dbf7a47069256a308403f6a9174f20763e8cd1b # v0.4.0`.
@@ -85,9 +86,11 @@ report), a build status, one pull request comment and a Code Insights report on 
 reads CODEOWNERS with each host's own rules, GitLab's `[Section]` and `^[Optional]` sections
 included.
 
-- GitLab: [docs/gitlab.md](docs/gitlab.md). The job files in [`gitlab/templates/`](gitlab/templates/),
-  included from the release tag with `include: remote:` and pinned by hash. They are also CI/CD
-  components, for the GitLab CI/CD Catalog.
+- GitLab: [docs/gitlab.md](docs/gitlab.md). On gitlab.com, CI/CD components from the
+  [GitLab CI/CD Catalog](https://gitlab.com/explore/catalog/mainfast-ci/mainfast)
+  (`component: gitlab.com/mainfast-ci/mainfast/<check>@<commit>`, the commit below), built from
+  [`gitlab/templates/`](gitlab/templates/). Elsewhere, the same files from the release tag with
+  `include: remote:`, pinned by hash.
 - Bitbucket Cloud: [docs/bitbucket.md](docs/bitbucket.md), with the full
   [`bitbucket-pipelines.yml`](bitbucket/bitbucket-pipelines.yml).
 - What each check means on each host, and what does not map one to one: [docs/platforms.md](docs/platforms.md).
@@ -209,7 +212,7 @@ intact/ migrations/ rollcall/ owners/ evidence/
   dist/index.cjs           the Action (committed, self-contained)
   dist/cli.cjs             the CLI
   dist/lib.cjs             the library
-gitlab/templates/          the GitLab jobs (include: remote:, or as CI/CD Catalog components)
+gitlab/templates/          the GitLab jobs: CI/CD Catalog components (or include: remote:)
 gitlab/catalog/            README and release job of the GitLab CI/CD Catalog project
 bitbucket/                 the Bitbucket Pipelines steps, as a full bitbucket-pipelines.yml
 schema/                    .mainfast.yml JSON Schema + full example

@@ -14,10 +14,16 @@ describe("cli/src/pins.json", () => {
     for (const sha of Object.values(pins.actions)) expect(sha).toMatch(/^[0-9a-f]{40}$/);
   });
 
+  it("pins the GitLab CI/CD Catalog release to the full commit SHA of its tag", () => {
+    expect(pins.gitlab.version).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(pins.gitlab.commit).toMatch(/^[0-9a-f]{40}$/);
+  });
+
   it("matches the table in README.md", () => {
     const table = readme.slice(readme.indexOf("<!-- pins:start -->"), readme.indexOf("<!-- pins:end -->"));
     expect(table).toContain(`| Action | v${pins.version} |`);
     for (const [slug, sha] of Object.entries(pins.actions)) expect(table).toContain(`| \`mainfast/${slug}\` | \`${sha}\` |`);
     expect(readme).toContain(`uses: mainfast/intact@${pins.actions.intact} # v${pins.version}`);
+    expect(table).toContain(`| \`gitlab.com/mainfast-ci/mainfast\` (GitLab components, tag ${pins.gitlab.version}) | \`${pins.gitlab.commit}\` |`);
   });
 });

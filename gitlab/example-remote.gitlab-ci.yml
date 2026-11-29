@@ -1,0 +1,13 @@
+# Mainfast checks (mainfast 0.4.1). Docs: https://github.com/mainfast/mainfast/blob/main/docs/gitlab.md
+# Set MAINFAST_GITLAB_TOKEN (masked CI/CD variable) so the checks can post statuses and MR notes.
+include:
+  - remote: https://raw.githubusercontent.com/mainfast/mainfast/v0.4.1/gitlab/templates/intact.yml
+    integrity: sha256-tn3JB+eUI146s7Kc6s/ChYsUrBytj0uL22GGz89eZAg=
+  - remote: https://raw.githubusercontent.com/mainfast/mainfast/v0.4.1/gitlab/templates/migrations.yml
+    integrity: sha256-hxtL8LOfk6GesPnjSxJ3c+7erpYJk3mz9g9fnl0OGgc=
+  - remote: https://raw.githubusercontent.com/mainfast/mainfast/v0.4.1/gitlab/templates/rollcall.yml
+    integrity: sha256-MxT3sC3z4nzGGfWAZogPHJ8DlXVqQU+KU0qHUqNn//o=
+  - remote: https://raw.githubusercontent.com/mainfast/mainfast/v0.4.1/gitlab/templates/owners.yml
+    integrity: sha256-VRx0Bnnt47kPLQORe5GgEOT12YpOmA06Xu9jADNTRzs=
+  - remote: https://raw.githubusercontent.com/mainfast/mainfast/v0.4.1/gitlab/templates/evidence.yml
+    integrity: sha256-jDYEkbgZLpw/hrXSrJJbuqGoYT0Jsceiy0iotBWX0xg=

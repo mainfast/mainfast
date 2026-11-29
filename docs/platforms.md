@@ -2,13 +2,14 @@
 
 Mainfast runs the same five checks on GitHub, GitLab and Bitbucket Cloud. On GitLab it was tested
 on gitlab.com; a self-managed server is read from the job's own CI variables (`CI_API_V4_URL`) and
-can include the files from GitHub with `include: remote:`, but has not been tested. The engines read git and do not depend on a host. Each host has its own way to ship the
+includes the files from GitHub with `include: remote:` (the Catalog components are on gitlab.com),
+but has not been tested. The engines read git and do not depend on a host. Each host has its own way to ship the
 checks, to read merge request or pull request data and to show the result, and a thin adapter in
 [`packages/shared/src/hosts.ts`](../packages/shared/src/hosts.ts) handles those three things.
 
 | | GitHub | GitLab | Bitbucket Cloud |
 | --- | --- | --- | --- |
-| Ships as | five Actions (`mainfast/<check>`), or the hosted App (Enterprise) | job files included from the release tag (`include: remote:` + `integrity:`); the same files are CI/CD components for the Catalog | steps in `bitbucket-pipelines.yml` (written by `mainfast init --platform bitbucket`) |
+| Ships as | five Actions (`mainfast/<check>`), or the hosted App (Enterprise) | on gitlab.com, CI/CD components from the GitLab CI/CD Catalog (`gitlab.com/mainfast-ci/mainfast/<check>@<commit>`); elsewhere the same files from the release tag (`include: remote:` + `integrity:`) | steps in `bitbucket-pipelines.yml` (written by `mainfast init --platform bitbucket`) |
 | Runs | `node24` Action | `npx mainfast@<version> ci <check>` in `node:22` (pinned by digest) | the same command, in the same image |
 | Result on the change | check run (status for Migrations) + sticky PR comment | commit status `mainfast/<check>` in the pipeline + one sticky MR note + Code Quality report | build status `mainfast-<check>` + one sticky PR comment + Code Insights report with annotations |
 | Blocks a merge with | a required check (branch protection or ruleset) | "Pipelines must succeed": the failed job and the failed status fail the pipeline | a "passing builds" merge check, enforced ("Prevent a merge with unresolved merge checks", Premium) |
