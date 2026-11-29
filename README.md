@@ -4,8 +4,8 @@ Five checks that stop merges from silently breaking `main`, on GitHub, GitLab an
 share one config file (`.mainfast.yml`) and are free to use under [FSL-1.1-ALv2](#licence). Each
 check runs in your own CI with your own token: as a GitHub Action, a GitLab CI job or a
 Bitbucket Pipelines step ([GitLab and Bitbucket](#gitlab-and-bitbucket)). Mainfast Enterprise runs
-the same checks as a hosted GitHub App ([how the App works](intact/docs/github-app.md)); the App is
-GitHub only.
+the same checks as a hosted GitHub App ([how the App works](intact/docs/github-app.md)); the App on
+GitLab and Bitbucket is coming soon.
 
 ## The five checks
 
