@@ -69,7 +69,8 @@ describe("init", () => {
     // the example, minus its "Copy to" line, with mainfast/intact pinned to the release commit
     expect(installed).not.toMatch(/^# Copy to/);
     expect(installed).toMatch(/actions\/checkout@[0-9a-f]{40}/);
-    expect(installed.replace(/\n *# Pinned to [^\n]*/, "").replace(/mainfast\/intact@[0-9a-f]{40} # v[\d.]+/, "mainfast/intact@v0")).toBe(example.replace(/^# Copy to [^\n]*\n/, ""));
+    // the example already carries the pin (test/pins.test.ts keeps it equal to pins.json)
+    expect(installed).toBe(example.replace(/^# Copy to [^\n]*\n/, ""));
     expect(j.next_steps.join(" ")).toMatch(/require/);
     expect(j.hosted_app).toMatch(/^https:\/\/github\.com\/apps\//);
   });
@@ -98,6 +99,7 @@ describe("init", () => {
     expect(required).toContain('"Mainfast Owners"');
     expect(required).toContain('"Mainfast Evidence"');
     expect(required).toContain('"mainfast/migrations"');
+    expect(required).toContain("GitHub Actions (app id 15368) as the expected source");
     expect(required).not.toContain("Mainfast Intact");
     expect(steps).toMatch(/Intact is report-only as installed.*fail-on: error/);
   });
@@ -566,6 +568,12 @@ describe("init and doctor on GitLab and Bitbucket", () => {
     for (const s of ["intact", "migrations", "rollcall", "owners", "evidence"]) expect(remote).toMatch(new RegExp(`remote: https://raw\\.githubusercontent\\.com/mainfast/mainfast/v[\\d.]+/gitlab/templates/${s}\\.yml\\n    integrity: sha256-[A-Za-z0-9+/]+=*\\n`));
     expect(j.next_steps.join(" ")).toContain("MAINFAST_GITLAB_TOKEN");
     expect(j.next_steps.join(" ")).toContain("Pipelines must succeed");
+    // the token that can approve or post statuses stays out of merge request pipelines
+    expect(j.next_steps.join(" ")).toContain("protected and masked CI/CD variable MAINFAST_GITLAB_TOKEN");
+    expect(j.next_steps.join(" ")).toContain("Run pipelines in the parent project");
+    expect(j.next_steps.join(" ")).toContain("does not prove Mainfast ran");
+    expect(j.next_steps.join(" ")).not.toMatch(/Add a masked CI\/CD variable/);
+    expect(ci).toContain("PROTECTED and masked CI/CD variable");
     expect(existsSync(join(d, ".github"))).toBe(false);
     const doc = run(d, ["doctor", "--json"]).json();
     expect(doc.platform).toBe("gitlab");
@@ -603,6 +611,8 @@ describe("init and doctor on GitLab and Bitbucket", () => {
     expect(bb).toContain('    "main":');
     expect(bb).not.toContain("ci evidence");
     expect(j.next_steps.join(" ")).toContain("MAINFAST_BITBUCKET_TOKEN");
+    expect(j.next_steps.join(" ")).toContain("which cannot approve");
+    expect(j.next_steps.join(" ")).toContain("does not prove Mainfast ran");
   });
 
   it("lints CODEOWNERS with GitLab's rules on a GitLab repository", () => {

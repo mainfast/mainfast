@@ -160,6 +160,28 @@ describe('audit rules in isolation', () => {
     expect(summary(r)).toEqual(['error app-mismatch build']);
   });
 
+  it('flags a required Mainfast check with no expected source, and not one pinned to an app', () => {
+    const pulls = [{ number: 1, title: '', headSha: 's', checkRuns: [run('Mainfast Intact')], statuses: [{ context: 'mainfast/migrations', state: 'success' as const }] }];
+    const any = audit(
+      snapshot({
+        branchRules: [{ type: 'required_status_checks', ruleset_id: 9, parameters: { required_status_checks: [{ context: 'Mainfast Intact' }, { context: 'mainfast/migrations', integration_id: null }, { context: 'build' }] } }] as any,
+        pulls,
+      }),
+    );
+    const unpinned = any.findings.filter((f) => f.code === 'unpinned-source');
+    expect(unpinned.map((f) => f.context)).toEqual(['Mainfast Intact', 'mainfast/migrations']);
+    expect(unpinned[0]!.severity).toBe('warning');
+    expect(unpinned[0]!.hint).toContain('15368');
+    expect(unpinned[0]!.hint).toContain('5655650');
+    const pinned = audit(
+      snapshot({
+        branchRules: [{ type: 'required_status_checks', ruleset_id: 9, parameters: { required_status_checks: [{ context: 'Mainfast Intact', integration_id: 15368 }, { context: 'mainfast/migrations', integration_id: 15368 }] } }] as any,
+        pulls,
+      }),
+    );
+    expect(pinned.findings.filter((f) => f.code === 'unpinned-source')).toEqual([]);
+  });
+
   describe('a path-filtered required check', () => {
     const docs = { path: '.github/workflows/docs.yml', text: 'on: {pull_request: {paths: ["docs/**"]}}\njobs:\n  docs-check:\n    runs-on: x\n' };
     const pr = (number: number, names: string[]) => ({ number, title: '', headSha: 's', state: 'merged' as const, mergedAt: `2026-01-0${number}T00:00:00Z`, checkRuns: names.map((n) => run(n)), statuses: [] });
@@ -366,7 +388,7 @@ describe('merged and open PRs', () => {
   it('every finding carries a one-line fix', async () => {
     const { report } = await acme();
     for (const f of report.findings) expect(f.hint, f.code).toBeTruthy();
-    for (const code of ['never-ran', 'renamed', 'stopped-reporting', 'matrix-name-mismatch', 'skipped-as-success', 'path-filtered', 'branch-filtered', 'not-on-pull-request', 'app-mismatch', 'required-workflow-missing', 'conditional-job', 'skips-when-needs-fail', 'neutral-as-success', 'merged-without', 'merged-with-failure', 'merged-while-pending', 'protection-drift', 'ruleset-not-enforced', 'ambiguous-name', 'workflow-unparsable'])
+    for (const code of ['never-ran', 'renamed', 'stopped-reporting', 'matrix-name-mismatch', 'skipped-as-success', 'path-filtered', 'branch-filtered', 'not-on-pull-request', 'app-mismatch', 'required-workflow-missing', 'conditional-job', 'skips-when-needs-fail', 'neutral-as-success', 'merged-without', 'merged-with-failure', 'merged-while-pending', 'protection-drift', 'ruleset-not-enforced', 'unpinned-source', 'ambiguous-name', 'workflow-unparsable'])
       expect(FIXES[code], code).toBeTruthy();
   });
 });

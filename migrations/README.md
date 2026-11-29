@@ -94,9 +94,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with: { fetch-depth: 0 }
-      - uses: mainfast/migrations@v0
+        with: { fetch-depth: 0 }   # credentials stay: the action fetches refs/pull/<n>/head
+      # Pinned to the v0.4.1 release commit. To follow every v0 release instead, use mainfast/migrations@v0.
+      - uses: mainfast/migrations@30e4eb27f5ec4a1fcb5409d0833c1a7cb61a8cef # v0.4.1
 ```
+
+The action is pinned to the commit of a release, as `npx mainfast init` writes it (the commits:
+[pinned releases](../README.md#pinned-releases)), so a new release reaches your workflow only
+through a change you review. `mainfast/migrations@v0` follows every v0 release instead; then
+whoever can move that tag decides what runs with your workflow's token, so use it only if you
+accept that. The checkout keeps its credentials (unlike Intact's `persist-credentials: false`):
+the action fetches main and `refs/pull/<n>/head` with git, which needs the token on a private
+repository. Only the pinned action runs after it.
 
 Then make the check blocking: after the first run, require the `mainfast/migrations` status in
 branch protection (see [What actually blocks a merge](#what-actually-blocks-a-merge)). Full example
@@ -120,6 +129,14 @@ The comment and the label only tell people. **Only the commit status blocks**, a
 only when branch protection (or a ruleset) requires it. After the first run,
 add `mainfast/migrations` under *Settings > Branches > main > Require status
 checks to pass* (or the ruleset equivalent).
+
+Require it **from a source**: GitHub Actions (app id `15368`) for this action, which posts the
+status with the workflow's token, or the Mainfast App (app id `5655650`) for the hosted App. In a
+ruleset that is the source next to the check (`integration_id` in the API). Required from any
+source, a `mainfast/migrations` status posted by anyone with write access, or by a job a PR adds
+to its own workflow, satisfies it. Also require review of `.github/workflows/` changes
+(CODEOWNERS), since a PR's own workflow file runs on `pull_request`. Rollcall reports a required
+Mainfast check with no source (`unpinned-source`).
 
 - **`pull_request`** (mode `check`): fetches current main and the PR head,
   writes the job summary, annotates the migration files, sets outputs `ok` and

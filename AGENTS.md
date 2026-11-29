@@ -17,7 +17,10 @@ own CI (GitHub Actions, GitLab CI or Bitbucket Pipelines). Nothing calls a paid 
    replaces files that differ. The workflows pin each Mainfast action to a release commit SHA;
    keep it unless the user wants `@v0`, which follows every v0 release.
 3. `npx mainfast doctor --json` and report `missing` in plain words.
-4. Leave committing, pushing and branch protection to the user. `init` does none of them.
+4. Leave committing, pushing and branch protection to the user. `init` does none of them. When
+   they require a Mainfast check on GitHub, suggest GitHub Actions (app id 15368) as its expected
+   source; on GitLab and Bitbucket, point to "Blocking merges" in the platform docs, since a
+   passing pipeline does not prove Mainfast ran.
 
 Read-only commands: `npx mainfast doctor`, `npx mainfast check` (Intact on this branch's merge
 commits) and `npx mainfast audit <rollcall|owners|migrations|evidence>`. Every command takes
@@ -26,7 +29,10 @@ commits) and `npx mainfast audit <rollcall|owners|migrations|evidence>`. Every c
 Tokens: only from `GITHUB_TOKEN` or `GH_TOKEN` in the environment (on GitLab
 `MAINFAST_GITLAB_TOKEN`, on Bitbucket `MAINFAST_BITBUCKET_TOKEN`), never printed. Never ask the
 user to paste a token into the chat. Only `audit rollcall` on a private repository, the full
-`audit owners` and `audit evidence --pr <n>` need one.
+`audit owners` and `audit evidence --pr <n>` need one. In pipelines, the GitLab token is a
+protected variable (merge request pipelines run without it) and the Bitbucket token has read
+scopes only, so code on a branch cannot use it to approve: never advise otherwise
+([docs/gitlab.md](docs/gitlab.md#the-tokens), [docs/bitbucket.md](docs/bitbucket.md#the-tokens)).
 
 `mainfast ci <check>` is for pipelines only (GitLab CI, Bitbucket Pipelines): it posts statuses and
 notes, so do not run it on a user's machine. GitLab and Bitbucket: [docs/platforms.md](docs/platforms.md).
@@ -35,8 +41,9 @@ As tools: `npx -y mainfast mcp` is an MCP server over stdio ([docs/mcp.md](docs/
 Prompts that turn each command into a skill: [prompts/](prompts/).
 
 The hosted GitHub App (app.mainfast.dev) is Mainfast Enterprise, by agreement
-([contact](https://mainfast.dev/pricing)). Without Enterprise it posts a neutral "Not checked" that never blocks a
-merge. Do not install it for a user to try Mainfast: the Actions do the same checks for free.
+([contact](https://mainfast.dev/pricing)). Without Enterprise it posts a neutral "Not checked: … needs an Enterprise key" that never
+blocks a merge (with Enterprise, a check that gives up on size, time or fetch posts a failing
+"Not checked", after the installation's first 14 days). Do not install it for a user to try Mainfast: the Actions do the same checks for free.
 
 ## Changing this repository
 

@@ -15,4 +15,4 @@ Create a skill called "mainfast-intact" that runs before I push a branch:
 Never rewrite history or resolve the merge yourself unless I ask.
 ```
 
-In CI, use the Action instead: `mainfast/intact@v0` (see [intact/README.md](../intact/README.md)).
+In CI, use the Action instead, pinned to a release commit as `npx mainfast init` writes it: `mainfast/intact@<commit> # vX.Y.Z`, the commits in the [pinned releases](../README.md#pinned-releases) table (see [intact/README.md](../intact/README.md)). `mainfast/intact@v0` follows every v0 release, but a moved tag then changes what runs in your CI; use it only if you accept that.

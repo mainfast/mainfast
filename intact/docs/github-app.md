@@ -60,6 +60,12 @@ results keyed by commit sha.
   `acme/.github` works without extra secrets. One level only.
 - For the first 14 days after install, every check reports `neutral` instead of `failure`, so a
   new install never blocks a merge on day one. After that, each check uses its own default.
+- A check that gives up (the change is too large, it runs out of time, a fetch fails, retries
+  run out) posts a **failing** check run "Not checked: <reason>", and Migrations a failing
+  `mainfast/migrations` status, so a required check blocks the merge rather than passing
+  unchecked. In the first 14 days after install it is neutral instead. "Not checked: … needs an
+  Enterprise key" (below) is always neutral, and Intact's findings stay report-only unless
+  `fail-on` is set.
 
 ## Enterprise
 
@@ -71,7 +77,8 @@ The App is what Enterprise sells: a monthly subscription per organization, set u
   cached results, and answers to issues within one business day.
 - An installation without Enterprise checks nothing. Each check posts a neutral result, "Not
   checked: Mainfast Intact needs an Enterprise key" (each check names itself), with the contact
-  address. It never blocks a merge, and the dashboard shows how to get in touch.
+  address. That result never blocks a merge (unlike a check that gives up, above), and the
+  dashboard shows how to get in touch.
   Data the App already stored stays while it is installed. If Enterprise status can't be read,
   the checks run normally.
 - `extends:` and every check stay free in the Actions.

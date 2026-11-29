@@ -2,7 +2,8 @@
 // @mainfast/shared/required-checks, the same logic Evidence uses per PR) against what recent
 // merged and open PRs actually reported and what the workflow files can produce.
 import { checkRunState, classifyRequired, commitStatusState, latestRuns, latestStatuses, outcomeOf, pinnedApps, resolveRequiredChecks, rulesetTargetsBranch, sourceLabel, type CommitChecks, type Outcome, type RequiredSet } from '@mainfast/shared/required-checks';
-import { CHECK_NAME } from './brand.js';
+import { PRODUCTS } from '@mainfast/shared/brand';
+import { CHECK_NAME, GITHUB_ACTIONS_APP_ID, MAINFAST_APP_ID } from './brand.js';
 import type { AuditReport, CheckTally, Finding, PullObservation, RequiredCheck, Snapshot } from './types.js';
 import { branchAllowed, conditionOnPr, filtersOf, parseWorkflows, producersOf, type JobInfo, type WorkflowInfo } from './workflows.js';
 
@@ -42,6 +43,7 @@ export const FIXES: Record<string, string> = {
   'merged-with-failure': 'Review the bypass; if the check is flaky, fix it rather than merging over it.',
   'merged-while-pending': 'Do not merge until required checks finish; limit who can bypass, or turn on the merge queue.',
   'protection-drift': 'Keep one source of truth: move every required check into the ruleset and empty the classic list (or the reverse).',
+  'unpinned-source': `Set the expected source of the requirement: GitHub Actions (app id ${GITHUB_ACTIONS_APP_ID}) for the Mainfast Actions, the Mainfast App (app id ${MAINFAST_APP_ID}) for the hosted App. In a ruleset that is the source next to the check (\`integration_id\`).`,
   'ruleset-not-enforced': 'Switch the ruleset to Active once its checks report reliably, or delete it.',
   'ambiguous-name': 'Give each job a unique name.',
   'workflow-unparsable': 'Fix the YAML; GitHub will not run this workflow either.',
@@ -188,6 +190,18 @@ export function audit(s: Snapshot, opts: AuditOptions = {}): AuditReport {
         message: `"require branches to be up to date" is ${classicStrict ? 'on' : 'off'} in branch protection but ${rulesetStrict ? 'on' : 'off'} in the ruleset`,
         hint: 'Set "require branches to be up to date" the same way in both layers; the stricter one wins anyway.',
       });
+  }
+
+  // Mainfast checks required from any source: a same-named job or status from anyone satisfies them.
+  const mainfastNames = new Set(PRODUCTS.flatMap((p) => [p.checkName, ...(p.statusContext ? [p.statusContext] : [])]));
+  for (const r of required) {
+    if (!mainfastNames.has(r.context) || pinnedApps(r.sources).length) continue;
+    findings.push({
+      code: 'unpinned-source',
+      severity: 'warning',
+      context: r.context,
+      message: `\`${r.context}\` is required from any source (${r.sources.map(sourceLabel).join(', ')}): a job, check run or commit status of the same name from any workflow, app or token with write access satisfies it, including one a pull request adds to its own workflow`,
+    });
   }
 
   const tallies: CheckTally[] = [];

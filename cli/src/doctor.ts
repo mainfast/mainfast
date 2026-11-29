@@ -85,7 +85,7 @@ export function runDoctor(dir: string, platformArg?: string): Result {
   } else {
     const name = platform === "gitlab" ? "MAINFAST_GITLAB_TOKEN (or GITLAB_TOKEN)" : "MAINFAST_BITBUCKET_TOKEN (or BITBUCKET_TOKEN)";
     if (!repo) missing.push(`No ${platform === "gitlab" ? "GitLab" : "Bitbucket"} origin remote, so audit cannot read the repository through its API.`);
-    if (!token) missing.push(`No ${name} here: audit rollcall needs one, and audit owners checks owners only with one. In the pipeline, set it as a ${platform === "gitlab" ? "masked CI/CD" : "secured repository"} variable so checks can post statuses and notes.`);
+    if (!token) missing.push(`No ${name} here: audit rollcall needs one, and audit owners checks owners only with one. In the pipeline, set it as a ${platform === "gitlab" ? "protected, masked CI/CD" : "secured repository"} variable so checks can post statuses and notes.`);
   }
   if (migrations && !migrations.roots.length) missing.push(nothingToMigrate(migrations));
   if (installed.includes("owners") && !codeowners) missing.push(`Owners is installed but there is no CODEOWNERS file. Add ${platform === "github" ? ".github/CODEOWNERS" : LOCATIONS[platform][0]}.`);

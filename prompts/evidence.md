@@ -15,4 +15,4 @@ Create a skill called "mainfast-evidence" that I run on a pull request a coding 
 It posts nothing to GitHub. Don't fix the pull request unless I ask.
 ```
 
-In CI, use the Action instead: `mainfast/evidence@v0` (see [evidence/README.md](../evidence/README.md)).
+In CI, use the Action instead, pinned to a release commit as `npx mainfast init` writes it: `mainfast/evidence@<commit> # vX.Y.Z`, the commits in the [pinned releases](../README.md#pinned-releases) table (see [evidence/README.md](../evidence/README.md)). `mainfast/evidence@v0` follows every v0 release, but a moved tag then changes what runs in your CI; use it only if you accept that.

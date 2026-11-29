@@ -36,11 +36,25 @@ jobs:
         with:
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - uses: mainfast/intact@v0
+          persist-credentials: false
+      # Pinned to the v0.4.1 release commit. To follow every v0 release instead, use mainfast/intact@v0.
+      - uses: mainfast/intact@1dbf7a47069256a308403f6a9174f20763e8cd1b # v0.4.1
         # with:
         #   fail-on: error                             # block instead of only reporting
 ```
 
+- **Pinned.** The action is pinned to the commit of a release (`npx mainfast init` writes the
+  same; the commits are in the [pinned releases](../README.md#pinned-releases) table), so a new
+  release reaches your workflow only through a change you review. `mainfast/intact@v0` follows
+  every v0 release instead, but then whoever can move that tag decides what runs in your CI; use
+  it only if you accept that. `persist-credentials: false` keeps the job token out of
+  `.git/config`: Intact only reads the history the checkout fetched.
+- **Require it from a trusted source.** When you make `Mainfast Intact` required, set its source
+  to GitHub Actions (app id `15368`) in the ruleset ("Require status checks to pass", the source
+  next to the check), or to the Mainfast App (app id `5655650`) if the hosted App runs it.
+  Required from any source, a job with the same name that a PR adds to its own workflow satisfies
+  it. Also require review of `.github/workflows/` changes (CODEOWNERS), since a PR's workflow
+  file runs on `pull_request`.
 - `pull_request`: checks the merge commits in `base.sha..head.sha`.
 - `push` (optional, add it to check branches with no PR): checks `before..after`; on a new
   branch, `<main>..after`. On a branch with an open PR it checks the same commit twice.
