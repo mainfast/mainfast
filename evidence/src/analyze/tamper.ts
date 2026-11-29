@@ -137,43 +137,32 @@ const EMPTY_BLOB = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391";
 
 /** package.json keys that decide what a test command runs. */
 const PACKAGE_TEST_KEYS = ["scripts", "jest", "mocha", "ava", "c8", "nyc", "vitest", "workspaces"] as const;
-const PACKAGE_TEST_LINE = /^\s*"(?:scripts|jest|mocha|ava|c8|nyc|vitest|workspaces|(?:pre|post)?test[\w:.-]*)"\s*:/;
 
 const basename = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 
 /**
- * Did this package.json change its `scripts` (or a test runner's settings)? From both versions of
- * the file when the collector read them; otherwise from the patch: a changed line with one of those
- * keys, or a hunk inside the `scripts` block. A file with no readable patch counts as changed.
+ * Did this package.json change its `scripts` (or a test runner's settings)? Decided only by
+ * comparing both versions of the file (merge base and head) that the collector read: a patch shows
+ * only fragments, and a hunk deep inside `scripts` need not show the `"scripts": {` line. Fails
+ * closed: when either version is missing (not fetched, more than MAX_MANIFESTS changed, a read
+ * error) or does not parse as a JSON object, the file counts as a scripts change.
  */
 export function packageScriptsChanged(f: FileChange, manifests?: Record<string, ManifestTexts>): boolean {
   if (f.status === "added" || f.status === "removed") return false;
   const m = manifests?.[f.path];
-  if (m?.before !== undefined && m.after !== undefined) {
+  if (m?.before === undefined || m.after === undefined) return true;
+  const pick = (t: string): string | undefined => {
     try {
-      const pick = (t: string) => {
-        const j = JSON.parse(t) as Record<string, unknown>;
-        return JSON.stringify(PACKAGE_TEST_KEYS.map((k) => j?.[k] ?? null));
-      };
-      return pick(m.before) !== pick(m.after);
+      const j = JSON.parse(t) as unknown;
+      if (typeof j !== "object" || j === null || Array.isArray(j)) return undefined;
+      return JSON.stringify(PACKAGE_TEST_KEYS.map((k) => (j as Record<string, unknown>)[k] ?? null));
     } catch {
-      /* not valid JSON on one side: fall back to the patch */
+      return undefined;
     }
-  }
-  if (f.patch === undefined) return f.additions + f.deletions > 0 || !!f.binary;
-  let inScripts = false;
-  for (const raw of f.patch.split("\n")) {
-    if (raw.startsWith("@@")) {
-      inScripts = false;
-      continue;
-    }
-    const kind = raw[0];
-    const text = raw.slice(1);
-    if (/^\s*"scripts"\s*:\s*\{/.test(text)) inScripts = true;
-    else if (inScripts && /^\s*\}/.test(text)) inScripts = false;
-    if ((kind === "+" || kind === "-") && (inScripts || PACKAGE_TEST_LINE.test(text))) return true;
-  }
-  return false;
+  };
+  const before = pick(m.before);
+  const after = pick(m.after);
+  return before === undefined || after === undefined || before !== after;
 }
 
 /**
