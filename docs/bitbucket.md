@@ -37,7 +37,8 @@ that works. Rollcall's token is separate.
   variables): a repository access token with **Repositories: Read** and **Pull requests: Read**.
   That is enough for build statuses, Code Insights reports, re-checking open PRs and Evidence. To
   get the PR comment too, give it **Pull requests: Write**; Bitbucket ties that scope to repository
-  write, so leave it out if that is more than you want PR code to hold.
+  write, so leave it out if that is more than you want PR code to hold. Name the token `Mainfast`:
+  its comments then show as Mainfast.
 - `MAINFAST_BITBUCKET_ROLLCALL_TOKEN` (**Repository: Admin**, which branch restrictions need): a
   deployment variable of the `mainfast-rollcall` environment only (Repository settings >
   Deployments; create the environment). Restrict that environment to the main branch with

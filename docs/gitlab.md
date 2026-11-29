@@ -79,11 +79,12 @@ and Rollcall's token is a separate, protected one.
   (Settings > Access tokens), scoped to this project. GitLab has no narrower scope that can post a
   commit status or a note. On the Free tier, where project access tokens may not be available, a
   group or personal access token works the same way, but reaches more than this project; prefer a
-  project token.
+  project token. Name it `Mainfast`: its notes then show as Mainfast, with GitLab's bot badge.
 - `MAINFAST_GITLAB_ROLLCALL_TOKEN` (**protected and masked**): only pipelines on protected refs see
   it, such as a schedule on the default branch, so no merge request pipeline can read it. A project
-  access token with `read_api`, or `api` with the **Reporter** role for the tracking issue. Rollcall
-  refuses to run in a merge request pipeline.
+  access token with `read_api`, or `api` with the **Reporter** role for the tracking issue. Name it
+  `Mainfast` too, so the tracking issue is created by Mainfast. Rollcall refuses to run in a merge
+  request pipeline.
 
 On a self-managed GitLab the jobs talk to the server they run on (`CI_API_V4_URL`). Locally,
 `audit` sends a token to gitlab.com only, or to the server named by `MAINFAST_GITLAB_URL`
