@@ -76,8 +76,8 @@ So a GitLab file with sections, which Owners flags as invalid on GitHub, is read
 no inline comments, the owners after `#` still count) and is reported as such.
 
 PR mode: the changed files against the target branch's file, the change's own CODEOWNERS edit
-linted separately, the same findings as on GitHub. Scheduled audit: the whole tree. Dormancy is
-GitHub-only (it needs GitHub's review search); on GitLab and Bitbucket it is not run.
+linted separately, the same findings as on GitHub. Scheduled audit: the whole tree. Dormancy runs
+on GitHub (it reads GitHub's review search); on GitLab and Bitbucket it is coming soon.
 
 ### Evidence
 
@@ -127,14 +127,14 @@ keep it out of Bitbucket and run `audit rollcall` locally.
   description and the note.
 - **External status checks** (GitLab Ultimate) and **Code Insights merge checks** (Bitbucket
   Premium) are not used: a failing job or build status is enough to block, on every tier.
-- **Hosted App**: GitHub only. A GitLab or Bitbucket App would be a webhook service with OAuth and
-  its own deployment; it is not a small extension of the GitHub App.
+- **Hosted App**: on GitHub; GitLab and Bitbucket coming soon. A GitLab or Bitbucket App is a
+  webhook service with OAuth and its own deployment, not a small extension of the GitHub App.
 - **Bitbucket without a token**: the Pipelines proxy (`localhost:29418`) answers the Code Insights
   reports API only. Every other call tried (build status, PR comments, PR list, repository, pipeline
   steps) returned 502 on bitbucket.org, 29 Nov 2026.
 - **Self-managed GitLab, Bitbucket Data Center**: in GitLab CI the jobs use the server they run on.
   Locally, a token goes to gitlab.com or bitbucket.org, or to the GitLab named by
-  `MAINFAST_GITLAB_URL` when it is the remote's own host. Bitbucket Data Center is not supported.
+  `MAINFAST_GITLAB_URL` when it is the remote's own host. Bitbucket Data Center: coming soon.
 - **Bitbucket pipes**: not published. A pipe is a Docker image on a public registry; the steps above
   run the same command in a pinned public image instead.
 

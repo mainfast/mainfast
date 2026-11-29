@@ -60,7 +60,7 @@ Without it, each step posts only its Code Insights report, through the Pipelines
 Migrations needs the token to re-check open pull requests, Evidence to read the description and the
 pipeline's steps. Rollcall refuses to run in a pull request pipeline.
 
-Only bitbucket.org is supported: Bitbucket Data Center has a different API.
+This is Bitbucket Cloud (bitbucket.org). Bitbucket Data Center, which has a different API, is coming soon.
 
 ## Blocking merges
 
