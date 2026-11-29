@@ -63,16 +63,16 @@ your repository. The examples above use the moving tag `@v0` instead, which foll
 release; use it only if you want that. The release commits:
 
 <!-- pins:start -->
-| Action | v0.2.0 |
+| Action | v0.3.0 |
 | --- | --- |
-| `mainfast/intact` | `1a8569148a4efb31e7ce07d763e8291eb31a328c` |
-| `mainfast/migrations` | `433b1d8ed4499af005173833b9d3598d62e3b8ca` |
-| `mainfast/rollcall` | `6147ecb71e9e339d8e0b037a3525cabeaa2f9aca` |
-| `mainfast/owners` | `341f1f6bf9c1fee1b890bed9af24d2675e738bb6` |
-| `mainfast/evidence` | `2d229f5478e28b8c9a0a231d201a796c888af1de` |
+| `mainfast/intact` | `1dbf7a47069256a308403f6a9174f20763e8cd1b` |
+| `mainfast/migrations` | `8a4e8ffb5618166d0fc501ce2ef1522e8975df02` |
+| `mainfast/rollcall` | `e2fc735bb4319a09a9e1ab1b626aba887e9a773e` |
+| `mainfast/owners` | `c292e89c2febe1d35746d1c0410d0e0887ef7548` |
+| `mainfast/evidence` | `7e1487a5b915eb6d06197c16f5390ccd412d14a6` |
 <!-- pins:end -->
 
-So a pinned line reads `uses: mainfast/intact@1a8569148a4efb31e7ce07d763e8291eb31a328c # v0.2.0`.
+So a pinned line reads `uses: mainfast/intact@1dbf7a47069256a308403f6a9174f20763e8cd1b # v0.3.0`.
 
 ## Set up with one command
 

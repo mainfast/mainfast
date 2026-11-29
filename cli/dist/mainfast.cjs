@@ -22435,13 +22435,13 @@ var rollcall_default = '# Copy to .github/workflows/mainfast-rollcall.yml.\n# No
 // src/pins.json
 var pins_default = {
   _comment: "The release commit of each action repository, written into the workflows `init` installs. Updated at each release once the action repositories are tagged (see RELEASING.md).",
-  version: "0.2.0",
+  version: "0.3.0",
   actions: {
-    intact: "1a8569148a4efb31e7ce07d763e8291eb31a328c",
-    migrations: "433b1d8ed4499af005173833b9d3598d62e3b8ca",
-    rollcall: "6147ecb71e9e339d8e0b037a3525cabeaa2f9aca",
-    owners: "341f1f6bf9c1fee1b890bed9af24d2675e738bb6",
-    evidence: "2d229f5478e28b8c9a0a231d201a796c888af1de"
+    intact: "1dbf7a47069256a308403f6a9174f20763e8cd1b",
+    migrations: "8a4e8ffb5618166d0fc501ce2ef1522e8975df02",
+    rollcall: "e2fc735bb4319a09a9e1ab1b626aba887e9a773e",
+    owners: "c292e89c2febe1d35746d1c0410d0e0887ef7548",
+    evidence: "7e1487a5b915eb6d06197c16f5390ccd412d14a6"
   }
 };
 
