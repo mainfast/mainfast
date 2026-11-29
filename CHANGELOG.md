@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1 (2026-11-29)
+
+Migrations:
+
+- TypeORM: the migration name is read only from the migration class's own `name` field, else its class name, as TypeORM does (`migration.name || migration.constructor.name`). A `name = '…'` inside a comment or an SQL string, or inside up() or down(), was taken for the migration name and reported as `name-without-timestamp`.
+
 ## 0.3.0 (2026-11-29)
 
 Fixes from setting Mainfast up on a real repository. Every check that `init` tells you to require is now posted on every pull request, so requiring it never leaves an ordinary PR waiting.

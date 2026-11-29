@@ -15,13 +15,108 @@ interface Migration extends Versioned {
   name: string;
 }
 
-/** The name TypeORM uses: the `name` property, else the class name, else the file name. */
+/**
+ * The source with comments blanked and every string, template literal and regex replaced by a
+ * placeholder (\u0000<index>\u0000), so the class structure can be matched without reading text
+ * that is only data. `strings[i]` is the value of placeholder i (null for a template literal with
+ * `${…}` or a regex, whose value is not a plain string).
+ */
+function mask(text: string): { code: string; strings: (string | null)[] } {
+  const strings: (string | null)[] = [];
+  const n = text.length;
+  // A `/` starts a regex, not a division, at the start or after one of these.
+  const regexBefore = /(?:^|[(,=:[!&|?{};+\-*%<>~^]|(?:^|[^\w$])(?:return|typeof|case|do|else|in|of|new|delete|void|throw|yield|await))$/;
+  const put = (v: string | null) => {
+    strings.push(v);
+    return `\u0000${strings.length - 1}\u0000`;
+  };
+  /** Masks code from i; with `untilBrace`, stops after the `}` that closes a `${`. */
+  const scan = (i: number, untilBrace: boolean): [string, number] => {
+    let code = '';
+    let depth = 0;
+    while (i < n) {
+      const c = text[i]!;
+      const d = text[i + 1];
+      if (c === '/' && d === '/') {
+        while (i < n && text[i] !== '\n') i++;
+        code += ' ';
+      } else if (c === '/' && d === '*') {
+        const end = text.indexOf('*/', i + 2);
+        i = end < 0 ? n : end + 2;
+        code += ' ';
+      } else if (c === "'" || c === '"') {
+        let v = '';
+        for (i++; i < n && text[i] !== c && text[i] !== '\n'; i++) {
+          if (text[i] === '\\') i++;
+          v += text[i] ?? '';
+        }
+        i++;
+        code += put(v);
+      } else if (c === '`') {
+        let v = '';
+        let plain = true;
+        for (i++; i < n && text[i] !== '`'; ) {
+          if (text[i] === '\\') {
+            v += text[i + 1] ?? '';
+            i += 2;
+          } else if (text[i] === '$' && text[i + 1] === '{') {
+            plain = false;
+            i = scan(i + 2, true)[1];
+          } else v += text[i++];
+        }
+        i++;
+        code += put(plain ? v : null);
+      } else if (c === '/' && regexBefore.test(code.trimEnd())) {
+        let inClass = false;
+        for (i++; i < n && text[i] !== '\n'; i++) {
+          if (text[i] === '\\') i++;
+          else if (text[i] === '[') inClass = true;
+          else if (text[i] === ']') inClass = false;
+          else if (text[i] === '/' && !inClass) break;
+        }
+        i++;
+        while (i < n && /[a-z]/i.test(text[i]!)) i++;
+        code += put(null);
+      } else {
+        if (untilBrace && c === '{') depth++;
+        if (untilBrace && c === '}' && depth-- === 0) return [code, i + 1];
+        code += c;
+        i++;
+      }
+    }
+    return [code, i];
+  };
+  return { code: scan(0, false)[0], strings };
+}
+
+/**
+ * The name TypeORM uses: `migration.name || migration.constructor.name`, so the migration class's
+ * own `name` field, else its class name, else the file name. Only a field declared at the class
+ * body's top level counts: a `name = '…'` in a comment, in a string (SQL), or inside up() or down()
+ * (a column or a table) is not the migration's name.
+ */
 export function migrationName(text: string, file: string): string {
-  // Only the class body before up(): a `name = '…'` inside up() or down() is a column or a table.
-  const head = text.split(/\bup\s*\(/)[0]!;
-  const prop = head.match(/\bname\s*=\s*(['"`])([^'"`]+)\1/)?.[2];
-  const cls = text.match(/\bclass\s+([A-Za-z_$][\w$]*)/)?.[1];
-  return prop ?? cls ?? basename(file).replace(/\.[^.]+$/, '');
+  const { code, strings } = mask(text);
+  const classes = [...code.matchAll(/\bclass\s+([A-Za-z_$][\w$]*)([^{]*)\{/g)];
+  const cls =
+    classes.find((m) => /\bimplements\b[^{]*\bMigrationInterface\b/.test(m[2]!)) ??
+    classes.find((m) => /\bexport\s+(?:default\s+)?$/.test(code.slice(0, m.index))) ??
+    classes[0];
+  if (!cls) return basename(file).replace(/\.[^.]+$/, '');
+  // The class body with everything below its top level blanked.
+  let top = '';
+  let depth = 1;
+  for (let j = cls.index + cls[0].length; j < code.length && depth > 0; j++) {
+    const ch = code[j]!;
+    if (ch === '{' || ch === '(' || ch === '[') depth++;
+    else if (ch === '}' || ch === ')' || ch === ']') depth--;
+    top += depth === 1 && ch !== '}' && ch !== ')' && ch !== ']' ? ch : ' ';
+  }
+  const field = top.match(
+    /(?:^|[;\s])(?:(?:public|readonly|override|declare|static)\s+)*name\s*[?!]?\s*(?::\s*string\s*)?=\s*\u0000(\d+)\u0000/,
+  );
+  const prop = field ? strings[Number(field[1])] : undefined;
+  return prop || cls[1]!;
 }
 
 function list(tree: Tree, root: string): Migration[] {
