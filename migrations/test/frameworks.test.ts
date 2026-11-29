@@ -323,9 +323,55 @@ describe('typeorm', () => {
     ]);
   });
 
-  it('takes the name from the class, or from a `name` property before up()', () => {
+  it('takes the name from the class, or from its `name` field', () => {
     expect(migrationName(mig('AddEmail1700000000500'), 'x.ts')).toBe('AddEmail1700000000500');
     expect(migrationName(mig('AddEmail', { name: 'AddEmail1700000000500' }), 'x.ts')).toBe('AddEmail1700000000500');
+  });
+
+  // A data migration: a `name = '…'` in a comment and in the SQL of a template string, before the
+  // class's own `name` field. Only the field at the class body's top level is the migration name.
+  const dataMigration = (cls: string, field?: string) =>
+    [
+      `import { MigrationInterface, QueryRunner } from 'typeorm';`,
+      ``,
+      `// Rewrites the body of one row of settings.`,
+      `// Scoped to WHERE name = 'Default settings' so this is a no-op on databases without that row.`,
+      `/* name = 'Also not the name' */`,
+      `const note = "name = 'Not the name either'";`,
+      ``,
+      `export class ${cls}`,
+      `  implements MigrationInterface`,
+      `{`,
+      ...(field ? [`  ${field}`] : []),
+      ``,
+      `  public async up(queryRunner: QueryRunner): Promise<void> {`,
+      '    await queryRunner.query(`UPDATE "settings" SET "body" = $1 WHERE  name = \'Default settings\' AND "isActive" = true`, [note]);',
+      `  }`,
+      ``,
+      `  public async down(queryRunner: QueryRunner): Promise<void> {`,
+      '    const name = `Default ${"settings"}`;',
+      `    await queryRunner.query(\`UPDATE "settings" SET "body" = '' WHERE name = $1\`, [name]);`,
+      `  }`,
+      `}`,
+      ``,
+    ].join('\n');
+
+  it("ignores a name = '…' inside a comment or an SQL string and reads the class field", () => {
+    expect(migrationName(dataMigration('UpdateSettingsBody1779890000000', "name = 'UpdateSettingsBody1779890000000';"), 'x.ts')).toBe('UpdateSettingsBody1779890000000');
+    expect(migrationName(dataMigration('UpdateSettingsBody1779890000000', "public name: string = 'Renamed1779890000001';"), 'x.ts')).toBe('Renamed1779890000001');
+    expect(migrationName(dataMigration('UpdateSettingsBody1779890000000'), 'x.ts')).toBe('UpdateSettingsBody1779890000000');
+    expect(migrationName(dataMigration('UpdateSettingsBody1779890000000', "name = '';"), 'x.ts')).toBe('UpdateSettingsBody1779890000000');
+  });
+
+  it("passes such a migration in a PR, and still fails one whose own name has no timestamp", () => {
+    const good = race(base, {}, { [`${M}/1779890000000-UpdateSettingsBody.ts`]: dataMigration('UpdateSettingsBody1779890000000', "name = 'UpdateSettingsBody1779890000000';") });
+    expect(analyze({ repo: good.dir, mainRef: 'main', headRef: 'feature' }).findings).toEqual([]);
+    const bad = race(base, {}, { [`${M}/1779890000000-UpdateSettingsBody.ts`]: dataMigration('UpdateSettingsBody1779890000000', "name = 'UpdateSettingsBody';") });
+    const rep = analyze({ repo: bad.dir, mainRef: 'main', headRef: 'feature' });
+    expect(codes(rep)).toEqual(['typeorm:name-without-timestamp:error']);
+    expect(rep.findings[0]!.message).toContain('the migration name UpdateSettingsBody does not end');
+    const noField = race(base, {}, { [`${M}/1779890000000-UpdateSettingsBody.ts`]: dataMigration('UpdateSettingsBody') });
+    expect(codes(analyze({ repo: noField.dir, mainRef: 'main', headRef: 'feature' }))).toEqual(['typeorm:name-without-timestamp:error']);
   });
 });
 

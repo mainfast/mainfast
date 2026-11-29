@@ -14595,7 +14595,7 @@ var import_node_child_process = require("node:child_process");
 // package.json
 var package_default = {
   name: "mainfast",
-  version: "0.3.0",
+  version: "0.3.1",
   description: "Set up and run Mainfast, GitHub checks that stop merges from silently breaking main. CLI and MCP server.",
   keywords: [
     "github-actions",
@@ -19598,11 +19598,89 @@ var rails = {
 var FILE3 = /(^|\/)\d{13}-[^/]+\.[cm]?[jt]s$/;
 var isMigrationFile = (f) => FILE3.test(f) && !/\.d\.[cm]?ts$/.test(f);
 var isTypeorm = (text) => text !== void 0 && /\bMigrationInterface\b/.test(text);
+function mask(text) {
+  const strings = [];
+  const n2 = text.length;
+  const regexBefore = /(?:^|[(,=:[!&|?{};+\-*%<>~^]|(?:^|[^\w$])(?:return|typeof|case|do|else|in|of|new|delete|void|throw|yield|await))$/;
+  const put = (v) => {
+    strings.push(v);
+    return `\0${strings.length - 1}\0`;
+  };
+  const scan2 = (i, untilBrace) => {
+    let code = "";
+    let depth = 0;
+    while (i < n2) {
+      const c = text[i];
+      const d = text[i + 1];
+      if (c === "/" && d === "/") {
+        while (i < n2 && text[i] !== "\n") i++;
+        code += " ";
+      } else if (c === "/" && d === "*") {
+        const end = text.indexOf("*/", i + 2);
+        i = end < 0 ? n2 : end + 2;
+        code += " ";
+      } else if (c === "'" || c === '"') {
+        let v = "";
+        for (i++; i < n2 && text[i] !== c && text[i] !== "\n"; i++) {
+          if (text[i] === "\\") i++;
+          v += text[i] ?? "";
+        }
+        i++;
+        code += put(v);
+      } else if (c === "`") {
+        let v = "";
+        let plain = true;
+        for (i++; i < n2 && text[i] !== "`"; ) {
+          if (text[i] === "\\") {
+            v += text[i + 1] ?? "";
+            i += 2;
+          } else if (text[i] === "$" && text[i + 1] === "{") {
+            plain = false;
+            i = scan2(i + 2, true)[1];
+          } else v += text[i++];
+        }
+        i++;
+        code += put(plain ? v : null);
+      } else if (c === "/" && regexBefore.test(code.trimEnd())) {
+        let inClass = false;
+        for (i++; i < n2 && text[i] !== "\n"; i++) {
+          if (text[i] === "\\") i++;
+          else if (text[i] === "[") inClass = true;
+          else if (text[i] === "]") inClass = false;
+          else if (text[i] === "/" && !inClass) break;
+        }
+        i++;
+        while (i < n2 && /[a-z]/i.test(text[i])) i++;
+        code += put(null);
+      } else {
+        if (untilBrace && c === "{") depth++;
+        if (untilBrace && c === "}" && depth-- === 0) return [code, i + 1];
+        code += c;
+        i++;
+      }
+    }
+    return [code, i];
+  };
+  return { code: scan2(0, false)[0], strings };
+}
 function migrationName(text, file) {
-  const head = text.split(/\bup\s*\(/)[0];
-  const prop = head.match(/\bname\s*=\s*(['"`])([^'"`]+)\1/)?.[2];
-  const cls = text.match(/\bclass\s+([A-Za-z_$][\w$]*)/)?.[1];
-  return prop ?? cls ?? basename(file).replace(/\.[^.]+$/, "");
+  const { code, strings } = mask(text);
+  const classes = [...code.matchAll(/\bclass\s+([A-Za-z_$][\w$]*)([^{]*)\{/g)];
+  const cls = classes.find((m) => /\bimplements\b[^{]*\bMigrationInterface\b/.test(m[2])) ?? classes.find((m) => /\bexport\s+(?:default\s+)?$/.test(code.slice(0, m.index))) ?? classes[0];
+  if (!cls) return basename(file).replace(/\.[^.]+$/, "");
+  let top = "";
+  let depth = 1;
+  for (let j = cls.index + cls[0].length; j < code.length && depth > 0; j++) {
+    const ch = code[j];
+    if (ch === "{" || ch === "(" || ch === "[") depth++;
+    else if (ch === "}" || ch === ")" || ch === "]") depth--;
+    top += depth === 1 && ch !== "}" && ch !== ")" && ch !== "]" ? ch : " ";
+  }
+  const field = top.match(
+    /(?:^|[;\s])(?:(?:public|readonly|override|declare|static)\s+)*name\s*[?!]?\s*(?::\s*string\s*)?=\s*\u0000(\d+)\u0000/
+  );
+  const prop = field ? strings[Number(field[1])] : void 0;
+  return prop || cls[1];
 }
 function list4(tree, root) {
   const out = [];
@@ -23094,7 +23172,7 @@ var BIGINT_FORMAT_RANGES = {
   int64: [/* @__PURE__ */ BigInt("-9223372036854775808"), /* @__PURE__ */ BigInt("9223372036854775807")],
   uint64: [/* @__PURE__ */ BigInt(0), /* @__PURE__ */ BigInt("18446744073709551615")]
 };
-function pick(schema, mask) {
+function pick(schema, mask2) {
   const currDef = schema._zod.def;
   const checks = currDef.checks;
   const hasChecks = checks && checks.length > 0;
@@ -23102,29 +23180,29 @@ function pick(schema, mask) {
     throw new Error(".pick() cannot be used on object schemas containing refinements");
   }
   const newShape = {};
-  mirrorShape(newShape, schema, maskedKeys(schema, mask));
+  mirrorShape(newShape, schema, maskedKeys(schema, mask2));
   return clone(schema, mergeDefs(currDef, { shape: newShape, checks: [] }));
 }
-function maskedKeys(schema, mask) {
+function maskedKeys(schema, mask2) {
   const raw = sourceShape(schema);
   const keys = [];
-  for (const key2 of Reflect.ownKeys(mask)) {
+  for (const key2 of Reflect.ownKeys(mask2)) {
     if (!Object.getOwnPropertyDescriptor(raw, key2)?.enumerable) {
       throw new Error(`Unrecognized key: "${String(key2)}"`);
     }
-    if (mask[key2])
+    if (mask2[key2])
       keys.push(key2);
   }
   return keys;
 }
-function omit(schema, mask) {
+function omit(schema, mask2) {
   const currDef = schema._zod.def;
   const checks = currDef.checks;
   const hasChecks = checks && checks.length > 0;
   if (hasChecks) {
     throw new Error(".omit() cannot be used on object schemas containing refinements");
   }
-  const omitted = new Set(maskedKeys(schema, mask));
+  const omitted = new Set(maskedKeys(schema, mask2));
   const newShape = {};
   mirrorShape(newShape, schema, Reflect.ownKeys(sourceShape(schema)).filter((key2) => !omitted.has(key2)));
   return clone(schema, mergeDefs(currDef, { shape: newShape, checks: [] }));
@@ -23176,20 +23254,20 @@ function merge(a, b) {
   });
   return clone(a, def);
 }
-function partial(Class2, schema, mask, name = "partial") {
+function partial(Class2, schema, mask2, name = "partial") {
   const currDef = schema._zod.def;
   const checks = currDef.checks;
   const hasChecks = checks && checks.length > 0;
   if (hasChecks) {
     throw new Error(`.${name}() cannot be used on object schemas containing refinements`);
   }
-  const selected = mask ? new Set(maskedKeys(schema, mask)) : void 0;
+  const selected = mask2 ? new Set(maskedKeys(schema, mask2)) : void 0;
   const newShape = {};
   mirrorShape(newShape, schema, Reflect.ownKeys(sourceShape(schema)), Class2 && ((value, key2) => selected && !selected.has(key2) ? value : new Class2({ type: "optional", innerType: value })));
   return clone(schema, mergeDefs(schema._zod.def, { shape: newShape, checks: [] }));
 }
-function required(Class2, schema, mask) {
-  const selected = mask ? new Set(maskedKeys(schema, mask)) : void 0;
+function required(Class2, schema, mask2) {
+  const selected = mask2 ? new Set(maskedKeys(schema, mask2)) : void 0;
   const newShape = {};
   mirrorShape(newShape, schema, Reflect.ownKeys(sourceShape(schema)), (value, key2) => (
     // overwrite with non-optional
@@ -28730,11 +28808,11 @@ var ZodObject = /* @__PURE__ */ $constructor("ZodObject", (inst, def) => {
   merge(other) {
     return util_exports.merge(this, other);
   },
-  pick(mask) {
-    return util_exports.pick(this, mask);
+  pick(mask2) {
+    return util_exports.pick(this, mask2);
   },
-  omit(mask) {
-    return util_exports.omit(this, mask);
+  omit(mask2) {
+    return util_exports.omit(this, mask2);
   },
   partial(...args) {
     return util_exports.partial(ZodOptional, this, args[0]);
