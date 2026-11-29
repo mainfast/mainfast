@@ -460,6 +460,16 @@ export function latestGitLabStatuses(rows: Array<GlStatus>): CommitStatus[] {
 
 const GL_STATE: Record<StatusState, string> = { pending: "running", success: "success", failure: "failed" };
 
+/**
+ * `max: Infinity` asks for every change: page to the end, past the client's page cap, up to a
+ * bound no real repository reaches. A list that does not end there (or repeats a page) is an error,
+ * so a caller never posts verdicts for part of the list as if it were all of it.
+ */
+export const UNBOUNDED_PAGES = 10_000;
+function pageLimit(max: number, capped: number): number {
+  return Number.isFinite(max) ? capped : UNBOUNDED_PAGES;
+}
+
 export class GitLabHost implements Host {
   readonly platform = "gitlab" as const;
   readonly rest: Rest;
@@ -557,7 +567,14 @@ export class GitLabHost implements Host {
     const max = o.max ?? 50;
     const all: GlMr[] = [];
     let next: string | undefined = `${this.project}/merge_requests?${q}`;
-    for (let i = 0; next && all.length < max && i < this.rest.maxPages; i++) {
+    const pages = pageLimit(max, this.rest.maxPages);
+    const seen = new Set<string>();
+    for (let i = 0; next && all.length < max; i++) {
+      if (i >= pages || seen.has(next)) {
+        if (Number.isFinite(max)) break;
+        throw new HostError("gitlab", "GET", next, 0, `the list of merge requests did not end after ${i} pages; not judged on part of it`);
+      }
+      seen.add(next);
       const r: { data: GlMr[]; headers: FetchResponse["headers"] } = await this.rest.raw<GlMr[]>("GET", next);
       all.push(...(r.data ?? []));
       next = linkNext(r.headers.get("link"));
@@ -759,7 +776,14 @@ export class BitbucketHost implements Host {
     const max = o.max ?? 50;
     const out: BbPr[] = [];
     let next: string | undefined = `${this.repoPath}/pullrequests?pagelen=50&sort=-updated_on&q=${encodeURIComponent(q.join(" AND "))}`;
-    for (let i = 0; next && out.length < max && i < this.rest.maxPages; i++) {
+    const pages = pageLimit(max, this.rest.maxPages);
+    const seen = new Set<string>();
+    for (let i = 0; next && out.length < max; i++) {
+      if (i >= pages || seen.has(next)) {
+        if (Number.isFinite(max)) break;
+        throw new HostError("bitbucket", "GET", next, 0, `the list of pull requests did not end after ${i} pages; not judged on part of it`);
+      }
+      seen.add(next);
       const d: { values?: BbPr[]; next?: string } = await this.rest.get(next);
       out.push(...(d.values ?? []));
       next = d.next;
@@ -912,8 +936,10 @@ export class GitHubHost implements Host {
   async listChanges(o: { state: "open" | "merged"; target?: string; max?: number }): Promise<ChangeInfo[]> {
     const q = new URLSearchParams({ state: o.state === "open" ? "open" : "closed", per_page: "100", sort: "updated", direction: "desc" });
     if (o.target) q.set("base", o.target);
-    const rows = await this.gh.paginate<any>(`${this.base}/pulls?${q}`);
-    return rows.map((p) => this.map(p)).filter((c) => (o.state === "merged" ? c.state === "merged" : true)).slice(0, o.max ?? 50);
+    const max = o.max ?? 50;
+    const { items: rows, more } = await this.gh.paginatePages<any>(`${this.base}/pulls?${q}`, { maxPages: Number.isFinite(max) ? undefined : UNBOUNDED_PAGES });
+    if (more && !Number.isFinite(max)) throw new GitHubError("GET", `${this.base}/pulls`, 0, `the list of pull requests did not end after ${UNBOUNDED_PAGES} pages; not judged on part of it`);
+    return rows.map((p) => this.map(p)).filter((c) => (o.state === "merged" ? c.state === "merged" : true)).slice(0, max);
   }
   async commitStatuses(sha: string): Promise<CommitStatus[]> {
     const out: CommitStatus[] = [];

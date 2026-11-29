@@ -15056,6 +15056,10 @@ function latestGitLabStatuses(rows) {
   });
 }
 var GL_STATE = { pending: "running", success: "success", failure: "failed" };
+var UNBOUNDED_PAGES = 1e4;
+function pageLimit(max, capped) {
+  return Number.isFinite(max) ? capped : UNBOUNDED_PAGES;
+}
 var GitLabHost = class {
   platform = "gitlab";
   rest;
@@ -15140,7 +15144,14 @@ ${body}`);
     const max = o.max ?? 50;
     const all = [];
     let next = `${this.project}/merge_requests?${q}`;
-    for (let i = 0; next && all.length < max && i < this.rest.maxPages; i++) {
+    const pages = pageLimit(max, this.rest.maxPages);
+    const seen = /* @__PURE__ */ new Set();
+    for (let i = 0; next && all.length < max; i++) {
+      if (i >= pages || seen.has(next)) {
+        if (Number.isFinite(max)) break;
+        throw new HostError("gitlab", "GET", next, 0, `the list of merge requests did not end after ${i} pages; not judged on part of it`);
+      }
+      seen.add(next);
       const r = await this.rest.raw("GET", next);
       all.push(...r.data ?? []);
       next = linkNext(r.headers.get("link"));
@@ -15294,7 +15305,14 @@ ${body}`;
     const max = o.max ?? 50;
     const out = [];
     let next = `${this.repoPath}/pullrequests?pagelen=50&sort=-updated_on&q=${encodeURIComponent(q.join(" AND "))}`;
-    for (let i = 0; next && out.length < max && i < this.rest.maxPages; i++) {
+    const pages = pageLimit(max, this.rest.maxPages);
+    const seen = /* @__PURE__ */ new Set();
+    for (let i = 0; next && out.length < max; i++) {
+      if (i >= pages || seen.has(next)) {
+        if (Number.isFinite(max)) break;
+        throw new HostError("bitbucket", "GET", next, 0, `the list of pull requests did not end after ${i} pages; not judged on part of it`);
+      }
+      seen.add(next);
       const d = await this.rest.get(next);
       out.push(...d.values ?? []);
       next = d.next;
@@ -15439,8 +15457,10 @@ ${body}`;
   async listChanges(o) {
     const q = new URLSearchParams({ state: o.state === "open" ? "open" : "closed", per_page: "100", sort: "updated", direction: "desc" });
     if (o.target) q.set("base", o.target);
-    const rows = await this.gh.paginate(`${this.base}/pulls?${q}`);
-    return rows.map((p) => this.map(p)).filter((c) => o.state === "merged" ? c.state === "merged" : true).slice(0, o.max ?? 50);
+    const max = o.max ?? 50;
+    const { items: rows, more } = await this.gh.paginatePages(`${this.base}/pulls?${q}`, { maxPages: Number.isFinite(max) ? void 0 : UNBOUNDED_PAGES });
+    if (more && !Number.isFinite(max)) throw new GitHubError("GET", `${this.base}/pulls`, 0, `the list of pull requests did not end after ${UNBOUNDED_PAGES} pages; not judged on part of it`);
+    return rows.map((p) => this.map(p)).filter((c) => o.state === "merged" ? c.state === "merged" : true).slice(0, max);
   }
   async commitStatuses(sha) {
     const out = [];
@@ -15547,7 +15567,7 @@ var import_node_child_process = require("node:child_process");
 // package.json
 var package_default = {
   name: "mainfast",
-  version: "0.5.0",
+  version: "0.5.1",
   description: "Set up and run Mainfast, GitHub checks that stop merges from silently breaking main. CLI and MCP server.",
   keywords: [
     "github-actions",

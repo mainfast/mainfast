@@ -1,15 +1,15 @@
-# Mainfast checks (mainfast 0.5.0). Docs: https://github.com/mainfast/mainfast/blob/main/docs/gitlab.md
+# Mainfast checks (mainfast 0.5.1). Docs: https://github.com/mainfast/mainfast/blob/main/docs/gitlab.md
 # MAINFAST_GITLAB_TOKEN: a PROTECTED and masked CI/CD variable (docs/gitlab.md#the-tokens). Merge request
 # pipelines run without it: jobs fail on findings and write Code Quality reports, but post nothing.
 # A passing pipeline does not prove these jobs ran: see docs/gitlab.md#blocking-merges.
 include:
-  - remote: https://raw.githubusercontent.com/mainfast/mainfast/v0.5.0/gitlab/templates/intact.yml
-    integrity: sha256-pVT+dNsyI4AyarNmTIsP7nRSgPLtwoHVe57Wza4hjiI=
-  - remote: https://raw.githubusercontent.com/mainfast/mainfast/v0.5.0/gitlab/templates/migrations.yml
-    integrity: sha256-viI8Oxn0WpX1zGY5sBOZwxiGtp4zZcR5uIfPfGSMNzg=
-  - remote: https://raw.githubusercontent.com/mainfast/mainfast/v0.5.0/gitlab/templates/rollcall.yml
-    integrity: sha256-hFTCwkxNrNvgNE2tQA2o1vvoVt+6s/4pBtLwI2G9FLg=
-  - remote: https://raw.githubusercontent.com/mainfast/mainfast/v0.5.0/gitlab/templates/owners.yml
-    integrity: sha256-AX41qsaXBUlaL3ieCoablOyNCo0X0oug1ZNBIzeWDOE=
-  - remote: https://raw.githubusercontent.com/mainfast/mainfast/v0.5.0/gitlab/templates/evidence.yml
-    integrity: sha256-bDtMssuh0820nluc9Ye/mkfdxo79bbO9LjA8TLqF7sI=
+  - remote: https://raw.githubusercontent.com/mainfast/mainfast/v0.5.1/gitlab/templates/intact.yml
+    integrity: sha256-3qjTVY99EUBv7bRrmGFBxJUVTy2AYZa8/SNDCX/NdZU=
+  - remote: https://raw.githubusercontent.com/mainfast/mainfast/v0.5.1/gitlab/templates/migrations.yml
+    integrity: sha256-k4Izza88NSqwdtThFiSQoem13TPjNifk0/MPfMUyU0w=
+  - remote: https://raw.githubusercontent.com/mainfast/mainfast/v0.5.1/gitlab/templates/rollcall.yml
+    integrity: sha256-DkZd5RJxvhobTMh6AIVE2YRnKTdCaLkltO+jBbJapqo=
+  - remote: https://raw.githubusercontent.com/mainfast/mainfast/v0.5.1/gitlab/templates/owners.yml
+    integrity: sha256-xVVxcRhGJyLU4/UZSqDzRBMftQFg9b+Ibz5jaMr+rSQ=
+  - remote: https://raw.githubusercontent.com/mainfast/mainfast/v0.5.1/gitlab/templates/evidence.yml
+    integrity: sha256-cdXudajXE5z0No7wzCdK3mQvC1P2DGWK7D8GLQHHBU4=

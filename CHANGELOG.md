@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.1 (2026-11-29)
+
+- The Migrations re-check on GitLab, Bitbucket and GitHub lists every open merge or pull request,
+  past the API client's page cap (it stopped at 20 pages on GitLab and Bitbucket, 10 on GitHub). A
+  list that does not end is an error, so no verdict is posted for part of it.
+- Docs: `docs/config.md` lists the new Evidence flags (`touched_gitattributes`, `diff_hidden`,
+  `touched_build_scripts`, `pr_not_fully_inspected`), the `test_check_apps` and
+  `test_check_workflows` options and the `build_scripts` and `attributes` path categories. The
+  README says the Owners and Evidence examples run on `pull_request_target` (the Owners job to
+  require is `pr`) and keep the org token in the scheduled audit job.
+
 ## 0.5.0 (2026-11-29)
 
 Security fixes from an external review of the whole estate. To upgrade, point your pinned

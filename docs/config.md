@@ -120,20 +120,21 @@ run on a feature branch audits with the same policy as the scheduled run. `exten
 | `ignore` | list of globs | `[]` | Paths that need no owner. |
 | `skipOwners` | list | `[]` | Owners not to validate, written as in CODEOWNERS (e.g. `@org/bots`). |
 | `requireOwners` | boolean | `true` | Fail a PR that touches files the base branch's CODEOWNERS does not own. |
-| `expandTeams` | boolean | `false` | Check each team member for dormancy too (needs the `org-token` input). |
+| `expandTeams` | boolean | `false` | Check each team member for dormancy too (needs the `org-token` input, which belongs in the scheduled audit job only, never a pull request job). |
 | `failOn` | `error` \| `warning` \| `never` | `error` | When the job fails. |
 
 ## `evidence:`
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `apply_to` | `agents` \| `all` | `agents` | Gate only PRs with an agent signal (other PRs get a success check run, "Not an agent PR"), or every PR. |
+| `apply_to` | `agents` \| `all` | `agents` | Gate only PRs with an agent signal (other PRs get a success check run, "Not an agent PR"), or every PR. Agent signals are self-reported, so `all` is the enforcing mode; a PR with more commits than GitHub lists (250) is judged as an agent PR. |
 | `agents` | `use_defaults`, `authors`, `branch_prefixes`, `labels`, `trailers` (regexes), `emails` | built-in catalog | What counts as an agent PR. |
-| `flags` | map flag id → `fail` \| `warn` \| `off` | see [`evidence/README.md`](../evidence/README.md#flags) | Per-flag severity (27 flags; `tests_skipped` is a warning by default). |
+| `flags` | map flag id → `fail` \| `warn` \| `off` | see [`evidence/README.md`](../evidence/README.md#flags) | Per-flag severity (31 flags, among them `touched_gitattributes`, `diff_hidden`, `touched_build_scripts` and `pr_not_fully_inspected`, which fail by default; `tests_skipped` is a warning by default). |
 | `test_checks` | list | built-in regex | Check names that count as tests (`/re/` = regex). |
+| `test_check_apps`, `test_check_workflows` | list | `[]` | Count only check runs from these apps (slug or id; commit statuses then never count) / GitHub Actions runs of these workflow files (needs `actions: read`). |
 | `required_checks`, `ignore_checks` | list | `[]` | Extra required checks; checks to ignore. |
 | `coverage` | `files`, `min_changed_lines` (0–100) | `[]`, `80` | Changed-line coverage. |
 | `diff` | `max_lines`, `max_files`, `exclude` | `1500`, `60`, `[]` | Diff size limits. |
-| `paths` | `workflows`, `codeowners`, `lockfiles`, `tests`, `test_config` | built-in | A list replaces that category's defaults. |
+| `paths` | `workflows`, `codeowners`, `lockfiles`, `tests`, `test_config`, `build_scripts`, `attributes` | built-in | A list replaces that category's defaults. |
 | `secrets` | `allow` (regexes) | `[]` | Known fake values. |
 | `warn_conclusion` | `success` \| `neutral` | `success` | Conclusion when only warnings fired. |
