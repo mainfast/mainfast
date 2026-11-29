@@ -1,5 +1,6 @@
 // What every command shares: finding the repository, safe names, the JSON envelope.
 import { execFileSync } from "node:child_process";
+import { TOKEN_NAMES } from "@mainfast/shared/hosts";
 import pkg from "../package.json" with { type: "json" };
 
 export const VERSION: string = pkg.version;
@@ -112,9 +113,10 @@ export function githubToken(env: NodeJS.ProcessEnv = process.env): { name: strin
   return undefined;
 }
 
+/** Every secret's value, from the one list of their names, replaced before anything is printed. */
 export function redact(text: string, env: NodeJS.ProcessEnv = process.env): string {
   let out = text;
-  for (const name of ["GITHUB_TOKEN", "GH_TOKEN", "MAINFAST_GITLAB_TOKEN", "GITLAB_TOKEN", "GL_TOKEN", "MAINFAST_BITBUCKET_TOKEN", "BITBUCKET_TOKEN", "CI_JOB_TOKEN"]) {
+  for (const name of TOKEN_NAMES) {
     const value = env[name];
     if (value && value.length >= 8) out = out.split(value).join("[token]");
   }

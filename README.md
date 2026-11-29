@@ -65,16 +65,16 @@ your repository. The examples above use the moving tag `@v0` instead, which foll
 release; use it only if you want that. The release commits:
 
 <!-- pins:start -->
-| Action | v0.3.1 |
+| Action | v0.4.0 |
 | --- | --- |
 | `mainfast/intact` | `1dbf7a47069256a308403f6a9174f20763e8cd1b` |
 | `mainfast/migrations` | `30e4eb27f5ec4a1fcb5409d0833c1a7cb61a8cef` |
 | `mainfast/rollcall` | `e2fc735bb4319a09a9e1ab1b626aba887e9a773e` |
-| `mainfast/owners` | `c292e89c2febe1d35746d1c0410d0e0887ef7548` |
+| `mainfast/owners` | `8a183f0d65f499a367b00751d5c987a6d9b79b20` |
 | `mainfast/evidence` | `7e1487a5b915eb6d06197c16f5390ccd412d14a6` |
 <!-- pins:end -->
 
-So a pinned line reads `uses: mainfast/intact@1dbf7a47069256a308403f6a9174f20763e8cd1b # v0.3.1`.
+So a pinned line reads `uses: mainfast/intact@1dbf7a47069256a308403f6a9174f20763e8cd1b # v0.4.0`.
 
 ## GitLab and Bitbucket
 

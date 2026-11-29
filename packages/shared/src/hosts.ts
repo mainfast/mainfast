@@ -952,7 +952,23 @@ export function hostToken(platform: Platform, env: Env = process.env): { name: s
   return undefined;
 }
 
-export const TOKEN_NAMES = ["GITHUB_TOKEN", "GH_TOKEN", "MAINFAST_GITLAB_TOKEN", "GITLAB_TOKEN", "GL_TOKEN", "MAINFAST_BITBUCKET_TOKEN", "BITBUCKET_TOKEN", "CI_JOB_TOKEN"];
+/**
+ * Every environment variable that holds a secret the CLI reads or the templates ask for. The single
+ * source for redaction (cli/src/common.ts); test/tokens.test.ts fails when a *TOKEN* name used
+ * anywhere in the code, templates or docs is missing here.
+ */
+export const TOKEN_NAMES: readonly string[] = [
+  "GITHUB_TOKEN",
+  "GH_TOKEN",
+  "MAINFAST_GITLAB_TOKEN",
+  "MAINFAST_GITLAB_ROLLCALL_TOKEN",
+  "GITLAB_TOKEN",
+  "GL_TOKEN",
+  "MAINFAST_BITBUCKET_TOKEN",
+  "MAINFAST_BITBUCKET_ROLLCALL_TOKEN",
+  "BITBUCKET_TOKEN",
+  "CI_JOB_TOKEN",
+];
 
 export function hostFor(ctx: CiContext, env: Env = process.env, opts: { fetch?: FetchLike; userAgent?: string } = {}): Host {
   const token = hostToken(ctx.platform, env)?.value;

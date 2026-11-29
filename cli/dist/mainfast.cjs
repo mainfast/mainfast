@@ -15407,6 +15407,18 @@ function hostToken(platform, env = process.env) {
   }
   return void 0;
 }
+var TOKEN_NAMES = [
+  "GITHUB_TOKEN",
+  "GH_TOKEN",
+  "MAINFAST_GITLAB_TOKEN",
+  "MAINFAST_GITLAB_ROLLCALL_TOKEN",
+  "GITLAB_TOKEN",
+  "GL_TOKEN",
+  "MAINFAST_BITBUCKET_TOKEN",
+  "MAINFAST_BITBUCKET_ROLLCALL_TOKEN",
+  "BITBUCKET_TOKEN",
+  "CI_JOB_TOKEN"
+];
 function hostFor(ctx, env = process.env, opts = {}) {
   const token = hostToken(ctx.platform, env)?.value;
   switch (ctx.platform) {
@@ -15598,7 +15610,7 @@ function githubToken(env = process.env) {
 }
 function redact(text, env = process.env) {
   let out = text;
-  for (const name of ["GITHUB_TOKEN", "GH_TOKEN", "MAINFAST_GITLAB_TOKEN", "GITLAB_TOKEN", "GL_TOKEN", "MAINFAST_BITBUCKET_TOKEN", "BITBUCKET_TOKEN", "CI_JOB_TOKEN"]) {
+  for (const name of TOKEN_NAMES) {
     const value = env[name];
     if (value && value.length >= 8) out = out.split(value).join("[token]");
   }
@@ -23912,12 +23924,12 @@ var rollcall_default = '# Copy to .github/workflows/mainfast-rollcall.yml.\n# No
 // src/pins.json
 var pins_default = {
   _comment: "The release commit of each action repository, written into the workflows `init` installs. Updated at each release once the action repositories are tagged (see RELEASING.md).",
-  version: "0.3.1",
+  version: "0.4.0",
   actions: {
     intact: "1dbf7a47069256a308403f6a9174f20763e8cd1b",
     migrations: "30e4eb27f5ec4a1fcb5409d0833c1a7cb61a8cef",
     rollcall: "e2fc735bb4319a09a9e1ab1b626aba887e9a773e",
-    owners: "c292e89c2febe1d35746d1c0410d0e0887ef7548",
+    owners: "8a183f0d65f499a367b00751d5c987a6d9b79b20",
     evidence: "7e1487a5b915eb6d06197c16f5390ccd412d14a6"
   }
 };
