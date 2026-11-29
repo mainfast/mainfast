@@ -18,7 +18,8 @@ check    compares the migrations of --head (default HEAD) merged into --main
          (default origin/main). Exit 1 when the merge would break the migration history.
 recheck  lists open PRs via the GitHub API (GITHUB_TOKEN), fetches each head, comments on
          and labels the ones that went stale, and sets the ${STATUS_CONTEXT} commit status on
-         every head (failure when stale, success when clean; --no-status skips it).
+         every head (failure when stale, success when clean, error when a PR could not be
+         checked; --no-status skips it). --max-prs 0 (default) re-checks every open PR.
          Token from --token or $GITHUB_TOKEN.`;
 
 export async function main(argv: string[]): Promise<number> {
@@ -45,7 +46,7 @@ export async function main(argv: string[]): Promise<number> {
       'no-comment': { type: 'boolean', default: false },
       'no-status': { type: 'boolean', default: false },
       label: { type: 'string' },
-      'max-prs': { type: 'string', default: '50' },
+      'max-prs': { type: 'string', default: '0' },
     },
   });
   const config = values.config ? parseConfig(readFileSync(values.config, 'utf8')) : undefined;
@@ -71,7 +72,7 @@ export async function main(argv: string[]): Promise<number> {
       comment: !values['no-comment'],
       status: !values['no-status'],
       label: values.label,
-      maxPrs: Number(values['max-prs']),
+      maxPrs: Number(values['max-prs']) || 0,
       config,
     });
     console.log(values.format === 'json' ? JSON.stringify(entries, null, 2) : recheckMarkdown(entries, values['main-branch']!));

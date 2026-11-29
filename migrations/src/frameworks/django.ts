@@ -17,7 +17,7 @@ export interface DjangoMigration {
 function tuplesIn(block: string | undefined): Array<[string, string]> {
   if (!block) return [];
   const out: Array<[string, string]> = [];
-  for (const m of block.matchAll(/\(\s*(['"][^'"]*['"])\s*,\s*(['"][^'"]*['"])\s*,?\s*\)/g)) {
+  for (const m of block.matchAll(/\(\s*(['"][^'"]*['"])\s*,\s*(['"][^'"]*['"])\s*(?:,\s*)?\)/g)) {
     const [a, b] = [pyStrings(m[1]!)[0], pyStrings(m[2]!)[0]];
     if (a !== undefined && b !== undefined) out.push([a, b]);
   }
@@ -25,7 +25,7 @@ function tuplesIn(block: string | undefined): Array<[string, string]> {
 }
 
 function listBlock(text: string, name: string): string | undefined {
-  const start = text.search(new RegExp(`^\\s*${name}\\s*=\\s*\\[`, 'm'));
+  const start = text.search(new RegExp(`^[ \\t]*${name}\\s*=\\s*\\[`, 'm'));
   if (start < 0) return undefined;
   let depth = 0;
   for (let i = text.indexOf('[', start); i < text.length; i++) {

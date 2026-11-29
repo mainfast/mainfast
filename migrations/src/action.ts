@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { PRODUCT, USER_AGENT } from './brand.js';
 import { parseConfig } from './config.js';
 import { analyze, loadConfigFromRef } from './engine.js';
-import { git, Tree } from './git.js';
+import { git, Tree, tryGit } from './git.js';
 import { publish } from './publish.js';
 import { MAIN_REF, prRef, recheckMarkdown, recheckOpenPrs } from './recheck.js';
 import { toMarkdown } from './report.js';
@@ -43,7 +43,8 @@ export async function run(): Promise<void> {
       comment,
       status,
       label: getInput('label') || undefined,
-      maxPrs: Number(getInput('max-prs', '50')),
+      maxPrs: Number(getInput('max-prs', '0')) || 0,
+      failOn,
       config,
       targetUrl: ctx.runUrl,
       commentAuthor,
@@ -61,10 +62,24 @@ export async function run(): Promise<void> {
   const pr = ctx.event.pull_request;
   if (!pr) throw new Error('check mode needs a pull_request event');
   const base = pr.base?.ref ?? mainBranch;
-  git(workspace, ['fetch', '--no-tags', '--quiet', 'origin', `+refs/heads/${base}:${MAIN_REF}`, `+refs/pull/${pr.number}/head:${prRef(pr.number)}`]);
-  // Policy comes from the base branch as it is now, never from the PR head (or an explicit `config:` file).
-  const policy = config ?? loadConfigFromRef(Tree.atRef(workspace, MAIN_REF));
-  const report = analyze({ repo: workspace, mainRef: MAIN_REF, headRef: prRef(pr.number), config: policy });
+  const check = () => {
+    git(workspace, ['fetch', '--no-tags', '--quiet', 'origin', `+refs/heads/${base}:${MAIN_REF}`, `+refs/pull/${pr.number}/head:${prRef(pr.number)}`]);
+    // Policy comes from the base branch as it is now, never from the PR head (or an explicit `config:` file).
+    const policy = config ?? loadConfigFromRef(Tree.atRef(workspace, MAIN_REF));
+    return { policy, report: analyze({ repo: workspace, mainRef: MAIN_REF, headRef: prRef(pr.number), config: policy }) };
+  };
+  /** The base branch's tip on the remote now (undefined when it cannot be read). */
+  const liveMain = () => tryGit(workspace, ['ls-remote', 'origin', `refs/heads/${base}`])?.split('\t')[0] || undefined;
+  let { policy, report } = check();
+  // The base branch moved while this ran: check again against its new tip (twice at most), so
+  // this run never posts `success` for an older main over the re-check's verdict for the newer one.
+  let mainMovedTo: string | undefined;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const now = liveMain();
+    mainMovedTo = now && now !== report.main.sha ? now : undefined;
+    if (!mainMovedTo || attempt === 2) break;
+    ({ policy, report } = check());
+  }
   report.main.ref = base;
   report.head.ref = pr.head?.ref ?? `#${pr.number}`;
   const md = toMarkdown(report);
@@ -87,6 +102,9 @@ export async function run(): Promise<void> {
         status,
         targetUrl: ctx.runUrl,
         commentAuthor: comment ? await resolveCommentAuthor(gh, commentAuthor) : undefined,
+        failOn,
+        // read once more right before posting
+        mainMovedTo: mainMovedTo ?? (() => { const now = liveMain(); return now && now !== report.main.sha ? now : undefined; })(),
       });
     } catch (e) {
       // pull_request from a fork gets a read-only token; the job summary and annotations still carry the result

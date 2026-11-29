@@ -21204,19 +21204,69 @@ function pyStrings(fragment) {
 }
 
 // ../migrations/src/frameworks/alembic.ts
+var isWs = (c) => c !== void 0 && /\s/.test(c);
+function* pyAssignments(text, name) {
+  for (let line = 0; line < text.length; ) {
+    const nl = text.indexOf("\n", line);
+    const end = nl < 0 ? text.length : nl;
+    if (text.startsWith(name, line)) {
+      let i = line + name.length;
+      while (i < end && isWs(text[i])) i++;
+      if (text[i] === ":") {
+        const eq = text.indexOf("=", i + 1);
+        i = eq > i + 1 && eq < end ? eq : -1;
+      }
+      if (i >= 0 && text[i] === "=") {
+        let v = i + 1;
+        while (v < text.length && isWs(text[v])) v++;
+        yield { line, value: v };
+      }
+    }
+    if (nl < 0) break;
+    line = nl + 1;
+  }
+}
+function quotedAt(text, i) {
+  if (text[i] !== "'" && text[i] !== '"') return void 0;
+  let j = i + 1;
+  while (j < text.length && text[j] !== "'" && text[j] !== '"') j++;
+  return j > i + 1 && j < text.length ? text.slice(i + 1, j) : void 0;
+}
+function headerRevision(text) {
+  const tag = "Revision ID:";
+  for (let at = text.indexOf(tag); at >= 0; at = text.indexOf(tag, at + 1)) {
+    if (at > 0 && text[at - 1] !== "\n") continue;
+    let i = at + tag.length;
+    while (i < text.length && isWs(text[i])) i++;
+    let j = i;
+    while (j < text.length && !isWs(text[j])) j++;
+    if (j > i) return text.slice(i, j);
+  }
+  return void 0;
+}
 function parseAlembic(path, text) {
-  const rev = text.match(/^revision(?:\s*:\s*[^=\n]+)?\s*=\s*['"]([^'"]+)['"]/m)?.[1] ?? text.match(/^Revision ID:\s*(\S+)/m)?.[1];
+  let rev;
+  for (const a of pyAssignments(text, "revision")) if ((rev = quotedAt(text, a.value)) !== void 0) break;
+  rev ??= headerRevision(text);
   if (!rev) return void 0;
-  const downLine = text.match(/^down_revision(?:\s*:\s*[^=\n]+)?\s*=\s*(.+)$/m);
-  if (!downLine) return void 0;
-  let fragment = downLine[1];
+  let down;
+  for (const a of pyAssignments(text, "down_revision")) {
+    if (a.value < text.length && text[a.value] !== "\n") {
+      down = a;
+      break;
+    }
+  }
+  if (!down) return void 0;
+  const eol = text.indexOf("\n", down.value);
+  let fragment = text.slice(down.value, eol < 0 ? text.length : eol);
   if (/^[([]/.test(fragment.trim()) && !/[)\]]/.test(fragment)) {
-    const start = text.indexOf(downLine[0]);
-    const close = text.slice(start).search(/[)\]]/);
-    fragment = text.slice(start, start + close + 1);
+    const close = text.slice(down.line).search(/[)\]]/);
+    fragment = text.slice(down.line, down.line + close + 1);
   }
   const parents = /^\s*None\b/.test(fragment) ? [] : pyStrings(fragment);
-  const branchLabels = /^branch_labels(?:\s*:\s*[^=\n]+)?\s*=\s*(?!None)\S/m.test(text);
+  let branchLabels = false;
+  for (const a of pyAssignments(text, "branch_labels"))
+    if (a.value < text.length && !text.startsWith("None", a.value)) branchLabels = true;
   return { path, revision: rev, parents, branchLabels };
 }
 function revisions(tree, root) {
@@ -21298,14 +21348,14 @@ var alembic = {
 function tuplesIn(block) {
   if (!block) return [];
   const out = [];
-  for (const m of block.matchAll(/\(\s*(['"][^'"]*['"])\s*,\s*(['"][^'"]*['"])\s*,?\s*\)/g)) {
+  for (const m of block.matchAll(/\(\s*(['"][^'"]*['"])\s*,\s*(['"][^'"]*['"])\s*(?:,\s*)?\)/g)) {
     const [a, b] = [pyStrings(m[1])[0], pyStrings(m[2])[0]];
     if (a !== void 0 && b !== void 0) out.push([a, b]);
   }
   return out;
 }
 function listBlock(text, name) {
-  const start = text.search(new RegExp(`^\\s*${name}\\s*=\\s*\\[`, "m"));
+  const start = text.search(new RegExp(`^[ \\t]*${name}\\s*=\\s*\\[`, "m"));
   if (start < 0) return void 0;
   let depth = 0;
   for (let i = text.indexOf("[", start); i < text.length; i++) {
@@ -21745,6 +21795,11 @@ function mask(text) {
   const strings = [];
   const n2 = text.length;
   const regexBefore = /(?:^|[(,=:[!&|?{};+\-*%<>~^]|(?:^|[^\w$])(?:return|typeof|case|do|else|in|of|new|delete|void|throw|yield|await))$/;
+  const tail = (code) => {
+    let k = code.length;
+    while (k > 0 && /\s/.test(code[k - 1])) k--;
+    return code.slice(Math.max(0, k - 12), k);
+  };
   const put = (v) => {
     strings.push(v);
     return `\0${strings.length - 1}\0`;
@@ -21784,7 +21839,7 @@ function mask(text) {
         }
         i++;
         code += put(plain ? v : null);
-      } else if (c === "/" && regexBefore.test(code.trimEnd())) {
+      } else if (c === "/" && regexBefore.test(tail(code))) {
         let inClass = false;
         for (i++; i < n2 && text[i] !== "\n"; i++) {
           if (text[i] === "\\") i++;
@@ -21806,24 +21861,65 @@ function mask(text) {
   };
   return { code: scan2(0, false)[0], strings };
 }
+var isWord = (c) => c !== void 0 && /[\w$]/.test(c);
+var isWs2 = (c) => c !== void 0 && /\s/.test(c);
+function classHeads(code) {
+  const out = [];
+  for (let at = code.indexOf("class"); at >= 0; ) {
+    if (at > 0 && /\w/.test(code[at - 1])) {
+      at = code.indexOf("class", at + 1);
+      continue;
+    }
+    let i = at + 5;
+    const ws = i;
+    while (i < code.length && isWs2(code[i])) i++;
+    const id = i;
+    if (i > ws && /[A-Za-z_$]/.test(code[i] ?? "")) {
+      while (i < code.length && isWord(code[i])) i++;
+      const brace = code.indexOf("{", i);
+      if (brace < 0) break;
+      out.push({ index: at, end: brace + 1, name: code.slice(id, i), heritage: code.slice(i, brace) });
+      at = code.indexOf("class", brace + 1);
+      continue;
+    }
+    at = code.indexOf("class", at + 1);
+  }
+  return out;
+}
+function implementsMigrationInterface(heritage) {
+  const impl = heritage.search(/\bimplements\b/);
+  return impl >= 0 && /\bMigrationInterface\b/.test(heritage.slice(impl + "implements".length));
+}
+function exportedAt(code, index) {
+  const wordBefore = (end, word) => {
+    let i = end;
+    if (i === 0 || !isWs2(code[i - 1])) return -1;
+    while (i > 0 && isWs2(code[i - 1])) i--;
+    const start = i - word.length;
+    return start >= 0 && code.startsWith(word, start) && !/\w/.test(code[start - 1] ?? " ") ? start : -1;
+  };
+  if (wordBefore(index, "export") >= 0) return true;
+  const d = wordBefore(index, "default");
+  return d >= 0 && wordBefore(d, "export") >= 0;
+}
 function migrationName(text, file) {
   const { code, strings } = mask(text);
-  const classes = [...code.matchAll(/\bclass\s+([A-Za-z_$][\w$]*)([^{]*)\{/g)];
-  const cls = classes.find((m) => /\bimplements\b[^{]*\bMigrationInterface\b/.test(m[2])) ?? classes.find((m) => /\bexport\s+(?:default\s+)?$/.test(code.slice(0, m.index))) ?? classes[0];
+  const classes = classHeads(code);
+  const cls = classes.find((m) => implementsMigrationInterface(m.heritage)) ?? classes.find((m) => exportedAt(code, m.index)) ?? classes[0];
   if (!cls) return basename(file).replace(/\.[^.]+$/, "");
   let top = "";
   let depth = 1;
-  for (let j = cls.index + cls[0].length; j < code.length && depth > 0; j++) {
+  for (let j = cls.end; j < code.length && depth > 0; j++) {
     const ch = code[j];
     if (ch === "{" || ch === "(" || ch === "[") depth++;
     else if (ch === "}" || ch === ")" || ch === "]") depth--;
     top += depth === 1 && ch !== "}" && ch !== ")" && ch !== "]" ? ch : " ";
   }
   const field = top.match(
-    /(?:^|[;\s])(?:(?:public|readonly|override|declare|static)\s+)*name\s*[?!]?\s*(?::\s*string\s*)?=\s*\u0000(\d+)\u0000/
+    /(?:^|[;\s])name\s*(?:[?!]\s*)?(?::\s*string\s*)?=\s*\u0000(\d+)\u0000/
   );
   const prop = field ? strings[Number(field[1])] : void 0;
-  return prop || cls[1];
+  return prop || cls.name;
 }
 function list4(tree, root) {
   const out = [];
@@ -21926,6 +22022,9 @@ function revParse2(repo, ref) {
 function mergeBase(repo, a, b) {
   return tryGit(repo, ["merge-base", a, b]) || void 0;
 }
+var MAX_FILE_BYTES = 256 * 1024;
+var TimeBudgetError = class extends Error {
+};
 var Tree = class _Tree {
   constructor(repo, entries, label, readBlob = (sha) => git3(repo, ["cat-file", "blob", sha])) {
     this.repo = repo;
@@ -21938,6 +22037,18 @@ var Tree = class _Tree {
   label;
   readBlob;
   cache = /* @__PURE__ */ new Map();
+  /** Paths read() refused because they are over MAX_FILE_BYTES, with their size in bytes. */
+  refused = /* @__PURE__ */ new Map();
+  /** Blob shas read at any size: main's own files, which are already merged. */
+  trusted;
+  /** Date.now() after which read() throws TimeBudgetError. */
+  deadline;
+  /** The blob shas of every file in this tree. */
+  shas() {
+    const out = /* @__PURE__ */ new Set();
+    for (const b of this.entries.values()) if ("sha" in b) out.add(b.sha);
+    return out;
+  }
   static atRef(repo, ref, label = ref) {
     const out = git3(repo, ["ls-tree", "-r", "-z", "--full-tree", ref]);
     const entries = /* @__PURE__ */ new Map();
@@ -21956,15 +22067,24 @@ var Tree = class _Tree {
     return this.entries.has(path);
   }
   read(path) {
+    if (this.deadline !== void 0 && Date.now() > this.deadline) throw new TimeBudgetError(`time budget exceeded while reading ${path}`);
     const blob = this.entries.get(path);
     if (!blob) return void 0;
-    if ("content" in blob) return blob.content;
-    let text = this.cache.get(blob.sha);
-    if (text === void 0) {
+    let text;
+    if ("content" in blob) text = blob.content;
+    else {
+      const cached2 = this.cache.get(blob.sha);
+      if (cached2 !== void 0) return cached2;
+      if (this.refused.has(path)) return void 0;
       text = this.readBlob(blob.sha, path);
-      this.cache.set(blob.sha, text);
+      if (this.trusted?.has(blob.sha) || !oversized(text)) {
+        this.cache.set(blob.sha, text);
+        return text;
+      }
     }
-    return text;
+    if (!oversized(text)) return text;
+    this.refused.set(path, Buffer.byteLength(text));
+    return void 0;
   }
   /** Files directly or recursively under `dir` ("" means the whole tree). */
   under(dir) {
@@ -21973,6 +22093,9 @@ var Tree = class _Tree {
     return this.files().filter((f) => f.startsWith(prefix));
   }
 };
+function oversized(text) {
+  return text.length > MAX_FILE_BYTES || text.length * 3 > MAX_FILE_BYTES && Buffer.byteLength(text) > MAX_FILE_BYTES;
+}
 function sameBlob(a, b) {
   if (!a || !b) return a === b;
   if ("sha" in a && "sha" in b) return a.sha === b.sha;
@@ -22000,6 +22123,8 @@ function mergedTree(base, main7, head, dir, mergeFile) {
     entries.set(p, "sha" in pick2 ? pick2 : { content: pick2.content });
   }
   const t = new Tree(main7.repo, entries, `merge(${main7.label}, ${head.label})`, main7.readBlob);
+  t.trusted = main7.trusted;
+  t.deadline = main7.deadline ?? head.deadline;
   return t;
 }
 
@@ -22018,7 +22143,7 @@ function touched(base, head, root) {
   for (const p of base.under(root)) if (!head.has(p)) return true;
   return false;
 }
-function discoverRoots(main7, head, config2) {
+function discoverRoots(main7, head, config2, refusedBy) {
   const ids = config2.frameworks === "auto" ? [...FRAMEWORKS] : config2.frameworks;
   const files = [.../* @__PURE__ */ new Set([...main7.files(), ...head.files()])];
   const read = (p) => head.read(p) ?? main7.read(p);
@@ -22026,6 +22151,7 @@ function discoverRoots(main7, head, config2) {
   for (const id of ids) {
     const explicit = config2.paths[id];
     const roots = explicit?.length ? explicit : frameworks[id].detect(files, read);
+    for (const p of head.refused.keys()) if (refusedBy && !refusedBy.has(p)) refusedBy.set(p, id);
     for (const root of roots) if (!matchesAny(root, config2.ignore)) out.push({ framework: id, root });
   }
   return out;
@@ -22057,14 +22183,21 @@ function analyze(opts) {
   const head = Tree.atRef(opts.repo, headSha, opts.headRef);
   const base = baseSha === mainSha ? main7 : Tree.atRef(opts.repo, baseSha, "merge-base");
   const config2 = opts.config ?? loadConfigFromRef(main7);
-  return analyzeTrees({ main: main7, head, base, mainRef: opts.mainRef, headRef: opts.headRef, mainSha, headSha, baseSha, config: config2 });
+  return analyzeTrees({ main: main7, head, base, mainRef: opts.mainRef, headRef: opts.headRef, mainSha, headSha, baseSha, config: config2, deadline: opts.deadline });
 }
 function analyzeTrees(opts) {
   const { main: main7, head, base, mainSha, headSha, baseSha, config: config2 } = opts;
+  const trusted = /* @__PURE__ */ new Set([...main7.shas(), ...base.shas()]);
+  for (const t of [main7, head, base]) {
+    t.trusted = trusted;
+    if (opts.deadline !== void 0) t.deadline = opts.deadline;
+  }
   const roots = [];
   const findings = [];
   const preExisting = [];
-  for (const { framework: id, root } of discoverRoots(main7, head, config2)) {
+  const tooLarge = /* @__PURE__ */ new Map();
+  const refusedBy = /* @__PURE__ */ new Map();
+  for (const { framework: id, root } of discoverRoots(main7, head, config2, refusedBy)) {
     const fw = frameworks[id];
     roots.push({ framework: id, root, touched: touched(base, head, root) });
     const merged = mergedTree(base, main7, head, root, fw.mergeFile);
@@ -22074,7 +22207,23 @@ function analyzeTrees(opts) {
     findings.push(...afterMerge.filter((f) => !mainKeys.has(f.key)));
     preExisting.push(...onMain);
     if (fw.compare) findings.push(...fw.compare({ root, base, main: main7, head, outOfOrder: config2.outOfOrder[id] }));
+    for (const t of [merged, head])
+      for (const [p, bytes] of t.refused)
+        if (p.startsWith(root ? `${root}/` : "") && !tooLarge.has(p)) tooLarge.set(p, { framework: id, root, bytes });
   }
+  for (const [p, id] of refusedBy)
+    if (!tooLarge.has(p)) tooLarge.set(p, { framework: id, root: dirname(p), bytes: head.refused.get(p) ?? 0 });
+  for (const [p, { framework, root, bytes }] of tooLarge)
+    findings.push({
+      framework,
+      root,
+      code: "file-too-large",
+      severity: "error",
+      message: `${basename(p)} is ${Math.ceil(bytes / 1024)} KB, over the ${MAX_FILE_BYTES / 1024} KB limit for a migration file this PR adds or changes; it was not read, so its migrations were not checked`,
+      files: [p],
+      hint: "Split the migration, or move bulk data out of it into a separate file the migration loads.",
+      key: `${framework}:${root}:too-large:${p}`
+    });
   const seen = /* @__PURE__ */ new Set();
   const unique = findings.filter((f) => seen.has(f.key) ? false : (seen.add(f.key), true));
   return {
@@ -22189,27 +22338,53 @@ Resolved: migrations are consistent with ${mdCode(report.main.ref)} at ${report.
   } else if (has) result.label = "kept";
   if (o.status) {
     const errors2 = report.findings.filter((f) => f.severity === "error").length;
-    const state = stale ? "failure" : "success";
-    await o.gh.request("POST", `${base}/statuses/${report.head.sha}`, {
-      state,
-      context: STATUS_CONTEXT,
-      description: (stale ? `${plural12(errors2, "migration error")} against ${report.main.ref}` : report.roots.length ? `Migrations consistent with ${report.main.ref}` : "No migrations found for a supported framework: nothing checked").slice(0, 140),
-      target_url: o.targetUrl
-    });
+    const warnings = report.findings.length - errors2;
+    const failed = stale || o.failOn === "warning" && warnings > 0;
+    const state = failed ? "failure" : o.mainMovedTo ? "pending" : "success";
+    await postStatus(o, report.head.sha, state, stale ? `${plural12(errors2, "migration error")} against ${report.main.ref}` : failed ? `${plural12(warnings, "migration warning")} against ${report.main.ref} (fail-on: warning)` : o.mainMovedTo ? `${report.main.ref} moved to ${o.mainMovedTo.slice(0, 7)} during the check; re-run it` : report.roots.length ? `Migrations consistent with ${report.main.ref}` : "No migrations found for a supported framework: nothing checked");
     result.status = state;
   }
   return result;
+}
+async function postStatus(o, sha, state, description) {
+  await o.gh.request("POST", `/repos/${o.owner}/${o.repo}/statuses/${sha}`, {
+    state,
+    context: STATUS_CONTEXT,
+    description: description.slice(0, 140),
+    target_url: o.targetUrl
+  });
+}
+async function publishError(o) {
+  await postStatus(o, o.sha, "error", `Not checked: ${o.message}`);
+  return "error";
 }
 
 // ../migrations/src/recheck.ts
 var plural13 = (n2, noun) => `${n2} ${noun}${n2 === 1 ? "" : "s"}`;
 var MAIN_REF = "refs/mainfast/main";
 var prRef = (n2) => `refs/mainfast/pr/${n2}`;
+var DEFAULT_BUDGET_MS = 12e4;
+async function listAll(gh, path) {
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (let next = path; next && !seen.has(next); ) {
+    seen.add(next);
+    const res = await gh.request("GET", next);
+    if (!Array.isArray(res.data) || !res.data.length) break;
+    out.push(...res.data);
+    next = parseNextLink(res.headers.get("link"));
+  }
+  return out;
+}
+var firstLine = (e) => (e instanceof Error ? e.message : String(e)).split("\n")[0];
 async function recheckOpenPrs(o) {
   const remote = o.remote ?? "origin";
-  const pulls = (await o.gh.paginate(
+  const all = await listAll(
+    o.gh,
     `/repos/${o.owner}/${o.repo}/pulls?state=open&base=${encodeURIComponent(o.mainBranch)}&per_page=100`
-  )).slice(0, o.maxPrs ?? 50);
+  );
+  const pulls = o.maxPrs && o.maxPrs > 0 ? all.slice(0, o.maxPrs) : all;
+  const budgetMs = o.budgetMs ?? DEFAULT_BUDGET_MS;
   const fetchErrors = /* @__PURE__ */ new Map();
   if (!o.noFetch) {
     const fetch2 = (specs) => git3(o.repoDir, ["fetch", "--no-tags", "--quiet", remote, ...specs]);
@@ -22223,7 +22398,7 @@ async function recheckOpenPrs(o) {
         try {
           fetch2([prSpec(p.number)]);
         } catch (e) {
-          fetchErrors.set(p.number, `could not fetch refs/pull/${p.number}/head: ${e instanceof Error ? e.message.split("\n")[0] : e}`);
+          fetchErrors.set(p.number, `could not fetch refs/pull/${p.number}/head: ${firstLine(e)}`);
         }
       }
     }
@@ -22233,36 +22408,77 @@ async function recheckOpenPrs(o) {
   const label = o.label ?? config2.label;
   const mainSha = git3(o.repoDir, ["rev-parse", MAIN_REF]).trim();
   const commentAuthor = (o.comment ?? true) && pulls.length ? await resolveCommentAuthor(o.gh, o.commentAuthor) : void 0;
+  const live = (n2) => {
+    if (o.noFetch) return void 0;
+    try {
+      const refs = new Map(
+        git3(o.repoDir, ["ls-remote", remote, `refs/heads/${o.mainBranch}`, `refs/pull/${n2}/head`]).split("\n").filter(Boolean).map((l) => l.split("	")).map(([sha, ref]) => [ref, sha])
+      );
+      return { main: refs.get(`refs/heads/${o.mainBranch}`), head: refs.get(`refs/pull/${n2}/head`) };
+    } catch {
+      return void 0;
+    }
+  };
   const out = [];
+  let mainMoved;
   for (const p of pulls) {
     const entry = { number: p.number, title: p.title, stale: false };
-    if (fetchErrors.has(p.number)) {
-      out.push({ ...entry, error: fetchErrors.get(p.number) });
+    out.push(entry);
+    if (mainMoved) {
+      entry.skipped = mainMoved;
       continue;
     }
-    try {
-      const report = analyze({ repo: o.repoDir, mainRef: MAIN_REF, headRef: prRef(p.number), config: config2 });
-      report.main.ref = o.mainBranch;
-      report.head.ref = `#${p.number}`;
-      entry.report = report;
-      entry.stale = !report.ok;
-      entry.published = await publish2(report, {
-        gh: o.gh,
-        owner: o.owner,
-        repo: o.repo,
-        pr: p.number,
-        currentLabels: (p.labels ?? []).map((l) => l.name),
-        label,
-        comment: o.comment ?? true,
-        status: o.status ?? true,
-        targetUrl: o.targetUrl,
-        commentAuthor,
-        preface: `${mdCode(o.mainBranch)} moved to ${mainSha.slice(0, 7)}; this PR's migrations no longer line up with it.`
-      });
-    } catch (e) {
-      entry.error = e instanceof Error ? e.message : String(e);
+    if (fetchErrors.has(p.number)) entry.error = fetchErrors.get(p.number);
+    else {
+      try {
+        const report = analyze({ repo: o.repoDir, mainRef: MAIN_REF, headRef: prRef(p.number), config: config2, deadline: Date.now() + budgetMs });
+        report.main.ref = o.mainBranch;
+        report.head.ref = `#${p.number}`;
+        entry.report = report;
+        entry.stale = !report.ok;
+      } catch (e) {
+        entry.error = e instanceof TimeBudgetError ? `analysis ran over its ${Math.round(budgetMs / 1e3)} s time budget and was stopped; the other PRs were still checked` : firstLine(e);
+      }
     }
-    out.push(entry);
+    const now = live(p.number);
+    const analysedHead = entry.report?.head.sha ?? (fetchErrors.has(p.number) ? void 0 : tryGit(o.repoDir, ["rev-parse", "--verify", "--quiet", `${prRef(p.number)}^{commit}`]));
+    if (now?.main && now.main !== mainSha) {
+      mainMoved = `${o.mainBranch} moved to ${now.main.slice(0, 7)} during this re-check; the re-check for that push covers this PR`;
+      entry.skipped = mainMoved;
+      continue;
+    }
+    if (now?.head && analysedHead && now.head !== analysedHead) {
+      entry.skipped = `head moved to ${now.head.slice(0, 7)} after it was fetched; the PR's own run checks the new head`;
+      continue;
+    }
+    if (entry.report) {
+      try {
+        entry.published = await publish2(entry.report, {
+          gh: o.gh,
+          owner: o.owner,
+          repo: o.repo,
+          pr: p.number,
+          currentLabels: (p.labels ?? []).map((l) => l.name),
+          label,
+          comment: o.comment ?? true,
+          status: o.status ?? true,
+          failOn: o.failOn,
+          targetUrl: o.targetUrl,
+          commentAuthor,
+          preface: `${mdCode(o.mainBranch)} moved to ${mainSha.slice(0, 7)}; this PR's migrations no longer line up with it.`
+        });
+      } catch (e) {
+        entry.error = firstLine(e);
+      }
+    }
+    if (entry.error && (o.status ?? true) && entry.published?.status === void 0) {
+      try {
+        const status2 = await publishError({ gh: o.gh, owner: o.owner, repo: o.repo, targetUrl: o.targetUrl, sha: analysedHead ?? now?.head ?? p.head.sha, message: entry.error });
+        entry.published = { comment: "none", label: "none", ...entry.published, status: status2 };
+      } catch (e) {
+        entry.error += `; the error status could not be posted either: ${firstLine(e)}`;
+      }
+    }
   }
   return out;
 }
@@ -22271,14 +22487,14 @@ function recheckMarkdown(entries, mainBranch) {
   const lines = [
     `### Open PRs re-checked against ${mdCode(mainBranch)}`,
     "",
-    `${plural13(entries.length, "open PR")} checked, ${stale.length} stale.`,
+    `${plural13(entries.length, "open PR")} checked, ${stale.length} stale${entries.some((e) => e.error) ? `, ${entries.filter((e) => e.error).length} not checked` : ""}${entries.some((e) => e.skipped) ? `, ${entries.filter((e) => e.skipped).length} left to a newer run` : ""}.`,
     ""
   ];
   if (entries.length) {
     lines.push("| PR | Result | Findings |", "|---|---|---|");
     for (const e of entries)
       lines.push(
-        `| #${e.number} ${mdText(e.title, 200)} | ${e.error ? "error" : e.stale ? "stale" : "ok"} | ${e.error ? mdText(e.error, 200) : (e.report?.findings ?? []).map((f) => `${f.framework}:${f.code}`).join(", ")} |`
+        `| #${e.number} ${mdText(e.title, 200)} | ${e.skipped ? "skipped" : e.error ? "error" : e.stale ? "stale" : "ok"} | ${e.skipped ? mdText(e.skipped, 200) : e.error ? mdText(e.error, 200) : (e.report?.findings ?? []).map((f) => `${f.framework}:${f.code}`).join(", ")} |`
       );
   }
   return lines.join("\n");
@@ -22296,7 +22512,8 @@ check    compares the migrations of --head (default HEAD) merged into --main
          (default origin/main). Exit 1 when the merge would break the migration history.
 recheck  lists open PRs via the GitHub API (GITHUB_TOKEN), fetches each head, comments on
          and labels the ones that went stale, and sets the ${STATUS_CONTEXT} commit status on
-         every head (failure when stale, success when clean; --no-status skips it).
+         every head (failure when stale, success when clean, error when a PR could not be
+         checked; --no-status skips it). --max-prs 0 (default) re-checks every open PR.
          Token from --token or $GITHUB_TOKEN.`;
 async function main3(argv) {
   const [cmd, ...rest] = argv;
@@ -22322,7 +22539,7 @@ async function main3(argv) {
       "no-comment": { type: "boolean", default: false },
       "no-status": { type: "boolean", default: false },
       label: { type: "string" },
-      "max-prs": { type: "string", default: "50" }
+      "max-prs": { type: "string", default: "0" }
     }
   });
   const config2 = values.config ? parseConfig3((0, import_node_fs7.readFileSync)(values.config, "utf8")) : void 0;
@@ -22347,7 +22564,7 @@ async function main3(argv) {
       comment: !values["no-comment"],
       status: !values["no-status"],
       label: values.label,
-      maxPrs: Number(values["max-prs"]),
+      maxPrs: Number(values["max-prs"]) || 0,
       config: config2
     });
     console.log(values.format === "json" ? JSON.stringify(entries, null, 2) : recheckMarkdown(entries, values["main-branch"]));
@@ -24507,29 +24724,51 @@ async function migrations2(c) {
   }
   gitOut(root, ["update-ref", MAIN_REF2, ci.sha]);
   const policy = parseConfig3(configTextAt(root, MAIN_REF2));
-  const open2 = await c.host.listChanges({ state: "open", target: c.main, max: 50 });
+  const open2 = await c.host.listChanges({ state: "open", target: c.main, max: Number.MAX_SAFE_INTEGER });
   const out = [];
+  const notChecked = (ch, why) => ({
+    check: "migrations",
+    failed: false,
+    statusFailed: true,
+    hasFindings: false,
+    title: `Not checked: ${why}`.slice(0, 140),
+    markdown: "",
+    resolved: "",
+    annotations: [],
+    report: { error: why },
+    sha: ch.headSha,
+    log: [],
+    change: ch
+  });
   for (const ch of open2) {
     const ref = `refs/mainfast/change/${ch.id}`;
     if (!ch.sameRepo && ci.platform === "bitbucket") {
       c.log.push(`#${ch.id}: from a fork; Bitbucket has no ref for it here, skipped`);
       continue;
     }
+    const liveMain = gitTry(root, ["ls-remote", "origin", `refs/heads/${c.main}`])?.split("	")[0];
+    if (liveMain && liveMain !== ci.sha) {
+      c.log.push(`${c.main} moved to ${liveMain.slice(0, 7)} during this re-check: nothing is posted, the pipeline for that commit re-checks every ${CHANGE_NOUN[ci.platform]}`);
+      out.length = 0;
+      break;
+    }
     if (gitTry(root, ["fetch", "--no-tags", "--quiet", "origin", `+${ch.fetchRef}:${ref}`]) === void 0) {
       c.log.push(`${CHANGE_PREFIX[ci.platform]}${ch.id}: could not fetch ${ch.fetchRef}`);
+      out.push(notChecked(ch, `could not fetch ${ch.fetchRef}`));
       continue;
     }
     try {
-      const report = analyze({ repo: root, mainRef: MAIN_REF2, headRef: ref, config: policy });
+      const report = analyze({ repo: root, mainRef: MAIN_REF2, headRef: ref, config: policy, deadline: Date.now() + 12e4 });
       report.main.ref = c.main;
       report.head.ref = `${CHANGE_PREFIX[ci.platform]}${ch.id}`;
       const o = migrationsOutcome(report, ci.platform, failOn, `\`${c.main}\` moved to ${ci.sha.slice(0, 7)}; this ${CHANGE_NOUN[ci.platform]}'s migrations no longer line up with it.`);
-      o.statusFailed = !report.ok;
+      o.statusFailed = o.failed;
       o.failed = false;
       o.change = ch;
       out.push(o);
     } catch (e) {
       c.log.push(`${CHANGE_PREFIX[ci.platform]}${ch.id}: ${e instanceof Error ? e.message : e}`);
+      out.push(notChecked(ch, (e instanceof Error ? e.message : String(e)).split("\n")[0]));
     }
   }
   c.log.push(`${plural17(open2.length, `open ${CHANGE_NOUN[ci.platform]}`)} re-checked against ${c.main} at ${ci.sha.slice(0, 7)}, ${out.filter((o) => o.hasFindings && !o.report.ok).length} stale`);

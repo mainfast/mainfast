@@ -5,7 +5,7 @@ import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { run } from '../src/action.js';
 import { COMMENT_MARKER, PRODUCT, STATUS_CONTEXT } from '../src/brand.js';
 import { mockFetch, type MockFetch } from '@mainfast/shared/mockfetch';
-import { cleanup, world } from './helpers.js';
+import { cleanup, TempRepo, world } from './helpers.js';
 
 afterAll(cleanup);
 const saved = { ...process.env };
@@ -141,6 +141,69 @@ describe('action: pull_request', () => {
     expect(summary).not.toMatch(/active contributors|per month|license/);
     expect(fetch.calls.filter((c) => /(pulls\?state=all|\/activity|\/commits\?since=|polar)/.test(c.path))).toEqual([]);
     expect(process.exitCode).toBe(1); // from the migration finding
+  });
+});
+
+describe('action: fail-on and the commit status (L9), and a main that moves during the run (M2)', () => {
+  /** Rails: a PR migration older than main's newest is out of order, a warning by default. */
+  function railsWorld() {
+    const origin = new TempRepo({ bare: true });
+    const dev = new TempRepo();
+    dev.git('remote', 'add', 'origin', origin.dir);
+    dev.commit({ 'db/migrate/20260101000000_a.rb': 'a' }, 'base');
+    dev.git('push', '-q', 'origin', 'main');
+    dev.branch('pr1');
+    dev.commit({ 'db/migrate/20260201000000_b.rb': 'b' }, 'pr1');
+    dev.git('push', '-q', 'origin', 'pr1:refs/pull/1/head');
+    dev.checkout('main');
+    dev.commit({ 'db/migrate/20260301000000_m.rb': 'm' }, 'main');
+    dev.git('push', '-q', 'origin', 'main');
+    const ws = new TempRepo({ dir: mkdtempSync(join(tmpdir(), 'mainfast-ws-')) });
+    new TempRepo().git('clone', '-q', origin.dir, ws.dir);
+    return ws;
+  }
+  const routes = { 'GET /repos/acme/app/issues/1/comments': { body: [] }, 'POST /repos/acme/app/statuses': { status: 201, body: {} } };
+
+  it('fail-on: warning fails the commit status on a warning, the same as the exit code', async () => {
+    const ws = railsWorld();
+    env(prEvent(), 'pull_request', ws.dir, { token: 't', 'fail-on': 'warning' });
+    const fetch = api(routes);
+    quiet();
+    await run();
+    expect(process.exitCode).toBe(1);
+    const status = fetch.calls.find((c) => c.path.endsWith('/statuses'))!.body;
+    expect(status).toMatchObject({ state: 'failure', context: STATUS_CONTEXT });
+    expect(status.description).toBe('1 migration warning against main (fail-on: warning)');
+  });
+
+  it('fail-on: error (default) keeps a warning-only PR at success, the same as the exit code', async () => {
+    const ws = railsWorld();
+    env(prEvent(), 'pull_request', ws.dir, { token: 't' });
+    const fetch = api(routes);
+    quiet();
+    await run();
+    expect(process.exitCode).toBeUndefined();
+    expect(fetch.calls.find((c) => c.path.endsWith('/statuses'))!.body.state).toBe('success');
+  });
+
+  it('a PR run whose main moved before it posted reports pending, never success for the older main', async () => {
+    const { ws, dev } = world();
+    env({ ...prEvent(), pull_request: { number: 2, base: { ref: 'main' }, head: { ref: 'pr2' }, labels: [] } }, 'pull_request', ws.dir, { token: 't' });
+    const fetch = api({
+      // resolved just before posting: main moves now (the re-check for it may already have posted)
+      'GET /user': () => {
+        dev.commit({ [`alembic/versions/m3.py`]: 'merged meanwhile' }, 'another merge');
+        dev.git('push', '-q', 'origin', 'main');
+        return { status: 403, body: {} };
+      },
+      'GET /repos/acme/app/issues/2/comments': { body: [] },
+      'POST /repos/acme/app/statuses': { status: 201, body: {} },
+    });
+    quiet();
+    await run();
+    const status = fetch.calls.find((c) => c.path.endsWith('/statuses'))!.body;
+    expect(status.state).toBe('pending');
+    expect(status.description).toBe(`main moved to ${dev.git('rev-parse', 'main').slice(0, 7)} during the check; re-run it`);
   });
 });
 

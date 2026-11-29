@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
@@ -178,6 +179,122 @@ describe('recheck open PRs on push to main', () => {
     const entries = await recheckOpenPrs({ repoDir: ws.dir, gh, owner: 'acme', repo: 'app', mainBranch: 'main', status: false });
     expect(entries[0]!.error).toMatch(/could not fetch refs\/pull\/99\/head/);
     expect(entries[1]).toMatchObject({ number: 2, stale: false, published: { label: 'removed' } });
+  });
+});
+
+describe('recheck: every PR, an error status when one cannot be checked, and no stale verdict when main moves (M2)', () => {
+  const statusesOf = (fetch: { calls: Array<{ path: string; body?: any }> }) =>
+    fetch.calls.filter((c) => c.path.includes('/statuses')).map((c) => [c.path.replace(/^.*\/statuses\/?/, ''), c.body.state]);
+
+  it('pages through every open PR: no cap at 50, and past the client\'s 10-page paginate limit', async () => {
+    const { ws, dev } = world();
+    const pr2 = dev.git('rev-parse', 'pr2');
+    // 60 open PRs served 5 a page (12 pages); each is the docs-only PR 2, prepared as refs/mainfast/pr/<n>
+    const total = 60;
+    const size = 5;
+    const refs = Array.from({ length: total }, (_, i) => `update refs/mainfast/pr/${i + 1} ${pr2}`).join('\n');
+    ws.git('fetch', '-q', 'origin', '+refs/heads/main:refs/mainfast/main', '+refs/pull/2/head:refs/pull/2/head');
+    execFileSync('git', ['update-ref', '--stdin'], { cwd: ws.dir, input: `${refs}\n` });
+    const fetch = mockFetch({
+      'GET /repos/acme/app/pulls': ({ path }: { path: string }) => {
+        const page = Number(new URL(`http://x${path}`).searchParams.get('page') ?? '1');
+        const from = (page - 1) * size;
+        const body = Array.from({ length: Math.max(0, Math.min(size, total - from)) }, (_, i) => ({
+          number: from + i + 1, title: `PR ${from + i + 1}`, head: { sha: pr2, ref: 'x' }, base: { ref: 'main' }, labels: [],
+        }));
+        const next = from + size < total ? `<https://api.github.com/repos/acme/app/pulls?state=open&base=main&per_page=100&page=${page + 1}>; rel="next"` : undefined;
+        return { body, ...(next ? { link: next } : {}) };
+      },
+      'POST /repos/acme/app/statuses': { status: 201, body: {} },
+    });
+    const gh = new GitHub({ userAgent: 'test', fetch: statusRouted(fetch) });
+    const entries = await recheckOpenPrs({ repoDir: ws.dir, gh, owner: 'acme', repo: 'app', mainBranch: 'main', comment: false, noFetch: true });
+    expect(entries).toHaveLength(total);
+    expect(entries.at(-1)).toMatchObject({ number: total, stale: false, published: { status: 'success' } });
+    expect(fetch.calls.filter((c) => c.path.startsWith('/repos/acme/app/pulls'))).toHaveLength(12);
+    expect(fetch.calls.filter((c) => c.path.endsWith('/statuses'))).toHaveLength(total);
+    // an explicit max-prs still caps the run
+    const capped = await recheckOpenPrs({ repoDir: ws.dir, gh, owner: 'acme', repo: 'app', mainBranch: 'main', comment: false, noFetch: true, maxPrs: 7 });
+    expect(capped).toHaveLength(7);
+  }, 60_000);
+
+  it('posts an error status on a PR whose head cannot be fetched, instead of leaving its old success', async () => {
+    const { ws } = world();
+    const fetch = mockFetch({
+      'GET /repos/acme/app/pulls': { body: [{ ...pulls[0], number: 99, head: { sha: 'abc123', ref: 'gone' } }, pulls[1]] },
+      'POST /repos/acme/app/statuses': { status: 201, body: {} },
+    });
+    const gh = new GitHub({ userAgent: 'test', fetch: statusRouted(fetch) });
+    const entries = await recheckOpenPrs({ repoDir: ws.dir, gh, owner: 'acme', repo: 'app', mainBranch: 'main', comment: false });
+    expect(entries[0]).toMatchObject({ number: 99, published: { status: 'error' } });
+    const err = fetch.calls.find((c) => c.path.endsWith('/statuses') && c.body.state === 'error')!;
+    expect(err.body).toMatchObject({ context: STATUS_CONTEXT });
+    expect(err.body.description).toMatch(/^Not checked: could not fetch refs\/pull\/99\/head/);
+    expect(err.body.description.length).toBeLessThanOrEqual(140);
+    expect(entries[1]).toMatchObject({ number: 2, published: { status: 'success' } });
+  });
+
+  it('a PR over its time budget gets an error status with a clear message, and the run goes on to the next PR', async () => {
+    const { ws } = world();
+    const fetch = mockFetch({ 'GET /repos/acme/app/pulls': { body: pulls }, 'POST /repos/acme/app/statuses': { status: 201, body: {} } });
+    const gh = new GitHub({ userAgent: 'test', fetch: statusRouted(fetch) });
+    const entries = await recheckOpenPrs({ repoDir: ws.dir, gh, owner: 'acme', repo: 'app', mainBranch: 'main', comment: false, budgetMs: -1 });
+    expect(entries.map((e) => [e.number, e.published?.status])).toEqual([
+      [1, 'error'],
+      [2, 'error'],
+    ]);
+    expect(entries[0]!.error).toMatch(/time budget and was stopped; the other PRs were still checked/);
+    const posted = fetch.calls.filter((c) => c.path.endsWith('/statuses'));
+    expect(posted.map((c) => c.body.state)).toEqual(['error', 'error']);
+    expect(posted[0]!.body.description).toMatch(/^Not checked: analysis ran over its 0 s time budget/);
+    expect(recheckMarkdown(entries, 'main')).toContain('2 not checked');
+  });
+
+  it('posts nothing once main moved after the fetch: the re-check for the newer main owns every verdict', async () => {
+    const { ws, dev } = world();
+    const fetch = mockFetch({
+      // runs after the fetch, before any status: main moves now (another PR merged)
+      'GET /user': () => {
+        dev.commit({ 'later.txt': 'merged meanwhile' }, 'another merge');
+        dev.git('push', '-q', 'origin', 'main');
+        return { status: 403, body: { message: 'Resource not accessible by integration' } };
+      },
+      'GET /repos/acme/app/pulls': { body: pulls },
+    });
+    const gh = new GitHub({ userAgent: 'test', fetch: statusRouted(fetch) });
+    const entries = await recheckOpenPrs({ repoDir: ws.dir, gh, owner: 'acme', repo: 'app', mainBranch: 'main' });
+    const moved = dev.git('rev-parse', 'main').slice(0, 7);
+    expect(entries.map((e) => e.skipped)).toEqual([
+      `main moved to ${moved} during this re-check; the re-check for that push covers this PR`,
+      `main moved to ${moved} during this re-check; the re-check for that push covers this PR`,
+    ]);
+    expect(statusesOf(fetch)).toEqual([]);
+    expect(fetch.calls.filter((c) => c.method !== 'GET')).toEqual([]);
+    expect(recheckMarkdown(entries, 'main')).toContain('2 left to a newer run');
+  });
+
+  it('skips a PR whose head moved after the fetch; the others are still posted', async () => {
+    const { ws, dev } = world();
+    const fetch = mockFetch({
+      'GET /user': () => {
+        dev.checkout('pr2');
+        dev.commit({ 'README.md': 'docs, v2' }, 'pr2 pushes again');
+        dev.git('push', '-q', '-f', 'origin', 'pr2:refs/pull/2/head');
+        dev.checkout('main');
+        return { status: 403, body: {} };
+      },
+      'GET /repos/acme/app/pulls': { body: pulls },
+      'GET /repos/acme/app/issues/1/comments': { body: [] },
+      'POST /repos/acme/app/issues/1/comments': { status: 201, body: { id: 11 } },
+      'POST /repos/acme/app/issues/1/labels': { body: [] },
+      'POST /repos/acme/app/statuses': { status: 201, body: {} },
+    });
+    const gh = new GitHub({ userAgent: 'test', fetch: statusRouted(fetch) });
+    const entries = await recheckOpenPrs({ repoDir: ws.dir, gh, owner: 'acme', repo: 'app', mainBranch: 'main' });
+    expect(entries[0]).toMatchObject({ number: 1, published: { status: 'failure' } });
+    expect(entries[1]!.skipped).toMatch(/^head moved to [0-9a-f]{7} after it was fetched; the PR's own run checks the new head$/);
+    expect(statusesOf(fetch).map(([, s]) => s)).toEqual(['failure']);
+    expect(fetch.calls.some((c) => c.path.includes('/issues/2/'))).toBe(false);
   });
 });
 

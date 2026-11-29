@@ -250,29 +250,43 @@ async function migrations(c: Ctx): Promise<Outcome[]> {
   }
   gitOut(root, ["update-ref", MAIN_REF, ci.sha]);
   const policy = migrationsConfig(configTextAt(root, MAIN_REF));
-  const open = await c.host.listChanges({ state: "open", target: c.main, max: 50 });
+  // Every open change (no 50 cap), up to what the host client pages through.
+  const open = await c.host.listChanges({ state: "open", target: c.main, max: Number.MAX_SAFE_INTEGER });
   const out: Outcome[] = [];
+  // A change that could not be checked gets a failing status, so it never keeps an older success.
+  const notChecked = (ch: ChangeInfo, why: string): Outcome & { change: ChangeInfo } => ({
+    check: "migrations", failed: false, statusFailed: true, hasFindings: false, title: `Not checked: ${why}`.slice(0, 140), markdown: "", resolved: "", annotations: [], report: { error: why }, sha: ch.headSha, log: [], change: ch,
+  });
   for (const ch of open) {
     const ref = `refs/mainfast/change/${ch.id}`;
     if (!ch.sameRepo && ci.platform === "bitbucket") {
       c.log.push(`#${ch.id}: from a fork; Bitbucket has no ref for it here, skipped`);
       continue;
     }
+    // main moved since this pipeline's commit: the pipeline for the newer commit re-checks every change.
+    const liveMain = gitTry(root, ["ls-remote", "origin", `refs/heads/${c.main}`])?.split("\t")[0];
+    if (liveMain && liveMain !== ci.sha) {
+      c.log.push(`${c.main} moved to ${liveMain.slice(0, 7)} during this re-check: nothing is posted, the pipeline for that commit re-checks every ${CHANGE_NOUN[ci.platform]}`);
+      out.length = 0;
+      break;
+    }
     if (gitTry(root, ["fetch", "--no-tags", "--quiet", "origin", `+${ch.fetchRef}:${ref}`]) === undefined) {
       c.log.push(`${CHANGE_PREFIX[ci.platform]}${ch.id}: could not fetch ${ch.fetchRef}`);
+      out.push(notChecked(ch, `could not fetch ${ch.fetchRef}`));
       continue;
     }
     try {
-      const report = analyzeMigrations({ repo: root, mainRef: MAIN_REF, headRef: ref, config: policy });
+      const report = analyzeMigrations({ repo: root, mainRef: MAIN_REF, headRef: ref, config: policy, deadline: Date.now() + 120_000 });
       report.main.ref = c.main;
       report.head.ref = `${CHANGE_PREFIX[ci.platform]}${ch.id}`;
       const o = migrationsOutcome(report, ci.platform, failOn, `\`${c.main}\` moved to ${ci.sha.slice(0, 7)}; this ${CHANGE_NOUN[ci.platform]}'s migrations no longer line up with it.`);
-      o.statusFailed = !report.ok;
+      o.statusFailed = o.failed; // honours fail-on: warning, as a change pipeline does
       o.failed = false; // a stale MR is that MR's problem: its status blocks it, this push job stays green
       (o as Outcome & { change: ChangeInfo }).change = ch;
       out.push(o);
     } catch (e) {
       c.log.push(`${CHANGE_PREFIX[ci.platform]}${ch.id}: ${e instanceof Error ? e.message : e}`);
+      out.push(notChecked(ch, (e instanceof Error ? e.message : String(e)).split("\n")[0]!));
     }
   }
   c.log.push(`${plural(open.length, `open ${CHANGE_NOUN[ci.platform]}`)} re-checked against ${c.main} at ${ci.sha.slice(0, 7)}, ${out.filter((o) => o.hasFindings && !(o.report as MigrationsReport).ok).length} stale`);

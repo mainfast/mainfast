@@ -1,8 +1,9 @@
 import { CONFIG_FILE, CONFIG_FILE_ALT } from './brand.js';
 import { parseConfig, type MigrationsConfig } from './config.js';
 import { frameworks } from './frameworks/index.js';
-import { mergeBase, mergedTree, revParse, Tree } from './git.js';
+import { MAX_FILE_BYTES, mergeBase, mergedTree, revParse, Tree } from './git.js';
 import { matchesAny } from '@mainfast/shared/glob';
+import { basename, dirname } from './frameworks/common.js';
 import { FRAMEWORKS, type Finding, type FrameworkId } from './types.js';
 
 export interface MigrationRoot {
@@ -34,6 +35,8 @@ export interface AnalyzeOptions {
   headRef: string;
   /** Config to use; when omitted, `.mainfast.yml` is read from mainRef. */
   config?: MigrationsConfig;
+  /** Date.now() after which the analysis stops with a TimeBudgetError. */
+  deadline?: number;
 }
 
 export function loadConfigFromRef(tree: Tree): MigrationsConfig {
@@ -52,7 +55,13 @@ function touched(base: Tree, head: Tree, root: string): boolean {
   return false;
 }
 
-export function discoverRoots(main: Tree, head: Tree, config: MigrationsConfig): Array<{ framework: FrameworkId; root: string }> {
+export function discoverRoots(
+  main: Tree,
+  head: Tree,
+  config: MigrationsConfig,
+  /** Filled with the files a framework's detection could not read because they are too large. */
+  refusedBy?: Map<string, FrameworkId>,
+): Array<{ framework: FrameworkId; root: string }> {
   const ids = config.frameworks === 'auto' ? [...FRAMEWORKS] : config.frameworks;
   const files = [...new Set([...main.files(), ...head.files()])];
   const read = (p: string) => head.read(p) ?? main.read(p);
@@ -60,6 +69,7 @@ export function discoverRoots(main: Tree, head: Tree, config: MigrationsConfig):
   for (const id of ids) {
     const explicit = config.paths[id];
     const roots = explicit?.length ? explicit : frameworks[id].detect(files, read);
+    for (const p of head.refused.keys()) if (refusedBy && !refusedBy.has(p)) refusedBy.set(p, id);
     for (const root of roots) if (!matchesAny(root, config.ignore)) out.push({ framework: id, root });
   }
   return out;
@@ -96,7 +106,7 @@ export function analyze(opts: AnalyzeOptions): MigrationsReport {
   const head = Tree.atRef(opts.repo, headSha, opts.headRef);
   const base = baseSha === mainSha ? main : Tree.atRef(opts.repo, baseSha, 'merge-base');
   const config = opts.config ?? loadConfigFromRef(main);
-  return analyzeTrees({ main, head, base, mainRef: opts.mainRef, headRef: opts.headRef, mainSha, headSha, baseSha, config });
+  return analyzeTrees({ main, head, base, mainRef: opts.mainRef, headRef: opts.headRef, mainSha, headSha, baseSha, config, deadline: opts.deadline });
 }
 
 export interface AnalyzeTreesOptions {
@@ -109,15 +119,25 @@ export interface AnalyzeTreesOptions {
   headSha: string;
   baseSha: string;
   config: MigrationsConfig;
+  deadline?: number;
 }
 
 /** The analysis itself, on trees from any source: `analyze` builds them with git, the hosted App through the API. */
 export function analyzeTrees(opts: AnalyzeTreesOptions): MigrationsReport {
   const { main, head, base, mainSha, headSha, baseSha, config } = opts;
+  // What main (and so the merge-base) already has is merged code: read at any size. Only the
+  // PR's own files are held to MAX_FILE_BYTES.
+  const trusted = new Set([...main.shas(), ...base.shas()]);
+  for (const t of [main, head, base]) {
+    t.trusted = trusted;
+    if (opts.deadline !== undefined) t.deadline = opts.deadline;
+  }
   const roots: MigrationRoot[] = [];
   const findings: Finding[] = [];
   const preExisting: Finding[] = [];
-  for (const { framework: id, root } of discoverRoots(main, head, config)) {
+  const tooLarge = new Map<string, { framework: FrameworkId; root: string; bytes: number }>();
+  const refusedBy = new Map<string, FrameworkId>();
+  for (const { framework: id, root } of discoverRoots(main, head, config, refusedBy)) {
     const fw = frameworks[id];
     roots.push({ framework: id, root, touched: touched(base, head, root) });
     const merged = mergedTree(base, main, head, root, fw.mergeFile);
@@ -127,7 +147,23 @@ export function analyzeTrees(opts: AnalyzeTreesOptions): MigrationsReport {
     findings.push(...afterMerge.filter((f) => !mainKeys.has(f.key)));
     preExisting.push(...onMain);
     if (fw.compare) findings.push(...fw.compare({ root, base, main, head, outOfOrder: config.outOfOrder[id] }));
+    for (const t of [merged, head])
+      for (const [p, bytes] of t.refused)
+        if (p.startsWith(root ? `${root}/` : '') && !tooLarge.has(p)) tooLarge.set(p, { framework: id, root, bytes });
   }
+  for (const [p, id] of refusedBy)
+    if (!tooLarge.has(p)) tooLarge.set(p, { framework: id, root: dirname(p), bytes: head.refused.get(p) ?? 0 });
+  for (const [p, { framework, root, bytes }] of tooLarge)
+    findings.push({
+      framework,
+      root,
+      code: 'file-too-large',
+      severity: 'error',
+      message: `${basename(p)} is ${Math.ceil(bytes / 1024)} KB, over the ${MAX_FILE_BYTES / 1024} KB limit for a migration file this PR adds or changes; it was not read, so its migrations were not checked`,
+      files: [p],
+      hint: 'Split the migration, or move bulk data out of it into a separate file the migration loads.',
+      key: `${framework}:${root}:too-large:${p}`,
+    });
   const seen = new Set<string>();
   const unique = findings.filter((f) => (seen.has(f.key) ? false : (seen.add(f.key), true)));
   return {

@@ -27,12 +27,23 @@ export interface PublishOptions {
    * `GET /user`, else github-actions[bot] (see resolveCommentAuthor).
    */
   commentAuthor?: string;
+  /**
+   * `fail-on` of the run: `warning` makes any finding fail the commit status, the same as the step's
+   * exit code. `error` (default) and `never` fail it on errors only.
+   */
+  failOn?: string;
+  /**
+   * The main commit the PR was checked against is no longer main's tip (main moved during the
+   * run): a passing result is posted as `pending`, never `success`, so it cannot overwrite the
+   * newer verdict.
+   */
+  mainMovedTo?: string;
 }
 
 export interface PublishResult {
   comment: 'created' | 'updated' | 'unchanged' | 'resolved' | 'none';
   label: 'added' | 'removed' | 'kept' | 'none';
-  status?: 'success' | 'failure';
+  status?: 'success' | 'failure' | 'pending' | 'error';
 }
 
 export async function publish(report: MigrationsReport, o: PublishOptions): Promise<PublishResult> {
@@ -72,19 +83,42 @@ export async function publish(report: MigrationsReport, o: PublishOptions): Prom
 
   if (o.status) {
     const errors = report.findings.filter((f) => f.severity === 'error').length;
-    const state = stale ? 'failure' : 'success';
-    await o.gh.request('POST', `${base}/statuses/${report.head.sha}`, {
-      state,
-      context: STATUS_CONTEXT,
-      description: (stale
+    const warnings = report.findings.length - errors;
+    const failed = stale || (o.failOn === 'warning' && warnings > 0);
+    const state = failed ? 'failure' : o.mainMovedTo ? 'pending' : 'success';
+    await postStatus(o, report.head.sha, state, (
+      stale
         ? `${plural(errors, "migration error")} against ${report.main.ref}`
-        : report.roots.length
-          ? `Migrations consistent with ${report.main.ref}`
-          : 'No migrations found for a supported framework: nothing checked'
-      ).slice(0, 140),
-      target_url: o.targetUrl,
-    });
+        : failed
+          ? `${plural(warnings, "migration warning")} against ${report.main.ref} (fail-on: warning)`
+          : o.mainMovedTo
+            ? `${report.main.ref} moved to ${o.mainMovedTo.slice(0, 7)} during the check; re-run it`
+            : report.roots.length
+              ? `Migrations consistent with ${report.main.ref}`
+              : 'No migrations found for a supported framework: nothing checked'
+    ));
     result.status = state;
   }
   return result;
+}
+
+type StatusTarget = Pick<PublishOptions, 'gh' | 'owner' | 'repo' | 'targetUrl'>;
+
+async function postStatus(o: StatusTarget, sha: string, state: NonNullable<PublishResult['status']>, description: string): Promise<void> {
+  await o.gh.request('POST', `/repos/${o.owner}/${o.repo}/statuses/${sha}`, {
+    state,
+    context: STATUS_CONTEXT,
+    description: description.slice(0, 140),
+    target_url: o.targetUrl,
+  });
+}
+
+/**
+ * The commit status for a PR that could not be checked (its head could not be fetched, the
+ * analysis threw, or it ran out of time): `error`, which blocks a required check like `failure`,
+ * so an unchecked PR never keeps an older `success`.
+ */
+export async function publishError(o: StatusTarget & { sha: string; message: string }): Promise<'error'> {
+  await postStatus(o, o.sha, 'error', `Not checked: ${o.message}`);
+  return 'error';
 }
