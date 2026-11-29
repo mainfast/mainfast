@@ -4,11 +4,12 @@
 #
 # The App's key is used only by the audit job, on the default branch, from the
 # `mainfast-owners-audit` environment (limit its deployment branches to the default branch and
-# store the client id and key there). The pr job runs the workflow file from the PR's branch, so
-# it gets GITHUB_TOKEN only: on PRs, org membership and team checks are skipped with one note.
+# store the client id and key there). The pr job runs on pull_request_target (this file as it is
+# on the default branch, no checkout) with GITHUB_TOKEN only: on PRs, org membership and team
+# checks are skipped with one note.
 name: Mainfast Owners (app token)
 on:
-  pull_request:
+  pull_request_target:
   schedule:
     - cron: "23 6 * * 1"
   workflow_dispatch:
@@ -17,7 +18,7 @@ permissions: {}
 
 jobs:
   pr:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request_target'
     runs-on: ubuntu-latest
     permissions:
       contents: read

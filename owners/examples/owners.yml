@@ -4,18 +4,21 @@
 # for the weekly audit), never from a checkout.
 #
 # Two jobs, two tokens:
-#  - pr: every pull request, with GITHUB_TOKEN only. A pull_request run uses the workflow file
-#    from the PR's branch, so whoever can push a branch can change what this job does with any
-#    secret it is given: never pass an org token or App token to it. GITHUB_TOKEN cannot read org
-#    membership, team existence or a team's access to the repository, so on PRs those checks are
-#    skipped with one note; unknown users, user write access and unowned files are still checked.
+#  - pr: every pull request, on pull_request_target, with GITHUB_TOKEN only. pull_request_target
+#    runs this file as it is on the default branch, so a PR cannot edit the job that posts its
+#    "Mainfast Owners" result (a pull_request job would run the PR's own copy). It checks out
+#    nothing, so no PR code runs next to its write token; never add a checkout of the PR head.
+#    The PR author can read its output, so it gets no org token or App token either: GITHUB_TOKEN
+#    cannot read org membership, team existence or a team's access to the repository, so on PRs
+#    those checks are skipped with one note; unknown users, user write access and unowned files
+#    are still checked.
 #  - audit: weekly and on demand, on the default branch only, with the optional org token. It
 #    reads the token from the `mainfast-owners-audit` environment: create the environment, limit
 #    its deployment branches to the default branch, and store the secret there (not as a
 #    repository secret), so a workflow edited on another branch cannot read it.
 name: Mainfast Owners
 on:
-  pull_request: # changed files judged with the base CODEOWNERS; a CODEOWNERS edit is linted on its own
+  pull_request_target: # changed files judged with the base CODEOWNERS; a CODEOWNERS edit is linted on its own
   schedule:
     - cron: "23 6 * * 1" # weekly full audit, with dormant owners (180 days by default)
   workflow_dispatch:
@@ -28,7 +31,7 @@ concurrency:
 
 jobs:
   pr:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request_target'
     runs-on: ubuntu-latest
     permissions:
       contents: read # CODEOWNERS, .mainfast.yml, git tree

@@ -15,7 +15,7 @@ Add this as `.github/workflows/mainfast-owners.yml`. No checkout step is needed:
 ```yaml
 name: Mainfast Owners
 on:
-  pull_request:
+  pull_request_target:   # runs this file from the default branch; no checkout, so no PR code runs
 permissions:
   contents: read
   pull-requests: write
@@ -120,9 +120,14 @@ its credentials:
 
 ### Where the org-token may go
 
-A `pull_request` run uses the workflow file **from the PR's branch**: whoever
-can push a branch can edit that file and do anything with the secrets the job
-is given. So the org-token (or App key) never goes into a PR job:
+The examples run the PR job on `pull_request_target`, which uses the workflow
+file **from the default branch**: a PR cannot edit the job that posts its
+`Mainfast Owners` result. A `pull_request` job would run the copy on the PR's
+branch, which the PR can change to post a success or to do anything with the
+secrets the job is given. Owners never fetches or runs PR code, so
+`pull_request_target` is safe; do not add a checkout of the PR head to that
+job. Either way, the PR author can read the job's output, so the org-token (or
+App key) never goes into a PR job:
 
 - the PR job gets `GITHUB_TOKEN` only. Without org access it cannot tell a
   missing team from a secret one, so team existence, team access and org
@@ -135,9 +140,9 @@ is given. So the org-token (or App key) never goes into a PR job:
   workflow edited on another branch cannot read it. A repository secret would
   be readable by any branch's workflow.
 
-Because Owners never fetches or runs PR code, `pull_request_target` is safe too
-(it gives fork PRs a token that can comment). Do not add a checkout of the PR
-head to such a job.
+On `pull_request_target`, fork PRs get a token that can comment and post the
+check run; their owners are still looked up as public accounts only (see "Fork
+PRs and outside authors").
 
 Inputs: `mode` (auto/pr/audit), `token`, `org-token`, `config` (workspace file
 instead of the API), `ref` (audit), `comment`, `comment-author`, `check-run`
