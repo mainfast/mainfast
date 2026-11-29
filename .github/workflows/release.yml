@@ -73,6 +73,19 @@ jobs:
               echo "::error::mainfast/$slug $TAG is ${got:-missing}, cli/src/pins.json says $want"; exit 1
             fi
           done
+      # init --platform gitlab writes this commit into users' pipelines: it must be the Catalog
+      # project's X.Y.Z tag (no v), published before the CLI.
+      - name: cli/src/pins.json pins this release of the GitLab components
+        run: |
+          gl_version=$(node -p 'require("./cli/src/pins.json").gitlab.version')
+          want=$(node -p 'require("./cli/src/pins.json").gitlab.commit')
+          if [ "v$gl_version" != "$TAG" ]; then
+            echo "::error::cli/src/pins.json pins GitLab components $gl_version, the tag is $TAG"; exit 1
+          fi
+          got=$(git ls-remote "https://gitlab.com/mainfast-ci/mainfast.git" "refs/tags/$gl_version" "refs/tags/$gl_version^{}" | sort -k2 | awk 'END{print $1}')
+          if [ "$got" != "$want" ]; then
+            echo "::error::gitlab.com/mainfast-ci/mainfast $gl_version is ${got:-missing}, cli/src/pins.json says $want"; exit 1
+          fi
       - name: Not published yet
         run: |
           if npm view "mainfast@$VERSION" version 2>/dev/null | grep -q .; then
@@ -97,47 +110,3 @@ jobs:
       - name: Publish
         working-directory: cli
         run: npm publish "$TGZ" --provenance --access public
-  # The GitLab CI/CD Catalog project gitlab.com/mainfast-ci/mainfast: templates/, README, the release
-  # job and LICENSE from the tag, committed as the neutral identity and tagged X.Y.Z (no v). That
-  # tag's pipeline creates the GitLab release, which publishes the version to the Catalog.
-  # GITLAB_CATALOG_DEPLOY_KEY is a deploy key with write access to that one project only.
-  gitlab-catalog:
-    needs: publish
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    env:
-      TAG: ${{ inputs.tag || github.ref_name }}
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          ref: refs/tags/${{ env.TAG }}
-          persist-credentials: false
-      - name: Push the components and tag the version
-        env:
-          DEPLOY_KEY: ${{ secrets.GITLAB_CATALOG_DEPLOY_KEY }}
-        run: |
-          version="${TAG#v}"
-          install -m 700 -d ~/.ssh
-          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/catalog && chmod 600 ~/.ssh/catalog
-          # gitlab.com's published host key (SHA256:eUXGGm1YGsMAS7vkcx6JOJdOGHPem5gQp4taiCfCLB8)
-          echo 'gitlab.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAfuCHKVTjquxvt6CM6tdG4SLp1Btn/nOeHHE5UOzRdf' > ~/.ssh/known_hosts
-          export GIT_SSH_COMMAND="ssh -i ~/.ssh/catalog -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
-          repo=git@gitlab.com:mainfast-ci/mainfast.git
-          if git ls-remote --tags "$repo" "refs/tags/$version" | grep -q .; then
-            echo "$version is already in the Catalog project"; exit 0
-          fi
-          dir="$RUNNER_TEMP/catalog"
-          git clone --quiet "$repo" "$dir"
-          rm -rf "$dir/templates" && cp -R gitlab/templates "$dir/templates"
-          cp gitlab/catalog/README.md "$dir/README.md"
-          cp gitlab/catalog/gitlab-ci.yml "$dir/.gitlab-ci.yml"
-          cp LICENSE "$dir/LICENSE"
-          cd "$dir"
-          git config user.name "Mainfast authors" && git config user.email noreply@example.invalid
-          git add -A
-          git diff --cached --quiet || git commit --quiet -m "$version"
-          git tag "$version"
-          git push --quiet origin HEAD:main
-          git push --quiet origin "refs/tags/$version"
-          echo "Pushed $version: https://gitlab.com/mainfast-ci/mainfast/-/pipelines?ref=$version"

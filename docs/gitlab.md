@@ -13,30 +13,36 @@ npx mainfast init --platform gitlab
 
 It writes `.gitlab-ci.yml` (or, when you already have one, prints the lines to add) and a starter
 `.mainfast.yml`. It never edits an existing pipeline file, never commits or pushes, and never
-changes project settings. The checks are CI/CD components from the
-[GitLab CI/CD Catalog](https://gitlab.com/explore/catalog/mainfast-ci/mainfast), pinned to the
-release, as in [`gitlab/example.gitlab-ci.yml`](../gitlab/example.gitlab-ci.yml):
+changes project settings. What it includes depends on where the project lives:
 
-```yaml
-include:
-  - component: $CI_SERVER_FQDN/mainfast-ci/mainfast/intact@0.4.1
-    inputs:
-      fail_on: error           # report-only (off) unless you set this
-  - component: $CI_SERVER_FQDN/mainfast-ci/mainfast/migrations@0.4.1
-```
+- **On gitlab.com** (the origin remote is `gitlab.com`): the CI/CD components from the
+  [GitLab CI/CD Catalog](https://gitlab.com/explore/catalog/mainfast-ci/mainfast), each pinned to the
+  commit of a release tag, as in [`gitlab/example.gitlab-ci.yml`](../gitlab/example.gitlab-ci.yml):
 
-`@~latest` follows every release instead; a pinned version changes only when you change it.
+  ```yaml
+  include:
+    - component: gitlab.com/mainfast-ci/mainfast/intact@<commit> # 0.4.1
+      inputs:
+        fail_on: error         # report-only (off) unless you set this
+  ```
 
-**Without the Catalog** (a self-managed GitLab, which cannot include components from gitlab.com):
-include the same files from the release tag on GitHub, each pinned by its hash (`integrity:`,
-GitLab 17.9+), as in [`gitlab/example-remote.gitlab-ci.yml`](../gitlab/example-remote.gitlab-ci.yml).
-`init --include remote` writes these, and is the default when the origin remote is not gitlab.com:
+  The commit is the one in [`cli/src/pins.json`](../cli/src/pins.json) (`gitlab.commit`) and the
+  [pinned releases](../README.md#pinned-releases) table. To check it yourself:
+  `git ls-remote https://gitlab.com/mainfast-ci/mainfast.git refs/tags/0.4.1` prints the same SHA.
+  A commit cannot move; a tag (`@0.4.1`, `@~latest`) can, so init never writes one.
+- **Anywhere else** (self-managed GitLab, or no origin remote): the same files from the release tag
+  on GitHub, each pinned by its hash (`integrity:`, GitLab 17.9+), as in
+  [`gitlab/example-remote.gitlab-ci.yml`](../gitlab/example-remote.gitlab-ci.yml). GitLab refuses a
+  file whose hash differs. `--include remote` writes these on gitlab.com too.
 
-```yaml
-include:
-  - remote: https://raw.githubusercontent.com/mainfast/mainfast/v0.4.1/gitlab/templates/intact.yml
-    integrity: sha256-…        # from gitlab/example-remote.gitlab-ci.yml or init
-```
+  ```yaml
+  include:
+    - remote: https://raw.githubusercontent.com/mainfast/mainfast/v0.4.1/gitlab/templates/intact.yml
+      integrity: sha256-…      # from gitlab/example-remote.gitlab-ci.yml or init
+  ```
+
+Always write the component's host as `gitlab.com`, never `$CI_SERVER_FQDN`: on a self-managed GitLab
+the variable resolves to a `mainfast-ci/mainfast` project on that server, which anyone may create.
 
 Each job runs `npx mainfast@<version> ci <check>` in `node:22` pinned by digest. Inputs: `stage`,
 `version`, `image`, and `fail_on` where it applies. The source of each file is

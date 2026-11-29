@@ -11,7 +11,7 @@ import owners from "../../owners/examples/owners.yml?raw";
 import rollcall from "../../rollcall/examples/rollcall.yml?raw";
 import pins from "./pins.json" with { type: "json" };
 
-export const PINS: { version: string; actions: Record<ProductSlug, string> } = pins;
+export const PINS: { version: string; actions: Record<ProductSlug, string>; gitlab: { version: string; commit: string } } = pins;
 
 /** `uses: mainfast/<slug>@v0` -> the release commit, with the tag as a comment and the opt-in above it. */
 export function pinWorkflow(slug: ProductSlug, text: string, pin: { version: string; sha: string } = { version: PINS.version, sha: PINS.actions[slug] }): string {

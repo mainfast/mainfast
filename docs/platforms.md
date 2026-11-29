@@ -9,7 +9,7 @@ checks, to read merge request or pull request data and to show the result, and a
 
 | | GitHub | GitLab | Bitbucket Cloud |
 | --- | --- | --- | --- |
-| Ships as | five Actions (`mainfast/<check>`), or the hosted App (Enterprise) | CI/CD components in the GitLab CI/CD Catalog (`mainfast-ci/mainfast/<check>@<version>`); self-managed: the same files from the release tag (`include: remote:` + `integrity:`) | steps in `bitbucket-pipelines.yml` (written by `mainfast init --platform bitbucket`) |
+| Ships as | five Actions (`mainfast/<check>`), or the hosted App (Enterprise) | on gitlab.com, CI/CD components from the GitLab CI/CD Catalog (`gitlab.com/mainfast-ci/mainfast/<check>@<commit>`); elsewhere the same files from the release tag (`include: remote:` + `integrity:`) | steps in `bitbucket-pipelines.yml` (written by `mainfast init --platform bitbucket`) |
 | Runs | `node24` Action | `npx mainfast@<version> ci <check>` in `node:22` (pinned by digest) | the same command, in the same image |
 | Result on the change | check run (status for Migrations) + sticky PR comment | commit status `mainfast/<check>` in the pipeline + one sticky MR note + Code Quality report | build status `mainfast-<check>` + one sticky PR comment + Code Insights report with annotations |
 | Blocks a merge with | a required check (branch protection or ruleset) | "Pipelines must succeed": the failed job and the failed status fail the pipeline | a "passing builds" merge check, enforced ("Prevent a merge with unresolved merge checks", Premium) |

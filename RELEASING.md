@@ -2,23 +2,23 @@
 
 A release is a tag `vX.Y.Z` on `main`. Pushing the tag runs
 [`.github/workflows/release.yml`](.github/workflows/release.yml), which publishes the `mainfast`
-CLI to npm. The five Actions are released into their own repositories first, because `init`
-writes their release commits into users' workflows ([`cli/src/pins.json`](cli/src/pins.json)).
+CLI to npm. The five Actions and the GitLab components are released first, because `init` writes
+their release commits into users' workflows and pipelines ([`cli/src/pins.json`](cli/src/pins.json)).
 
 The order:
 
 1. [Prepare](#release-the-npm-package) the version and changelog, merge.
-2. [Release the Actions](#release-the-actions) from that commit of `main`.
+2. [Release the Actions](#release-the-actions) and [publish the GitLab components](#publish-the-gitlab-components)
+   from that commit of `main`.
 3. [Pin](#pin-the-actions-in-init) their release commits in `cli/src/pins.json`, merge.
-4. [Tag](#release-the-npm-package) that merge commit: npm publishes the CLI, then the same workflow
-   [publishes the GitLab components](#publish-the-gitlab-components) to the CI/CD Catalog.
-5. Check that the Catalog lists the version.
-6. [Deploy the hosted App](#deploy-the-hosted-app) with the tagged engines.
+4. [Tag](#release-the-npm-package) that merge commit: npm publishes the CLI.
+5. [Deploy the hosted App](#deploy-the-hosted-app) with the tagged engines.
 
 The GitLab job files and the Bitbucket steps run `npx mainfast@X.Y.Z ci <check>`, so they work as
-soon as npm has the version. `init --platform gitlab` writes `component: …@X.Y.Z` lines, which work
-once the Catalog has `X.Y.Z`; `include: remote:` reads `gitlab/templates/` at the `vX.Y.Z` tag on
-GitHub. Bitbucket users copy the steps. Nothing is published for Bitbucket.
+soon as npm has the version. On gitlab.com `init --platform gitlab` writes `component:` lines pinned
+to the commit of the Catalog project's `X.Y.Z` tag; elsewhere `include: remote:` lines read
+`gitlab/templates/` at the `vX.Y.Z` tag on GitHub, pinned by hash. Bitbucket users copy the steps.
+Nothing is published for Bitbucket.
 
 ## One-time setup on npmjs.com
 
@@ -63,8 +63,8 @@ Each published version gets a provenance statement that links it to the workflow
    ```
 
 4. The **Release** workflow checks that the tag is on `main`, that `cli/package.json` has the
-   tag's version, that `cli/src/pins.json` pins each action repository's `vX.Y.Z` tag and that
-   the version is not on npm yet. It then runs `npm ci` and `npm run all`,
+   tag's version, that `cli/src/pins.json` pins each action repository's `vX.Y.Z` tag and the
+   GitLab Catalog project's `X.Y.Z` tag, and that the version is not on npm yet. It then runs `npm ci` and `npm run all`,
    packs the CLI with the full [LICENSE](LICENSE) text and runs
    `npm publish --provenance --access public`.
 
@@ -105,13 +105,17 @@ pin a release commit and change only when the repository changes them.
 ## Pin the actions in init
 
 On a branch, write each action repository's new `vX.Y.Z` commit into `cli/src/pins.json`
-(`version` without the `v`), and the same table in [README.md](README.md#pinned-releases):
+(`version` without the `v`), the Catalog project's `X.Y.Z` commit into `gitlab` (`version`,
+`commit`), and the same table in [README.md](README.md#pinned-releases):
 
 ```bash
 for r in intact migrations rollcall owners evidence; do git ls-remote https://github.com/mainfast/$r.git refs/tags/vX.Y.Z; done
+git ls-remote https://gitlab.com/mainfast-ci/mainfast.git refs/tags/X.Y.Z
 ```
 
-Run `npm run all` and merge. This changes only the CLI and the README, so a cut of the tag gives
+Regenerate `gitlab/example.gitlab-ci.yml`, which carries the commit
+(`UPDATE_TEMPLATES=1 npx vitest run --root . test/platform-templates.test.ts`; the templates
+themselves do not change), run `npm run all` and merge. This changes only the CLI and the README, so a cut of the tag gives
 the action repositories the same files they already have (`sync-action-repos.sh` says
 "no change" for each).
 
@@ -124,23 +128,13 @@ https://gitlab.com/explore/catalog/mainfast-ci/mainfast). Its `templates/` is a 
 as its `.gitlab-ci.yml` and the root `LICENSE`. Its `create-release` job turns an `X.Y.Z` tag (no
 `v`, the Catalog needs plain semver) into a release, which publishes that version to the Catalog.
 
-**Automatic.** The `gitlab-catalog` job of the **Release** workflow runs after npm publishes: it
-copies those files from the `vX.Y.Z` tag, commits them as `Mainfast authors
-<noreply@example.invalid>`, pushes `main` and the tag `X.Y.Z`. It authenticates with the
-repository secret `GITLAB_CATALOG_DEPLOY_KEY`, the private half of an SSH deploy key with write
-access to that one project (Settings > Repository > Deploy keys), which is also allowed to push to
-its protected `main` (Settings > Repository > Protected branches). A version already tagged there
-is left alone, so re-running the workflow is safe.
+It is published by hand, by a Maintainer of the `mainfast-ci` group, with no credential stored in
+CI: `init` pins users' pipelines to the commit of the tag, so whoever can push there can change what
+those pipelines run. The project's `main` is protected (Maintainers push, no force push) and every
+tag is protected (only Maintainers create one; a protected tag cannot be moved).
 
-After the workflow, check the tag's pipeline and the Catalog:
-
-```bash
-curl -s https://gitlab.com/api/v4/projects/mainfast-ci%2Fmainfast/releases | jq -r '.[0].tag_name'   # X.Y.Z
-```
-
-**By hand**, if the job failed or the key was rotated away, from a checkout of the `vX.Y.Z` tag
-with an account that has the Maintainer role in the `mainfast-ci` group (commit as the neutral
-identity above, never a personal one):
+From the release commit of `main` (the same one the Actions are cut from), with the neutral
+identity, never a personal one:
 
 ```bash
 git clone https://gitlab.com/mainfast-ci/mainfast.git /tmp/mainfast-catalog
@@ -149,13 +143,18 @@ cp gitlab/catalog/README.md /tmp/mainfast-catalog/README.md
 cp gitlab/catalog/gitlab-ci.yml /tmp/mainfast-catalog/.gitlab-ci.yml
 cp LICENSE /tmp/mainfast-catalog/LICENSE
 cd /tmp/mainfast-catalog
-git -c user.name="Mainfast authors" -c user.email=noreply@example.invalid commit -am "X.Y.Z"
+git add -A && git -c user.name="Mainfast authors" -c user.email=noreply@example.invalid commit -m "X.Y.Z"
 git push && git tag X.Y.Z && git push origin X.Y.Z
 ```
 
-To rotate the key: generate a new ed25519 key pair, add the public half as a deploy key with write
-access, allow it to push to `main`, put the private half in `GITLAB_CATALOG_DEPLOY_KEY`
-(`gh secret set GITLAB_CATALOG_DEPLOY_KEY -R mainfast/mainfast < key`), delete the old key.
+Run the release cut's forbidden-string screen over `/tmp/mainfast-catalog` before pushing (the
+files are already public in this repository, so it should find nothing). The tag's pipeline creates
+the release and the Catalog lists the version a minute later:
+
+```bash
+curl -s https://gitlab.com/api/v4/projects/mainfast-ci%2Fmainfast/releases | jq -r '.[0].tag_name'   # X.Y.Z
+git ls-remote https://gitlab.com/mainfast-ci/mainfast.git refs/tags/X.Y.Z                           # the commit to pin
+```
 
 ## Deploy the hosted App
 

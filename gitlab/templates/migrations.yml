@@ -1,6 +1,6 @@
 # Mainfast Migrations: migrations that would fork or reorder the migration history once merged; a push to the default branch re-checks every open MR.
-# Include:   include: [{ component: $CI_SERVER_FQDN/mainfast-ci/mainfast/migrations@0.4.1 }]   (GitLab CI/CD Catalog, gitlab.com)
-# Or, without the Catalog (self-managed GitLab): include: [{ remote: https://raw.githubusercontent.com/mainfast/mainfast/v0.4.1/gitlab/templates/migrations.yml, integrity: sha256-… }]
+# On gitlab.com, from the CI/CD Catalog: include: [{ component: gitlab.com/mainfast-ci/mainfast/migrations@<commit of the 0.4.1 tag> }] (npx mainfast init --platform gitlab writes it)
+# Elsewhere: include: [{ remote: https://raw.githubusercontent.com/mainfast/mainfast/v0.4.1/gitlab/templates/migrations.yml, integrity: sha256-… }] (the hash: npx mainfast init --platform gitlab --include remote)
 # Token: MAINFAST_GITLAB_TOKEN (masked CI/CD variable, a project access token with the api scope, Developer role) posts the mainfast/migrations status and note; re-checking open MRs needs it.
 #        Without it the job's exit code, its log and the Code Quality report still work.
 # Docs: https://github.com/mainfast/mainfast/blob/main/docs/gitlab.md

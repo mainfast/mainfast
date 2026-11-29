@@ -1,6 +1,6 @@
 # Mainfast Rollcall: settings and recent merges that let a merge skip its checks: pipelines need not succeed, skipped pipelines pass, the branch is not protected, MRs merged with Mainfast failing or missing.
-# Include:   include: [{ component: $CI_SERVER_FQDN/mainfast-ci/mainfast/rollcall@0.4.1 }]   (GitLab CI/CD Catalog, gitlab.com)
-# Or, without the Catalog (self-managed GitLab): include: [{ remote: https://raw.githubusercontent.com/mainfast/mainfast/v0.4.1/gitlab/templates/rollcall.yml, integrity: sha256-… }]
+# On gitlab.com, from the CI/CD Catalog: include: [{ component: gitlab.com/mainfast-ci/mainfast/rollcall@<commit of the 0.4.1 tag> }] (npx mainfast init --platform gitlab writes it)
+# Elsewhere: include: [{ remote: https://raw.githubusercontent.com/mainfast/mainfast/v0.4.1/gitlab/templates/rollcall.yml, integrity: sha256-… }] (the hash: npx mainfast init --platform gitlab --include remote)
 # Token: MAINFAST_GITLAB_TOKEN (masked CI/CD variable, a project access token with the api scope, Developer role) is NOT used here: Rollcall reads MAINFAST_GITLAB_ROLLCALL_TOKEN, a protected and masked variable that merge request pipelines never see (read_api; api with the Reporter role for its tracking issue). It reads project settings and merged MRs and keeps one tracking issue open while it finds problems.
 #        Without it the job's exit code, its log and the Code Quality report still work.
 # Docs: https://github.com/mainfast/mainfast/blob/main/docs/gitlab.md
