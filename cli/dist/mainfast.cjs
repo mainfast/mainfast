@@ -20174,12 +20174,15 @@ function isMoved(h, elsewhere) {
 function isExemptFromSoftening(...paths) {
   return paths.some((p) => p !== void 0 && matchesAny2(p, NEVER_SOFTENED));
 }
-function isGenerated(git4, rev, path, attrRev = rev) {
+function isGenerated(git4, rev, path, trustedRev = rev) {
   if (matchesAny2(path, GENERATED_PATHS)) return true;
-  const attr2 = git4.run(["check-attr", "--source", attrRev, "linguist-generated", "--", path], { okStatus: [0, 1, 128, 129] });
+  const attr2 = git4.run(["check-attr", "--source", trustedRev, "linguist-generated", "--", path], { okStatus: [0, 1, 128, 129] });
   if (attr2.status === 0 && /: linguist-generated: (set|true)\s*$/.test(attr2.stdout)) return true;
-  const head = git4.show(rev, path);
-  return head !== void 0 && GENERATED_HEADER.test(head.split("\n", HEADER_LINES).join("\n"));
+  const header = (r) => {
+    const text = git4.show(r, path);
+    return text !== void 0 && GENERATED_HEADER.test(text.split("\n", HEADER_LINES).join("\n"));
+  };
+  return header(trustedRev) && (trustedRev === rev || header(rev));
 }
 
 // ../intact/src/analyze.ts
@@ -20351,7 +20354,9 @@ function findDrops(git4, ctx) {
         commit: introducingCommit(attr2, { paths: [p, sf.oldPath], kind: "any" })
       }));
     }
-    if (git4.isBinaryBlob(parent, p) || git4.isBinaryBlob(base, sf.oldPath ?? p)) {
+    const basePath = sf.oldPath ?? p;
+    const inBase = git4.blobId(base, basePath) !== void 0;
+    if (git4.isBinaryBlob(parent, p) && (!inBase || git4.isBinaryBlob(base, basePath))) {
       const mBlob = git4.blobId(merge2, mPath);
       const baseBlob = git4.blobId(base, sf.oldPath ?? p);
       if (mBlob && mBlob === baseBlob) {
@@ -20491,10 +20496,11 @@ function findEvil(git4, ctx) {
     const conflicted = auto.conflicted.has(path) || af.oldPath != null && auto.conflicted.has(af.oldPath);
     const fileDrops = drops.filter((d) => d.path === path || d.parentPath === path || d.path === af.oldPath);
     const wholeFileDrop = fileDrops.some((d) => !d.mergeLines);
-    if (git4.isBinaryBlob(p1, path) || git4.isBinaryBlob(p2, path)) {
+    const versions = [p1, p2].filter((rev) => git4.blobId(rev, path) !== void 0);
+    if (versions.length > 0 && versions.every((rev) => git4.isBinaryBlob(rev, path))) {
       const mb = git4.blobId(merge2, path);
-      if (!conflicted && !wholeFileDrop && mb && mb !== git4.blobId(p1, path) && mb !== git4.blobId(p2, path)) {
-        out.push(mk({ path, conflicted, message: "binary file differs from both parents and from the automatic merge" }));
+      if (!wholeFileDrop && mb && mb !== git4.blobId(p1, path) && mb !== git4.blobId(p2, path)) {
+        out.push(conflicted ? { ...mk({ path, conflicted, message: "conflicted binary file: the merge has neither parent's version, so it cannot be checked" }), level: "error" } : mk({ path, conflicted, message: "binary file differs from both parents and from the automatic merge" }));
       }
       continue;
     }
