@@ -93,9 +93,12 @@ export function summarize(merges: MergeReport[]): CheckReport["summary"] {
   };
 }
 
-/** 0 clean, 1 findings at error/warning level, 2 an analysis error. */
+/**
+ * 0 clean, 1 findings at error/warning level, 2 an analysis error or a merge that could not be
+ * analysed (an octopus merge). A merge that was not checked is never passed, whatever `failOn` is.
+ */
 export function exitCodeFor(report: CheckReport, failOn: Level = "warning"): number {
-  if (report.summary.errors > 0) return 2;
+  if (report.summary.errors > 0 || report.summary.unsupported > 0) return 2;
   const order: Level[] = ["error", "warning", "notice"];
   const limit = order.indexOf(failOn);
   const failing = order.slice(0, limit + 1).some((l) => report.summary.findings[l] > 0);

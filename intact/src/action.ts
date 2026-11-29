@@ -7,6 +7,7 @@
 // Reports via a check run on every run (also with no merge commits) when the token may create
 // one (checks: write), and always via the job summary; falls back to workflow-command annotations.
 
+import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { annotate, appendSummary, escapeData, escapeProp, getInput, setOutput } from "@mainfast/shared/actions-io";
@@ -35,6 +36,7 @@ interface Target {
 
 interface EventPayload {
   pull_request?: { base: { sha: string; ref: string }; head: { sha: string } };
+  merge_group?: { base_sha: string; head_sha: string; base_ref?: string };
   before?: string;
   after?: string;
   ref?: string;
@@ -43,7 +45,14 @@ interface EventPayload {
 }
 
 export function targetFor(event: string, payload: EventPayload, git: Git, mainRef?: string): Target {
-  if (event === "pull_request" || event === "pull_request_target" || event === "merge_group") {
+  if (event === "merge_group") {
+    // A merge queue runs the required checks on its own commit: without a check run there the
+    // queue waits forever, or a same-named check passes it.
+    const mg = payload.merge_group;
+    if (!mg) return { headSha: process.env.GITHUB_SHA ?? "HEAD", skip: "event has no merge_group payload" };
+    return { range: `${mg.base_sha}..${mg.head_sha}`, headSha: mg.head_sha };
+  }
+  if (event === "pull_request" || event === "pull_request_target") {
     const pr = payload.pull_request;
     if (!pr) return { headSha: process.env.GITHUB_SHA ?? "HEAD", skip: "event has no pull_request payload" };
     return { range: `${pr.base.sha}..${pr.head.sha}`, headSha: pr.head.sha };
@@ -105,7 +114,10 @@ async function postCheckRun(gh: GitHub, repo: string, headSha: string, report: C
   const annotations = findings.map(annotationFor);
   const s = report.summary;
   const reportable = s.findings.error + s.findings.warning > 0;
-  const title = failed || reportable
+  const unchecked = s.errors + s.unsupported;
+  const title = unchecked > 0
+    ? `${count(unchecked, "merge commit")} not checked`
+    : failed || reportable
     ? `${count(s.findings.error, "error")}, ${count(s.findings.warning, "warning")} in ${count(s.withFindings, "merge commit")}`
     : s.merges === 0
       ? "No merge commits, nothing to check"
@@ -186,7 +198,12 @@ export async function runAction(): Promise<number> {
     return 1;
   }
 
+  // File names and commit subjects come from the branch: a line of them must not be read as a
+  // workflow command (`::error::`, `::add-mask::`), so commands are off while the report prints.
+  const stop = randomUUID();
+  log(`::stop-commands::${stop}`);
   log(formatHuman(report));
+  log(`::${stop}::`);
   const code = exitCodeFor(report, failOn);
   const failed = code !== 0;
   const reportPath = join(process.env.RUNNER_TEMP ?? workspace, `${BRAND.cliName}-${BRAND.productSlug}.json`);
@@ -223,8 +240,13 @@ async function actionConfig(git: Git, workspace: string, event: string, payload:
   const root = repoRoot(workspace);
   const explicit = input("config");
   if (explicit) return loadWorkingTreeConfig(git, root, join(workspace, explicit), gh);
-  const baseSha = payload.pull_request?.base.sha ?? (event === "push" ? mainSha : undefined);
+  const baseSha = payload.pull_request?.base.sha ?? payload.merge_group?.base_sha ?? (event === "push" ? mainSha : undefined);
   if (baseSha && git.resolve(baseSha)) return loadConfigAtRev(git, root, baseSha, gh);
+  // Never fall back to the checkout's own .mainfast.yml for a change under review: it could
+  // loosen its own check.
+  if (payload.pull_request || payload.merge_group) {
+    throw new Error(`cannot read the base commit ${baseSha ?? "(none)"} to load .mainfast.yml from it; check out with fetch-depth: 0`);
+  }
   return loadWorkingTreeConfig(git, root, undefined, gh);
 }
 

@@ -1,3 +1,4 @@
+import { MAX_INLINE, cap, mdCode, mdText, oneLine } from "@mainfast/shared/markdown";
 import { BRAND } from "./brand.ts";
 import type { CheckReport, Finding, MergeReport } from "./types.ts";
 
@@ -9,7 +10,7 @@ const STATUS_LABEL: Record<MergeReport["status"], string> = {
   clean: "ok    clean (identical to the automatic merge)",
   "conflict-resolution": "ok    conflicts resolved, nothing dropped",
   findings: "FAIL  findings",
-  unsupported: "skip  unsupported",
+  unsupported: "FAIL  not checked (octopus merge)",
   "not-a-merge": "skip  not a merge commit",
   error: "ERROR analysis failed",
 };
@@ -122,32 +123,44 @@ export function formatHuman(r: CheckReport): string {
   return out.join("\n") + "\n";
 }
 
-/** Markdown for GitHub job summaries and check-run output. */
+/**
+ * Markdown for GitHub job summaries and check-run output, GitLab notes and Bitbucket comments.
+ * Every path, commit subject, author name, note and message comes from the repository under check,
+ * so it goes through the shared escaping (`@mainfast/shared/markdown`): one line, no mentions, no
+ * HTML, no Markdown structure. GitLab quick actions are neutralised where notes are posted.
+ */
 export function formatMarkdown(r: CheckReport): string {
   const s = r.summary;
   const out: string[] = [];
-  const failed = s.findings.error + s.findings.warning > 0 || s.errors > 0;
-  out.push(`## ${BRAND.productName}: ${failed ? "a merge dropped changes or added unexpected ones" : "merges intact"}`);
+  const unchecked = s.errors + s.unsupported;
+  const failed = s.findings.error + s.findings.warning > 0 || unchecked > 0;
+  const headline = unchecked > 0
+    ? `${plural(unchecked, "merge commit")} could not be checked`
+    : failed ? "a merge dropped changes or added unexpected ones" : "merges intact";
+  out.push(`## ${BRAND.productName}: ${headline}`);
   out.push("");
-  out.push(`${plural(r.merges.length, "merge commit")} checked${r.range ? ` in \`${r.range}\`` : ""}. ` +
+  out.push(`${plural(r.merges.length, "merge commit")} checked${r.range ? ` in ${mdCode(r.range)}` : ""}. ` +
     `${n(s.findings.error, "error")}, ${n(s.findings.warning, "warning")}, ${n(s.findings.notice, "notice")}.`);
   out.push("");
   for (const m of r.merges) {
-    out.push(`### \`${m.merge.short}\` ${escapeMd(m.merge.subject)}: ${m.status}`);
-    if (m.conflictedFiles.length) out.push(`Conflicted: ${m.conflictedFiles.map((p) => `\`${p}\``).join(", ")}`);
-    for (const n of m.notes) out.push(`> ${escapeMd(n)}`);
-    if (m.error) out.push(`> error: ${escapeMd(m.error)}`);
+    out.push(`### ${mdCode(m.merge.short)} ${mdText(m.merge.subject)}: ${m.status}`);
+    if (m.conflictedFiles.length) out.push(`Conflicted: ${m.conflictedFiles.map((p) => mdCode(p)).join(", ")}`);
+    for (const note of m.notes) out.push(`> ${mdText(note)}`);
+    if (m.error) out.push(`> error: ${mdText(m.error)}`);
     if (m.findings.length) {
       out.push("");
       for (const g of groupFindings(m.findings)) {
         const f = g[0]!;
-        const who = f.commit ? ` (${f.kind === "evil" ? "merge" : "from"} \`${f.commit.short}\` ${escapeMd(f.commit.subject)}, ${escapeMd(f.commit.author)})` : "";
-        out.push(`- **${f.level}** ${f.kind}${f.side ? ` (${f.side})` : ""} \`${lineRef(f)}\`: ${escapeMd(f.message)}${who}`);
-        const snippet = [...(f.added ?? []).map((l) => `+ ${l}`), ...(f.removed ?? []).map((l) => `- ${l}`)].slice(0, 8);
+        const who = f.commit ? ` (${f.kind === "evil" ? "merge" : "from"} ${mdCode(f.commit.short)} ${mdText(f.commit.subject)}, ${mdText(f.commit.author)})` : "";
+        out.push(`- **${f.level}** ${f.kind}${f.side ? ` (${f.side})` : ""} ${mdCode(lineRef(f))}: ${mdText(f.message)}${who}`);
+        const snippet = [...(f.added ?? []).map((l) => `+ ${l}`), ...(f.removed ?? []).map((l) => `- ${l}`)].slice(0, 8).map((l) => cap(oneLine(l), MAX_INLINE));
         if (snippet.length) {
-          out.push("  ```diff");
+          // A fence longer than any backtick run in the snippet, so no line can close it.
+          const longest = Math.max(2, ...snippet.flatMap((l) => (l.match(/`+/g) ?? []).map((x) => x.length)));
+          const fence = "`".repeat(longest + 1);
+          out.push(`  ${fence}diff`);
           for (const l of snippet) out.push(`  ${l}`);
-          out.push("  ```");
+          out.push(`  ${fence}`);
         }
         if (g.length > 1) {
           const refs = g.slice(1).map((x) => (x.mergeLines ? String(x.mergeLines.start) : "file")).slice(0, 30);
@@ -158,8 +171,4 @@ export function formatMarkdown(r: CheckReport): string {
     out.push("");
   }
   return out.join("\n");
-}
-
-function escapeMd(s: string): string {
-  return s.replace(/([\\`*_[\]<>|])/g, "\\$1");
 }

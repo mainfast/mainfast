@@ -79,7 +79,7 @@ function scan(a: Attribution, ref: HunkRef): string | undefined {
   const wanted = (ref.removed ?? []).map((l) => l.trim()).filter(Boolean);
   if (ref.kind === "any" || wanted.length === 0) return shas[0];
   for (const sha of shas.slice(0, 50)) {
-    const files = parseDiff(a.git.out(["show", "--format=", "--no-color", "--no-ext-diff", "-M", "-U0", sha, "--", ...ref.paths]));
+    const files = parseDiff(a.git.out(["show", "--format=", "--no-color", "--no-ext-diff", "--text", "--no-textconv", "-M", "-U0", sha, "--", ...ref.paths]));
     const removed = new Set(files.flatMap((f) => f.blocks.flatMap((b) => b.removed.map((l) => l.trim()))));
     if (wanted.every((w) => removed.has(w))) return sha;
   }

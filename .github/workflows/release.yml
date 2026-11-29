@@ -1,31 +1,32 @@
 # Publishes the `mainfast` CLI to npm when a release tag is pushed, through npm trusted publishing
-# (OIDC): no NPM_TOKEN secret. See RELEASING.md for the one-time setup on npmjs.com.
+# (OIDC): no NPM_TOKEN secret. See RELEASING.md for the one-time setup on npmjs.com and GitHub.
 #
-# Tags are full versions only (v0.2.0), so moving the major tag `v0` does not start a release.
-# To publish a tag that already exists, run it by hand: Actions > Release > Run workflow, tag v0.2.0.
+# Only a pushed tag starts it: there is no manual run, so no branch can run an edited copy of this
+# file. Tags are full versions only (v0.2.0), so moving the major tag `v0` does not start a release.
+# Two jobs:
+# - build: checks, `npm ci`, every test, the pack. It runs third-party code (dev dependencies'
+#   install and build scripts), so it has no `id-token` and cannot publish.
+# - publish: runs in the `npm` environment, which only protected v* tags may use and which needs a
+#   reviewer's approval; npm's trusted publisher names that environment. It installs nothing and
+#   runs nothing but `npm publish` of the tarball the build job packed.
 name: Release
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: "An existing release tag to publish, such as v0.2.0"
-        required: true
-        type: string
 permissions:
   contents: read
 concurrency:
   group: release
   cancel-in-progress: false
 jobs:
-  publish:
+  build:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write # npm trusted publishing and provenance
     env:
-      TAG: ${{ inputs.tag || github.ref_name }}
+      TAG: ${{ github.ref_name }}
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - name: The tag is a release tag
         run: |
@@ -41,23 +42,19 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          registry-url: https://registry.npmjs.org
-      - name: npm is new enough for trusted publishing (11.5.1 or later)
-        run: |
-          ok='const [a, b, c] = process.argv[1].split(".").map(Number); process.exit(a > 11 || (a === 11 && (b > 5 || (b === 5 && c >= 1))) ? 0 : 1)'
-          if ! node -e "$ok" "$(npm --version)"; then npm install -g npm@11; fi
-          npm --version
       - name: The tag is on main
         run: |
           git fetch --no-tags origin main
           git merge-base --is-ancestor "refs/tags/$TAG" origin/main || { echo "::error::$TAG is not on main"; exit 1; }
       - name: cli/package.json has the tag's version
+        id: version
         run: |
           version=$(node -p 'require("./cli/package.json").version')
           if [ "v$version" != "$TAG" ]; then
             echo "::error::cli/package.json says $version, the tag is $TAG"; exit 1
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       # init writes these SHAs into users' workflows: each must be that action repository's tag.
       - name: cli/src/pins.json pins this release of each action
         run: |
@@ -107,6 +104,35 @@ jobs:
           tar -xzOf "$tgz" package/LICENSE | cmp - ../LICENSE
           tar -tzf "$tgz"
           echo "TGZ=$tgz" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package
+          path: ${{ env.TGZ }}
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing and provenance; only this job has it
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: npm is new enough for trusted publishing (11.5.1 or later)
+        run: |
+          ok='const [a, b, c] = process.argv[1].split(".").map(Number); process.exit(a > 11 || (a === 11 && (b > 5 || (b === 5 && c >= 1))) ? 0 : 1)'
+          if ! node -e "$ok" "$(npm --version)"; then npm install -g npm@11.21.3 --ignore-scripts; fi
+          npm --version
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+          path: pack
       - name: Publish
-        working-directory: cli
-        run: npm publish "$TGZ" --provenance --access public
+        run: npm publish "pack/mainfast-$VERSION.tgz" --provenance --access public --ignore-scripts

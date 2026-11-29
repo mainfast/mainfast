@@ -30,13 +30,60 @@ secret. An owner of the npm package does this once:
    - Organization or user: `mainfast`
    - Repository: `mainfast`
    - Workflow filename: `release.yml`
-   - Environment: leave empty
+   - Environment: `npm`
 3. Save.
-4. Optional, once a release has gone through: in the same settings, under **Publishing access**,
-   choose to require two-factor authentication and disallow tokens. Trusted publishing keeps
-   working; tokens can no longer publish.
+4. In the same settings, under **Publishing access**, choose to require two-factor authentication
+   and disallow tokens. Trusted publishing keeps working; tokens can no longer publish. Revoke any
+   old automation tokens under **Access Tokens**.
 
 Each published version gets a provenance statement that links it to the workflow run.
+
+## One-time setup on GitHub
+
+What stops an unreviewed publish lives in the repository settings, not in the workflow file a
+branch could edit:
+
+- **`main`** takes changes only through pull requests, with CI (`all`, from GitHub Actions) passing.
+- **The `npm` environment** may be used only by `v*.*.*` tags and needs a reviewer's approval. Only
+  the Release workflow's publish job uses it, and npm trusts only that environment.
+- **Tags:** release tags `v*.*.*` can be created only by repository admins and never moved or
+  deleted; the major tag `v0` can be moved only by admins. The same rulesets protect the five
+  action repositories, whose tags users' workflows run.
+
+```bash
+# the npm environment: v*.*.* tags only, one required reviewer
+gh api -X PUT repos/mainfast/mainfast/environments/npm --input - <<'JSON'
+{"reviewers":[{"type":"User","id":<reviewer user id>}],"prevent_self_review":false,
+ "deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}
+JSON
+gh api -X POST repos/mainfast/mainfast/environments/npm/deployment-branch-policies -f name='v*.*.*' -f type=tag
+
+# main: pull requests and CI required
+gh api -X PUT repos/mainfast/mainfast/rulesets/<id of "protect main"> --input - <<'JSON'
+{"name":"protect main","target":"branch","enforcement":"active",
+ "conditions":{"ref_name":{"include":["~DEFAULT_BRANCH"],"exclude":[]}},
+ "rules":[{"type":"deletion"},{"type":"non_fast_forward"},
+  {"type":"pull_request","parameters":{"required_approving_review_count":0,"dismiss_stale_reviews_on_push":false,"require_code_owner_review":false,"require_last_push_approval":false,"required_review_thread_resolution":false}},
+  {"type":"required_status_checks","parameters":{"strict_required_status_checks_policy":false,"required_status_checks":[{"context":"all","integration_id":15368}]}}]}
+JSON
+
+# tags, in mainfast/mainfast and each of the five action repositories
+rule() {  # repo name include rules-json bypass-json
+  gh api -X POST "repos/mainfast/$1/rulesets" --input - <<JSON
+{"name":"$2","target":"tag","enforcement":"active",
+ "conditions":{"ref_name":{"include":["$3"],"exclude":[]}},"rules":$4,"bypass_actors":$5}
+JSON
+}
+admins='[{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"always"}]'
+for repo in mainfast intact migrations rollcall owners evidence; do
+  rule $repo "release tags are immutable" 'refs/tags/v*.*.*' '[{"type":"update"},{"type":"deletion"},{"type":"non_fast_forward"}]' '[]'
+  rule $repo "release tags created only by admins" 'refs/tags/v*.*.*' '[{"type":"creation"}]' "$admins"
+  rule $repo "major tags move only by admins" 'refs/tags/v0' '[{"type":"creation"},{"type":"update"},{"type":"deletion"},{"type":"non_fast_forward"}]' "$admins"
+done
+```
+
+A published `vX.Y.Z` can never be moved or deleted, by anyone: the immutable ruleset has no bypass.
+To withdraw a broken release, publish a new patch version.
 
 ## Release the npm package
 
@@ -59,20 +106,23 @@ Each published version gets a provenance statement that links it to the workflow
 
    ```bash
    git switch main && git pull
-   git tag vX.Y.Z && git push origin vX.Y.Z
+   git tag vX.Y.Z && git push origin vX.Y.Z   # an admin: the tag ruleset lets only admins create it
    ```
 
 4. The **Release** workflow checks that the tag is on `main`, that `cli/package.json` has the
    tag's version, that `cli/src/pins.json` pins each action repository's `vX.Y.Z` tag and the
    GitLab Catalog project's `X.Y.Z` tag, and that the version is not on npm yet. It then runs `npm ci` and `npm run all`,
-   packs the CLI with the full [LICENSE](LICENSE) text and runs
-   `npm publish --provenance --access public`.
+   packs the CLI with the full [LICENSE](LICENSE) text and, in a separate job after a reviewer
+   approves the `npm` environment, runs `npm publish --provenance --access public` on that tarball.
 
 Only full versions (`v0.2.0`) start the workflow. Moving `v0` does not.
 
-**A tag that already exists** (for example one pushed before trusted publishing was set up): in
-the repository, open **Actions** > **Release** > **Run workflow**, keep the branch `main` and enter
-the tag, such as `v0.2.0`. It runs the same checks on that tag and publishes it.
+The workflow has two jobs. `build` runs the checks above, `npm ci`, `npm run all` and the pack, with
+no `id-token`. `publish` waits for a reviewer in the `npm` environment (**Actions** > the run >
+**Review deployments**), then publishes the packed tarball and nothing else.
+
+There is no manual run: a branch could run an edited copy of the workflow. To retry a release whose
+run failed after the tag was pushed, re-run the failed jobs of that tag's run.
 
 The npm tarball carries the full FSL-1.1-ALv2 text: `cli/LICENSE` in git is a one-line pointer,
 and the package's `prepack` script copies the root `LICENSE` in while npm packs

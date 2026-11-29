@@ -100,10 +100,14 @@ export function isExemptFromSoftening(...paths: Array<string | undefined>): bool
   return paths.some((p) => p !== undefined && matchesAny(p, NEVER_SOFTENED));
 }
 
-export function isGenerated(git: Git, rev: string, path: string): boolean {
+/**
+ * `attrRev` names the tree whose .gitattributes counts: the merge base, never a side of the merge,
+ * so a branch cannot mark main's file `linguist-generated` to soften main's dropped change.
+ */
+export function isGenerated(git: Git, rev: string, path: string, attrRev = rev): boolean {
   if (matchesAny(path, GENERATED_PATHS)) return true;
   // --source needs git 2.40; on older versions this quietly falls through to the header check.
-  const attr = git.run(["check-attr", "--source", rev, "linguist-generated", "--", path], { okStatus: [0, 1, 128, 129] });
+  const attr = git.run(["check-attr", "--source", attrRev, "linguist-generated", "--", path], { okStatus: [0, 1, 128, 129] });
   if (attr.status === 0 && /: linguist-generated: (set|true)\s*$/.test(attr.stdout)) return true;
   const head = git.show(rev, path);
   return head !== undefined && GENERATED_HEADER.test(head.split("\n", HEADER_LINES).join("\n"));
