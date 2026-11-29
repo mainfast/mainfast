@@ -142,14 +142,24 @@ Mainfast check with no source (`unpinned-source`).
   writes the job summary, annotates the migration files, sets outputs `ok` and
   `report`, keeps one PR comment up to date, adds/removes the stale label, sets
   `mainfast/migrations` on the head (failure on errors, success otherwise), and
-  fails the step on errors (`fail-on: error | warning | never`).
-- **`push` to main** (mode `recheck-open-prs`): lists open PRs into main
-  (`GET /repos/{o}/{r}/pulls?state=open&base=main`), fetches every head in one
-  `git fetch`, re-runs the check, and on every PR sets `mainfast/migrations`:
-  **failure** on the ones that went stale (plus the comment and the label),
-  **success** on the clean ones (their label is removed and the Mainfast comment is
-  marked resolved). The push job itself does not fail; the statuses do the
-  blocking. Output `stale-prs`.
+  fails the step on errors (`fail-on: error | warning | never`). With
+  `fail-on: warning` a warning fails the status too. If main moves while the
+  check runs, it checks again against the new main; if main keeps moving, it
+  posts **pending**, never success for an older main.
+- **`push` to main** (mode `recheck-open-prs`): lists every open PR into main
+  (`GET /repos/{o}/{r}/pulls?state=open&base=main`, all pages; `max-prs` caps it),
+  fetches every head in one `git fetch`, re-runs the check, and on every PR sets
+  `mainfast/migrations`: **failure** on the ones that went stale (plus the comment
+  and the label), **success** on the clean ones (their label is removed and the
+  Mainfast comment is marked resolved), and **error** on a PR that could not be
+  checked (its head could not be fetched, or its analysis failed or ran over its
+  120 s budget). Before posting, it confirms that main and the PR's head are still
+  the commits it checked; if main moved, it posts nothing more and leaves the PRs
+  to the re-check for the newer push. The push job itself does not fail; the
+  statuses do the blocking. Output `stale-prs`.
+
+A migration file a PR adds or changes is read up to 256 KB; a bigger one is an
+error finding (`file-too-large`), never skipped as passing.
 
 The status is **on by default**. `status: false` turns it off (comment and
 label only; then nothing blocks). A stale PR becomes mergeable again when its

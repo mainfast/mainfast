@@ -13,22 +13,83 @@ export interface AlembicRevision {
   branchLabels: boolean;
 }
 
+const isWs = (c: string | undefined) => c !== undefined && /\s/.test(c);
+
+/**
+ * Every top-level assignment `name = …` or `name: <annotation> = …` that starts a line, as the
+ * index of the line and the index of the value (past `=` and any whitespace). A hand-written
+ * scan, linear in the text: the multiline regex it replaces, `^name(?:\s*:\s*[^=\n]+)?\s*=\s*`,
+ * has overlapping whitespace runs and took cubic time on one long line.
+ */
+export function* pyAssignments(text: string, name: string): Generator<{ line: number; value: number }> {
+  for (let line = 0; line < text.length; ) {
+    const nl = text.indexOf('\n', line);
+    const end = nl < 0 ? text.length : nl;
+    if (text.startsWith(name, line)) {
+      let i = line + name.length;
+      while (i < end && isWs(text[i])) i++;
+      if (text[i] === ':') {
+        // an annotation: at least one character, then the first `=` on the line
+        const eq = text.indexOf('=', i + 1);
+        i = eq > i + 1 && eq < end ? eq : -1;
+      }
+      if (i >= 0 && text[i] === '=') {
+        let v = i + 1;
+        while (v < text.length && isWs(text[v])) v++;
+        yield { line, value: v };
+      }
+    }
+    if (nl < 0) break;
+    line = nl + 1;
+  }
+}
+
+/** The quoted string at `i` ('abc' or "abc", at least one character), else undefined. */
+function quotedAt(text: string, i: number): string | undefined {
+  if (text[i] !== "'" && text[i] !== '"') return undefined;
+  let j = i + 1;
+  while (j < text.length && text[j] !== "'" && text[j] !== '"') j++;
+  return j > i + 1 && j < text.length ? text.slice(i + 1, j) : undefined;
+}
+
+function headerRevision(text: string): string | undefined {
+  // /^Revision ID:\s*(\S+)/m, scanned by hand
+  const tag = 'Revision ID:';
+  for (let at = text.indexOf(tag); at >= 0; at = text.indexOf(tag, at + 1)) {
+    if (at > 0 && text[at - 1] !== '\n') continue;
+    let i = at + tag.length;
+    while (i < text.length && isWs(text[i])) i++;
+    let j = i;
+    while (j < text.length && !isWs(text[j])) j++;
+    if (j > i) return text.slice(i, j);
+  }
+  return undefined;
+}
+
 export function parseAlembic(path: string, text: string): AlembicRevision | undefined {
-  const rev =
-    text.match(/^revision(?:\s*:\s*[^=\n]+)?\s*=\s*['"]([^'"]+)['"]/m)?.[1] ??
-    text.match(/^Revision ID:\s*(\S+)/m)?.[1];
+  let rev: string | undefined;
+  for (const a of pyAssignments(text, 'revision')) if ((rev = quotedAt(text, a.value)) !== undefined) break;
+  rev ??= headerRevision(text);
   if (!rev) return undefined;
-  const downLine = text.match(/^down_revision(?:\s*:\s*[^=\n]+)?\s*=\s*(.+)$/m);
-  if (!downLine) return undefined;
-  let fragment = downLine[1]!;
+  let down: { line: number; value: number } | undefined;
+  for (const a of pyAssignments(text, 'down_revision')) {
+    if (a.value < text.length && text[a.value] !== '\n') {
+      down = a;
+      break;
+    }
+  }
+  if (!down) return undefined;
+  const eol = text.indexOf('\n', down.value);
+  let fragment = text.slice(down.value, eol < 0 ? text.length : eol);
   // tuples may span lines: down_revision = (\n 'a',\n 'b'\n)
   if (/^[([]/.test(fragment.trim()) && !/[)\]]/.test(fragment)) {
-    const start = text.indexOf(downLine[0]);
-    const close = text.slice(start).search(/[)\]]/);
-    fragment = text.slice(start, start + close + 1);
+    const close = text.slice(down.line).search(/[)\]]/);
+    fragment = text.slice(down.line, down.line + close + 1);
   }
   const parents = /^\s*None\b/.test(fragment) ? [] : pyStrings(fragment);
-  const branchLabels = /^branch_labels(?:\s*:\s*[^=\n]+)?\s*=\s*(?!None)\S/m.test(text);
+  let branchLabels = false;
+  for (const a of pyAssignments(text, 'branch_labels'))
+    if (a.value < text.length && !text.startsWith('None', a.value)) branchLabels = true;
   return { path, revision: rev, parents, branchLabels };
 }
 
