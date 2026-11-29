@@ -1,6 +1,6 @@
 # Mainfast Evidence: agent-written MRs without proof: tests not run or skipped on the head commit, deleted or weakened tests, unbacked claims; runs after your test jobs (.post).
-# On gitlab.com, from the CI/CD Catalog: include: [{ component: gitlab.com/mainfast-ci/mainfast/evidence@<commit of the 0.4.1 tag> }] (npx mainfast init --platform gitlab writes it)
-# Elsewhere: include: [{ remote: https://raw.githubusercontent.com/mainfast/mainfast/v0.4.1/gitlab/templates/evidence.yml, integrity: sha256-… }] (the hash: npx mainfast init --platform gitlab --include remote)
+# On gitlab.com, from the CI/CD Catalog: include: [{ component: gitlab.com/mainfast-ci/mainfast/evidence@<commit of the 0.5.0 tag> }] (npx mainfast init --platform gitlab writes it)
+# Elsewhere: include: [{ remote: https://raw.githubusercontent.com/mainfast/mainfast/v0.5.0/gitlab/templates/evidence.yml, integrity: sha256-… }] (the hash: npx mainfast init --platform gitlab --include remote)
 # Token: MAINFAST_GITLAB_TOKEN (PROTECTED and masked CI/CD variable, a project access token with the api scope, Developer role) reads the MR (author, labels, description) and its jobs, and posts the mainfast/evidence status and note.
 #        Protected, so merge request pipelines (which run the branch's own .gitlab-ci.yml) never see it.
 #        Without it (merge requests from unprotected branches) the job's exit code, its log and the Code Quality report still work.
@@ -11,7 +11,7 @@ spec:
       default: ".post"
       description: "Stage of the mainfast-evidence job."
     version:
-      default: "0.4.1"
+      default: "0.5.0"
       description: "The mainfast npm version the job runs."
     image:
       default: "node:22-bookworm@sha256:7c400d78797d8cbe3f6bb21d2227b86af4cd24b0014cc9f62ff989cc16de988e"

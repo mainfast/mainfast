@@ -1,4 +1,4 @@
-# Mainfast checks for Bitbucket Pipelines (mainfast 0.4.1). Docs: https://github.com/mainfast/mainfast/blob/main/docs/bitbucket.md
+# Mainfast checks for Bitbucket Pipelines (mainfast 0.5.0). Docs: https://github.com/mainfast/mainfast/blob/main/docs/bitbucket.md
 # Tokens (docs/bitbucket.md):
 # - MAINFAST_BITBUCKET_TOKEN, secured repository variable: a repository access token with
 #   Repositories read and Pull requests read, which cannot approve. Pull request pipelines run the
@@ -20,14 +20,14 @@ definitions:
         clone:
           depth: full
         script:
-          - npx --yes mainfast@0.4.1 ci intact
+          - npx --yes mainfast@0.5.0 ci intact
     - step: &mainfast-migrations
         name: Mainfast Migrations
         image: node:22-bookworm@sha256:7c400d78797d8cbe3f6bb21d2227b86af4cd24b0014cc9f62ff989cc16de988e
         clone:
           depth: full
         script:
-          - npx --yes mainfast@0.4.1 ci migrations
+          - npx --yes mainfast@0.5.0 ci migrations
     - step: &mainfast-rollcall
         name: Mainfast Rollcall
         deployment: mainfast-rollcall
@@ -35,21 +35,21 @@ definitions:
         clone:
           depth: full
         script:
-          - npx --yes mainfast@0.4.1 ci rollcall
+          - npx --yes mainfast@0.5.0 ci rollcall
     - step: &mainfast-owners
         name: Mainfast Owners
         image: node:22-bookworm@sha256:7c400d78797d8cbe3f6bb21d2227b86af4cd24b0014cc9f62ff989cc16de988e
         clone:
           depth: full
         script:
-          - npx --yes mainfast@0.4.1 ci owners
+          - npx --yes mainfast@0.5.0 ci owners
     - step: &mainfast-evidence
         name: Mainfast Evidence
         image: node:22-bookworm@sha256:7c400d78797d8cbe3f6bb21d2227b86af4cd24b0014cc9f62ff989cc16de988e
         clone:
           depth: full
         script:
-          - npx --yes mainfast@0.4.1 ci evidence
+          - npx --yes mainfast@0.5.0 ci evidence
 pipelines:
   pull-requests:
     "**":
