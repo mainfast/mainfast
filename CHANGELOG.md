@@ -1,5 +1,92 @@
 # Changelog
 
+## 0.5.0 (2026-11-29)
+
+Security fixes from an external review of the whole estate. To upgrade, point your pinned
+commits at the 0.5.0 ones in the [pinned releases](README.md#pinned-releases) table, and on GitLab
+and Bitbucket at `mainfast@0.5.0`.
+
+- **Intact fails closed on a merge it cannot check.** An octopus merge (three or more parents) is
+  no longer "intact": it exits 2 whatever `fail-on` says, the check run fails, and the report says
+  the merge was not checked. Merge one branch at a time.
+- **Intact ignores the branch's `.gitattributes`.** Every diff and re-merge reads attributes from
+  the empty tree (`--attr-source`, git 2.42+; on older git it runs without a work tree) with
+  `--text --no-textconv`, so `-diff`, `binary`, `merge=ours` or a textconv driver added by a pull
+  request can no longer hide a dropped change. Binary files are recognised by the content of the
+  merge base's version, never the branch's or the merge's, and a conflicted binary file resolved to
+  a third version is an error. `linguist-generated` and generated-file headers count only when the
+  merge base has them. git older than 2.36 is refused rather than checked through a work tree.
+- **Intact grades a dropped change by where it came from.** A parent that already contains main's
+  tip is the main side, and a change made by a commit already on main is main's change (an error)
+  even when it reached the merge through the branch parent.
+- **Intact's report escapes everything it did not write.** Paths, commit subjects, author names,
+  notes and errors go through the shared escaping: one line each, no Markdown or HTML, no mentions.
+  The plain-text log is printed with workflow commands stopped.
+- **No mentions, links or quick actions in any check's comments.** The shared escaping breaks every
+  `@`-mention form (GitHub, GitLab `@all` / `@_name`, Bitbucket `@{id}`) and bare URLs, and every
+  GitLab merge request note Mainfast posts has no line that starts with `/`, so text from a branch
+  cannot run `/approve` or `/merge` as the Mainfast bot.
+- Intact checks merge queues (`merge_group`), and errors instead of falling back to the branch's own
+  `.mainfast.yml` when the base commit cannot be read (also in `mainfast ci intact`).
+- `mainfast ci` reads a neutral GitHub check run as skipped, not success.
+- **Release:** only a pushed `vX.Y.Z` tag starts the Release workflow (no manual runs). `npm ci`, the
+  tests and the pack run in a job without `id-token`; a second job in the `npm` environment (tags
+  only, reviewer required) publishes the packed tarball and runs nothing else. Release tags are
+  immutable and only admins create them or move `v0`, here and in the five action repositories.
+  Release tools are pinned by version and digest.
+- Docs, examples, prompts and `init` show each Mainfast action pinned to a release commit first;
+  `@v0` is an explicit opt-in, with its trade-off. The Intact example checks out with
+  `persist-credentials: false`; the Migrations example says why it keeps credentials.
+- **GitLab:** `MAINFAST_GITLAB_TOKEN` is a protected variable, so a merge request pipeline from an
+  unprotected branch cannot read it; there the checks run in no-token mode (exit code and Code
+  Quality). The docs give the least-privilege roles and warn about fork pipelines.
+  **Bitbucket:** `MAINFAST_BITBUCKET_TOKEN` stays read-only, because "Pull requests: Write" can
+  approve. `init`, the templates and the Catalog README say the same.
+- **GitLab and Bitbucket:** a passing pipeline does not prove Mainfast ran, since a merge request
+  can remove the checks from its own pipeline. The docs and `init` say how to require them
+  (pipeline execution policies or external status checks, code owners on the pipeline file, named
+  builds), and Rollcall reports `merged-without-mainfast` (error) for a merge whose head has no
+  Mainfast result at all.
+- **GitHub:** the docs say to require Mainfast checks with an expected source (GitHub Actions,
+  15368, or the Mainfast App, 5655650), and Rollcall warns `unpinned-source` when a required Mainfast
+  check has none. `docs/config.md` now states exactly what "read from the base" guarantees.
+- The hosted App posts a failing "Not checked" when a check gives up (size, time, fetch, retries)
+  after an installation's first 14 days, instead of a neutral result a pull request could force.
+- **Migrations:** a push to main re-checks every open pull request, not just the newest 50. A pull
+  request that cannot be checked gets an `error` status instead of keeping an old success, and no
+  status is posted for a main that moved during the run; a pull request check whose main moved
+  posts `pending`, never `success`. `max-prs` defaults to 0 (all).
+- **Migrations:** the Alembic and TypeORM parsers run in linear time, a migration file over 256 KB
+  in a pull request is an error (`file-too-large`), and each pull request has a 120 s budget in
+  the re-check. `fail-on: warning` now fails the `mainfast/migrations` status too, as it fails the
+  step.
+- **Evidence:** git diffs ignore the pull request's `.gitattributes`, textconv and external diff
+  (git 2.42+; older git falls back to the API diff in the Action and is an error in the CLI). New
+  flags `touched_gitattributes` and `diff_hidden` (both fail) catch a pull request that hides its
+  own diff.
+- **Evidence:** the default tamper paths cover GitLab CI includes (`.gitlab/**`),
+  `bitbucket-pipelines.yml`, Travis, Drone, AppVeyor and Woodpecker, GitLab and Bitbucket
+  CODEOWNERS and `teams.yaml`. New `touched_build_scripts` (fail) covers Makefile, justfile,
+  Taskfile, noxfile, setup.py and `package.json` script changes, judged by comparing both versions
+  of the file (unreadable counts as changed). `pyproject.toml`, `setup.cfg`, `pom.xml` and
+  `build.gradle` count as test config.
+- **Evidence:** the example workflow posts its verdict only from `pull_request_target` and
+  `workflow_run`, with no checkout. **Move any `pull_request` Evidence job**: it runs the pull
+  request's own workflow file. New `test_check_apps` and `test_check_workflows` pin test checks to
+  an app or a workflow file (commit statuses then never count), and another app's later run no
+  longer replaces a GitHub Actions result.
+- **Evidence:** a pull request with more than 250 commits or 3,000 files fails
+  (`pr_not_fully_inspected`) and is judged as an agent PR; `apply_to: all` is the enforcing mode.
+  A coverage file is read only from inside the workspace, never through a symlink, and never from
+  a path the pull request changes.
+- **Required checks** (Evidence, Rollcall): a check pinned to an app is decided by that app's runs
+  only; same-named statuses and other apps' runs no longer satisfy it.
+- **Owners:** checks every changed file up to GitHub's 3,000 (it stopped at 1,000) and fails with
+  `too-many-files` past that, never "every changed file has a code owner". The examples run the
+  pull request job on `pull_request_target` with no checkout (rename a required `owners` job to
+  `pr`), and keep the org token or App key in a scheduled audit job on the default branch. A
+  GitLab `[z-a]` range is a syntax finding, and nested `**` patterns match in linear time.
+
 ## 0.4.1 (2026-11-29)
 
 - The GitLab checks are in the GitLab CI/CD Catalog:

@@ -165,9 +165,9 @@ git ls-remote https://gitlab.com/mainfast-ci/mainfast.git refs/tags/X.Y.Z
 
 Regenerate `gitlab/example.gitlab-ci.yml`, which carries the commit
 (`UPDATE_TEMPLATES=1 npx vitest run --root . test/platform-templates.test.ts`; the templates
-themselves do not change), run `npm run all` and merge. This changes only the CLI and the README, so a cut of the tag gives
-the action repositories the same files they already have (`sync-action-repos.sh` says
-"no change" for each).
+themselves do not change), and write the new pins into every README, doc, example and prompt that
+shows them (`UPDATE_PINS=1 npx vitest run --root . test/pins.test.ts`). Run `npm run all` and merge. The examples in the action repositories then show the previous release's pins until the next
+cut; that is expected (they are pinned either way).
 
 ## Publish the GitLab components
 

@@ -3997,10 +3997,10 @@ var require_resolve_block_map = __commonJS({
       let offset = bm.offset;
       let commentEnd = null;
       for (const collItem of bm.items) {
-        const { start, key: key2, sep: sep3, value } = collItem;
+        const { start, key: key2, sep: sep4, value } = collItem;
         const keyProps = resolveProps.resolveProps(start, {
           indicator: "explicit-key-ind",
-          next: key2 ?? sep3?.[0],
+          next: key2 ?? sep4?.[0],
           offset,
           onError,
           parentIndent: bm.indent,
@@ -4014,7 +4014,7 @@ var require_resolve_block_map = __commonJS({
             else if ("indent" in key2 && key2.indent !== bm.indent)
               onError(offset, "BAD_INDENT", startColMsg);
           }
-          if (!keyProps.anchor && !keyProps.tag && !sep3) {
+          if (!keyProps.anchor && !keyProps.tag && !sep4) {
             commentEnd = keyProps.end;
             if (keyProps.comment) {
               if (map.comment)
@@ -4038,7 +4038,7 @@ var require_resolve_block_map = __commonJS({
         ctx.atKey = false;
         if (utilMapIncludes.mapIncludes(ctx, map.items, keyNode))
           onError(keyStart, "DUPLICATE_KEY", "Map keys must be unique");
-        const valueProps = resolveProps.resolveProps(sep3 ?? [], {
+        const valueProps = resolveProps.resolveProps(sep4 ?? [], {
           indicator: "map-value-ind",
           next: value,
           offset: keyNode.range[2],
@@ -4054,7 +4054,7 @@ var require_resolve_block_map = __commonJS({
             if (ctx.options.strict && keyProps.start < valueProps.found.offset - 1024)
               onError(keyNode.range, "KEY_OVER_1024_CHARS", "The : indicator must be at most 1024 chars after the start of an implicit block mapping key");
           }
-          const valueNode = value ? composeNode(ctx, value, valueProps, onError) : composeEmptyNode(ctx, offset, sep3, null, valueProps, onError);
+          const valueNode = value ? composeNode(ctx, value, valueProps, onError) : composeEmptyNode(ctx, offset, sep4, null, valueProps, onError);
           if (ctx.schema.compat)
             utilFlowIndentCheck.flowIndentCheck(bm.indent, value, onError);
           offset = valueNode.range[2];
@@ -4145,7 +4145,7 @@ var require_resolve_end = __commonJS({
       let comment = "";
       if (end) {
         let hasSpace = false;
-        let sep3 = "";
+        let sep4 = "";
         for (const token of end) {
           const { source, type } = token;
           switch (type) {
@@ -4159,13 +4159,13 @@ var require_resolve_end = __commonJS({
               if (!comment)
                 comment = cb;
               else
-                comment += sep3 + cb;
-              sep3 = "";
+                comment += sep4 + cb;
+              sep4 = "";
               break;
             }
             case "newline":
               if (comment)
-                sep3 += source;
+                sep4 += source;
               hasSpace = true;
               break;
             default:
@@ -4208,18 +4208,18 @@ var require_resolve_flow_collection = __commonJS({
       let offset = fc.offset + fc.start.source.length;
       for (let i = 0; i < fc.items.length; ++i) {
         const collItem = fc.items[i];
-        const { start, key: key2, sep: sep3, value } = collItem;
+        const { start, key: key2, sep: sep4, value } = collItem;
         const props = resolveProps.resolveProps(start, {
           flow: fcName,
           indicator: "explicit-key-ind",
-          next: key2 ?? sep3?.[0],
+          next: key2 ?? sep4?.[0],
           offset,
           onError,
           parentIndent: fc.indent,
           startOnNewline: false
         });
         if (!props.found) {
-          if (!props.anchor && !props.tag && !sep3 && !value) {
+          if (!props.anchor && !props.tag && !sep4 && !value) {
             if (i === 0 && props.comma)
               onError(props.comma, "UNEXPECTED_TOKEN", `Unexpected , in ${fcName}`);
             else if (i < fc.items.length - 1)
@@ -4273,8 +4273,8 @@ var require_resolve_flow_collection = __commonJS({
             }
           }
         }
-        if (!isMap && !sep3 && !props.found) {
-          const valueNode = value ? composeNode(ctx, value, props, onError) : composeEmptyNode(ctx, props.end, sep3, null, props, onError);
+        if (!isMap && !sep4 && !props.found) {
+          const valueNode = value ? composeNode(ctx, value, props, onError) : composeEmptyNode(ctx, props.end, sep4, null, props, onError);
           coll.items.push(valueNode);
           offset = valueNode.range[2];
           if (isBlock(value))
@@ -4286,7 +4286,7 @@ var require_resolve_flow_collection = __commonJS({
           if (isBlock(key2))
             onError(keyNode.range, "BLOCK_IN_FLOW", blockMsg);
           ctx.atKey = false;
-          const valueProps = resolveProps.resolveProps(sep3 ?? [], {
+          const valueProps = resolveProps.resolveProps(sep4 ?? [], {
             flow: fcName,
             indicator: "map-value-ind",
             next: value,
@@ -4297,8 +4297,8 @@ var require_resolve_flow_collection = __commonJS({
           });
           if (valueProps.found) {
             if (!isMap && !props.found && ctx.options.strict) {
-              if (sep3)
-                for (const st of sep3) {
+              if (sep4)
+                for (const st of sep4) {
                   if (st === valueProps.found)
                     break;
                   if (st.type === "newline") {
@@ -4315,7 +4315,7 @@ var require_resolve_flow_collection = __commonJS({
             else
               onError(valueProps.start, "MISSING_CHAR", `Missing , or : between ${fcName} items`);
           }
-          const valueNode = value ? composeNode(ctx, value, valueProps, onError) : valueProps.found ? composeEmptyNode(ctx, valueProps.end, sep3, null, valueProps, onError) : null;
+          const valueNode = value ? composeNode(ctx, value, valueProps, onError) : valueProps.found ? composeEmptyNode(ctx, valueProps.end, sep4, null, valueProps, onError) : null;
           if (valueNode) {
             if (isBlock(value))
               onError(valueNode.range, "BLOCK_IN_FLOW", blockMsg);
@@ -4495,7 +4495,7 @@ var require_resolve_block_scalar = __commonJS({
           chompStart = i + 1;
       }
       let value = "";
-      let sep3 = "";
+      let sep4 = "";
       let prevMoreIndented = false;
       for (let i = 0; i < contentStart; ++i)
         value += lines[i][0].slice(trimIndent) + "\n";
@@ -4512,24 +4512,24 @@ var require_resolve_block_scalar = __commonJS({
           indent = "";
         }
         if (type === Scalar.Scalar.BLOCK_LITERAL) {
-          value += sep3 + indent.slice(trimIndent) + content;
-          sep3 = "\n";
+          value += sep4 + indent.slice(trimIndent) + content;
+          sep4 = "\n";
         } else if (indent.length > trimIndent || content[0] === "	") {
-          if (sep3 === " ")
-            sep3 = "\n";
-          else if (!prevMoreIndented && sep3 === "\n")
-            sep3 = "\n\n";
-          value += sep3 + indent.slice(trimIndent) + content;
-          sep3 = "\n";
+          if (sep4 === " ")
+            sep4 = "\n";
+          else if (!prevMoreIndented && sep4 === "\n")
+            sep4 = "\n\n";
+          value += sep4 + indent.slice(trimIndent) + content;
+          sep4 = "\n";
           prevMoreIndented = true;
         } else if (content === "") {
-          if (sep3 === "\n")
+          if (sep4 === "\n")
             value += "\n";
           else
-            sep3 = "\n";
+            sep4 = "\n";
         } else {
-          value += sep3 + content;
-          sep3 = " ";
+          value += sep4 + content;
+          sep4 = " ";
           prevMoreIndented = false;
         }
       }
@@ -4712,25 +4712,25 @@ var require_resolve_flow_scalar = __commonJS({
         trimBoth = /^[ \t]+|[ \t]+$/g;
       }
       let res = match[1].replace(trimEnd, "");
-      let sep3 = " ";
+      let sep4 = " ";
       let pos = line.lastIndex;
       while (match = line.exec(source)) {
         const lm = match[1].replace(trimBoth, "");
         if (lm === "") {
-          if (sep3 === "\n")
-            res += sep3;
+          if (sep4 === "\n")
+            res += sep4;
           else
-            sep3 = "\n";
+            sep4 = "\n";
         } else {
-          res += sep3 + lm;
-          sep3 = " ";
+          res += sep4 + lm;
+          sep4 = " ";
         }
         pos = line.lastIndex;
       }
       const last = /[ \t]*(.*)/sy;
       last.lastIndex = pos;
       match = last.exec(source);
-      return res + sep3 + (match?.[1] ?? "");
+      return res + sep4 + (match?.[1] ?? "");
     }
     function doubleQuotedValue(source, onError) {
       let res = "";
@@ -5540,14 +5540,14 @@ var require_cst_stringify = __commonJS({
         }
       }
     }
-    function stringifyItem({ start, key: key2, sep: sep3, value }) {
+    function stringifyItem({ start, key: key2, sep: sep4, value }) {
       let res = "";
       for (const st of start)
         res += st.source;
       if (key2)
         res += stringifyToken(key2);
-      if (sep3)
-        for (const st of sep3)
+      if (sep4)
+        for (const st of sep4)
           res += st.source;
       if (value)
         res += stringifyToken(value);
@@ -6714,18 +6714,18 @@ var require_parser = __commonJS({
         if (this.type === "map-value-ind") {
           const prev = getPrevProps(this.peek(2));
           const start = getFirstKeyStartProps(prev);
-          let sep3;
+          let sep4;
           if (scalar.end) {
-            sep3 = scalar.end;
-            sep3.push(this.sourceToken);
+            sep4 = scalar.end;
+            sep4.push(this.sourceToken);
             delete scalar.end;
           } else
-            sep3 = [this.sourceToken];
+            sep4 = [this.sourceToken];
           const map = {
             type: "block-map",
             offset: scalar.offset,
             indent: scalar.indent,
-            items: [{ start, key: scalar, sep: sep3 }]
+            items: [{ start, key: scalar, sep: sep4 }]
           };
           this.onKeyLine = true;
           this.stack[this.stack.length - 1] = map;
@@ -6878,15 +6878,15 @@ var require_parser = __commonJS({
                 } else if (isFlowToken(it.key) && !includesToken(it.sep, "newline")) {
                   const start2 = getFirstKeyStartProps(it.start);
                   const key2 = it.key;
-                  const sep3 = it.sep;
-                  sep3.push(this.sourceToken);
+                  const sep4 = it.sep;
+                  sep4.push(this.sourceToken);
                   delete it.key;
                   delete it.sep;
                   this.stack.push({
                     type: "block-map",
                     offset: this.offset,
                     indent: this.indent,
-                    items: [{ start: start2, key: key2, sep: sep3 }]
+                    items: [{ start: start2, key: key2, sep: sep4 }]
                   });
                 } else if (start.length > 0) {
                   it.sep = it.sep.concat(start, this.sourceToken);
@@ -7080,13 +7080,13 @@ var require_parser = __commonJS({
             const prev = getPrevProps(parent);
             const start = getFirstKeyStartProps(prev);
             fixFlowSeqItems(fc);
-            const sep3 = fc.end.splice(1, fc.end.length);
-            sep3.push(this.sourceToken);
+            const sep4 = fc.end.splice(1, fc.end.length);
+            sep4.push(this.sourceToken);
             const map = {
               type: "block-map",
               offset: fc.offset,
               indent: fc.indent,
-              items: [{ start, key: fc, sep: sep3 }]
+              items: [{ start, key: fc, sep: sep4 }]
             };
             this.onKeyLine = true;
             this.stack[this.stack.length - 1] = map;
@@ -11242,50 +11242,50 @@ var require_fast_uri = __commonJS({
       schemelessOptions.skipEscape = true;
       return serialize2(resolved, schemelessOptions);
     }
-    function resolveComponent(base, relative, options, skipNormalization) {
+    function resolveComponent(base, relative2, options, skipNormalization) {
       const target = {};
       if (!skipNormalization) {
         base = parse4(serialize2(base, options), options);
-        relative = parse4(serialize2(relative, options), options);
+        relative2 = parse4(serialize2(relative2, options), options);
       }
       options = options || {};
-      if (!options.tolerant && relative.scheme) {
-        target.scheme = relative.scheme;
-        target.userinfo = relative.userinfo;
-        target.host = relative.host;
-        target.port = relative.port;
-        target.path = removeDotSegments(relative.path || "");
-        target.query = relative.query;
+      if (!options.tolerant && relative2.scheme) {
+        target.scheme = relative2.scheme;
+        target.userinfo = relative2.userinfo;
+        target.host = relative2.host;
+        target.port = relative2.port;
+        target.path = removeDotSegments(relative2.path || "");
+        target.query = relative2.query;
       } else {
-        if (relative.userinfo !== void 0 || relative.host !== void 0 || relative.port !== void 0) {
-          target.userinfo = relative.userinfo;
-          target.host = relative.host;
-          target.port = relative.port;
-          target.path = removeDotSegments(relative.path || "");
-          target.query = relative.query;
+        if (relative2.userinfo !== void 0 || relative2.host !== void 0 || relative2.port !== void 0) {
+          target.userinfo = relative2.userinfo;
+          target.host = relative2.host;
+          target.port = relative2.port;
+          target.path = removeDotSegments(relative2.path || "");
+          target.query = relative2.query;
         } else {
-          if (!relative.path) {
+          if (!relative2.path) {
             target.path = base.path;
-            if (relative.query !== void 0) {
-              target.query = relative.query;
+            if (relative2.query !== void 0) {
+              target.query = relative2.query;
             } else {
               target.query = base.query;
             }
           } else {
-            if (relative.path[0] === "/") {
-              target.path = removeDotSegments(relative.path);
+            if (relative2.path[0] === "/") {
+              target.path = removeDotSegments(relative2.path);
             } else {
               const baseHasAuthority = base.userinfo !== void 0 || base.host !== void 0 || base.port !== void 0;
               if (baseHasAuthority && !base.path) {
-                target.path = "/" + relative.path;
+                target.path = "/" + relative2.path;
               } else if (!base.path) {
-                target.path = relative.path;
+                target.path = relative2.path;
               } else {
-                target.path = base.path.slice(0, base.path.lastIndexOf("/") + 1) + relative.path;
+                target.path = base.path.slice(0, base.path.lastIndexOf("/") + 1) + relative2.path;
               }
               target.path = base.scheme === void 0 && !baseHasAuthority && target.path[0] !== "/" ? removeDotSegmentsRelative(target.path) : removeDotSegments(target.path);
             }
-            target.query = relative.query;
+            target.query = relative2.query;
           }
           target.userinfo = base.userinfo;
           target.host = base.host;
@@ -11293,7 +11293,7 @@ var require_fast_uri = __commonJS({
         }
         target.scheme = base.scheme;
       }
-      target.fragment = relative.fragment;
+      target.fragment = relative2.fragment;
       return target;
     }
     function equal(uriA, uriB, options) {
@@ -14681,15 +14681,23 @@ var GitHub = class {
    * responses such as `{ total_count, check_runs: [...] }`.
    */
   async paginate(path, key2) {
+    return (await this.paginatePages(path, { key: key2 })).items;
+  }
+  /**
+   * `paginate` with its own page cap, saying whether the list went on past it (`more`: GitHub
+   * still offered a next page). For lists that must not be judged on a silent prefix.
+   */
+  async paginatePages(path, opts = {}) {
     const out = [];
+    const max = opts.maxPages ?? this.maxPages;
     let next = path;
-    for (let page = 0; next && page < this.maxPages; page++) {
+    for (let page = 0; next && page < max; page++) {
       const res = await this.request("GET", next);
-      const items = key2 ? res.data[key2] : res.data;
+      const items = opts.key ? res.data[opts.key] : res.data;
       if (Array.isArray(items)) out.push(...items);
       next = parseNextLink(res.headers.get("link"));
     }
-    return out;
+    return { items: out, more: next !== void 0 };
   }
   /**
    * A text file from the contents API at `ref` (default branch when omitted), or undefined
@@ -15539,7 +15547,7 @@ var import_node_child_process = require("node:child_process");
 // package.json
 var package_default = {
   name: "mainfast",
-  version: "0.4.1",
+  version: "0.5.0",
   description: "Set up and run Mainfast, GitHub checks that stop merges from silently breaking main. CLI and MCP server.",
   keywords: [
     "github-actions",
@@ -15689,6 +15697,54 @@ var LOCATIONS = {
 var CODEOWNERS_LOCATIONS = LOCATIONS.github;
 var MAX_CODEOWNERS_BYTES = 3 * 1024 * 1024;
 var escapeRe = (s) => s.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+var PatternError = class extends Error {
+};
+var tokRe = (k) => k.t === "lit" ? escapeRe(k.c) : k.t === "star" ? "[^/]*" : k.t === "q" ? "[^/]" : k.t === "cls" ? k.re.source.slice(1, -1) : k.t === "any" ? ".*" : k.t === "dirs" ? "(?:.*/)?" : "(?:/.*)?";
+function linearMatcher(toks, source) {
+  return {
+    source,
+    test(s) {
+      const n2 = s.length;
+      let next = new Uint8Array(n2 + 2);
+      next[n2] = 1;
+      for (let t = toks.length - 1; t >= 0; t--) {
+        const k = toks[t];
+        const cur = new Uint8Array(n2 + 2);
+        if (k.t === "star" || k.t === "any") {
+          for (let i = n2; i >= 0; i--) cur[i] = next[i] || i < n2 && (k.t === "any" || s[i] !== "/") && cur[i + 1] ? 1 : 0;
+        } else if (k.t === "dirs") {
+          let slashAhead = 0;
+          for (let i = n2; i >= 0; i--) {
+            if (i < n2 && s[i] === "/" && next[i + 1]) slashAhead = 1;
+            cur[i] = next[i] || slashAhead ? 1 : 0;
+          }
+        } else if (k.t === "tail") {
+          for (let i = n2; i >= 0; i--) cur[i] = i === n2 || s[i] === "/" ? 1 : 0;
+        } else {
+          for (let i = 0; i < n2; i++) {
+            const c = s[i];
+            const ok = k.t === "lit" ? c === k.c : k.t === "q" ? c !== "/" : k.re.test(c);
+            cur[i] = ok && next[i + 1] ? 1 : 0;
+          }
+        }
+        next = cur;
+      }
+      return next[0] === 1;
+    }
+  };
+}
+function charClass(body) {
+  const negate = body.startsWith("!");
+  const inner = negate ? body.slice(1) : body;
+  for (let i = 0; i + 2 < inner.length; i++) {
+    if (inner[i + 1] === "-" && inner[i] > inner[i + 2]) throw new PatternError(`\`[${body}]\`: the range \`${inner[i]}-${inner[i + 2]}\` is out of order`);
+  }
+  try {
+    return new RegExp(`^[${negate ? "^" : ""}${inner.replace(/[\\\]]/g, "\\$&")}]$`);
+  } catch {
+    throw new PatternError(`\`[${body}]\` is not a valid character class`);
+  }
+}
 function patternToRegExp(pattern, dialect = "github") {
   let p = pattern;
   const trailingSlash = p.endsWith("/");
@@ -15698,30 +15754,33 @@ function patternToRegExp(pattern, dialect = "github") {
   const oneLevel = dialect === "gitlab" && /(^|\/)\*\*$/.test(p);
   if (oneLevel) p = p.slice(0, -2) + "*";
   const directOnly = /(^|\/)\*$/.test(p) && !p.endsWith("**");
-  let re = "";
+  const toks = anchored ? [] : [{ t: "dirs" }];
   for (let i = 0; i < p.length; i++) {
     const c = p[i];
     if (c === "*" && p[i + 1] === "*") {
       if (p[i + 2] === "/") {
-        re += "(?:.*/)?";
+        toks.push({ t: "dirs" });
         i += 2;
       } else {
-        re += ".*";
+        toks.push({ t: "any" });
         i += 1;
       }
-    } else if (c === "*") re += "[^/]*";
-    else if (c === "?") re += "[^/]";
+    } else if (c === "*") toks.push({ t: "star" });
+    else if (c === "?") toks.push({ t: "q" });
     else if (c === "[" && dialect === "gitlab" && p.indexOf("]", i + 2) > i) {
       const end = p.indexOf("]", i + 2);
-      const body = p.slice(i + 1, end);
-      re += `[${body.startsWith("!") ? "^" + body.slice(1).replace(/[\\\]]/g, "\\$&") : body.replace(/[\\\]]/g, "\\$&")}]`;
+      toks.push({ t: "cls", re: charClass(p.slice(i + 1, end)) });
       i = end;
-    } else if (c === "\\" && p[i + 1] && dialect !== "bitbucket") re += escapeRe(p[++i]);
-    else re += escapeRe(c);
+    } else if (c === "\\" && p[i + 1] && dialect !== "bitbucket") toks.push({ t: "lit", c: p[++i] });
+    else toks.push({ t: "lit", c });
   }
-  const prefix = anchored ? "^" : "^(?:.*/)?";
-  const suffix = directOnly ? "" : trailingSlash ? "/.*" : "(?:/.*)?";
-  return new RegExp(`${prefix}${re}${suffix}$`);
+  if (!directOnly) {
+    if (trailingSlash) toks.push({ t: "lit", c: "/" }, { t: "any" });
+    else toks.push({ t: "tail" });
+  }
+  const source = `^${toks.map(tokRe).join("")}$`;
+  const unbounded = toks.filter((k) => k.t === "any" || k.t === "dirs").length;
+  return unbounded >= 2 ? linearMatcher(toks, source) : new RegExp(source);
 }
 var GITLAB_ROLES = /* @__PURE__ */ new Set(["developer", "developers", "maintainer", "maintainers", "owner", "owners"]);
 var BB_STRATEGY = /:(all|random(\(\d+\))?|least_busy(\(\d+\))?)$/;
@@ -15852,7 +15911,15 @@ function parseCodeowners(text, path, dialect = "github") {
         return;
       }
     }
-    rules.push({ line, source: source.trim(), pattern, owners: exclude ? [] : owners2, regex: patternToRegExp(pattern, dialect), section: dialect === "gitlab" ? section : void 0, exclude: exclude || void 0 });
+    let regex;
+    try {
+      regex = patternToRegExp(pattern, dialect);
+    } catch (e) {
+      if (!(e instanceof PatternError)) throw e;
+      problems.push({ line, source, message: `${e.message}; the pattern matches nothing and ${host} ignores this line` });
+      return;
+    }
+    rules.push({ line, source: source.trim(), pattern, owners: exclude ? [] : owners2, regex, section: dialect === "gitlab" ? section : void 0, exclude: exclude || void 0 });
   });
   return { path: file, dialect, rules, problems, sections };
 }
@@ -16266,7 +16333,13 @@ function matchesAny(path, globs) {
 
 // ../owners/src/audit.ts
 var plural = (n2, noun) => `${n2} ${noun}${n2 === 1 ? "" : "s"}`;
+function tooManyFilesMessage(t, dialect = "github") {
+  const pr = dialect === "gitlab" ? "MR" : "PR";
+  const n2 = t.total !== void 0 ? `${t.total.toLocaleString("en-US")} files (${HOST_NAME[dialect]} listed ${t.listed.toLocaleString("en-US")})` : `more than ${t.listed.toLocaleString("en-US")} files`;
+  return `${pr} changes ${n2}; Owners cannot check all of them`;
+}
 var FIXES = {
+  "too-many-files": "Split the PR so it changes fewer files than GitHub lists (3,000), or have a code owner review it by hand.",
   "unowned-files": "Add a CODEOWNERS line for these paths (see the suggested lines), or list them under `owners.ignore`.",
   "owned-after-merge": "Nothing to do: the CODEOWNERS line in this PR covers these paths once merged. Until then GitHub requests no code owner review for them.",
   "unknown-user": "The account was deleted or renamed: put the current login or a team in its place.",
@@ -16589,6 +16662,17 @@ async function auditOwners(input) {
   const hostChecker = !api && input.verify ? new VerifierChecker(input.verify, skip, untrusted) : void 0;
   const effective = (o) => checker ? checker.effective(o) : hostChecker ? hostChecker.effective(o) : true;
   const teams = dialect === "bitbucket" ? teamsYamlNames(input.teamsYaml) : void 0;
+  const prIn = input.pr;
+  if (prIn && (prIn.truncated || prIn.total !== void 0 && prIn.total > prIn.files.length)) {
+    const listed = prIn.files.length;
+    report.filesNotChecked = { listed, total: prIn.total !== void 0 && prIn.total > listed ? prIn.total : void 0 };
+    findings.push({
+      code: "too-many-files",
+      severity: "error",
+      scope: "current",
+      message: tooManyFilesMessage(report.filesNotChecked, dialect)
+    });
+  }
   const targetFiles = input.pr ? input.pr.files.map((f) => f.filename) : input.files.filter((f) => !locations.includes(f));
   const needOwners = targetFiles.filter((f) => !matchesAny(f, cfg.ignore));
   report.checkedFiles = needOwners.length;
@@ -16774,16 +16858,15 @@ function isTrustedPr(pr) {
   return Boolean(head && base && head.toLowerCase() === base.toLowerCase());
 }
 async function loadPr(api, pr) {
-  const files = await api.prFiles(pr.number);
+  const { files, truncated } = await api.prFiles(pr.number);
   const codeowners = await codeownersAt(api, pr.baseRef);
   const notes = [];
-  if (files.length >= 3e3) notes.push("GitHub lists at most 3000 changed files per PR; files beyond that were not checked.");
   let proposed;
   if (touchesCodeowners(files)) {
     const tree = await api.treePaths(pr.headSha);
     proposed = { ref: pr.headSha, codeowners: await codeownersAt(api, pr.headSha), files: tree.paths, truncated: tree.truncated };
   }
-  return { ref: pr.baseRef, files: [], codeowners, pr: { number: pr.number, files, proposed, trusted: pr.trusted }, notes };
+  return { ref: pr.baseRef, files: [], codeowners, pr: { number: pr.number, files, proposed, trusted: pr.trusted, truncated, total: pr.changedFiles }, notes };
 }
 async function loadConfigFromRepo(gh, owner, repo, ref) {
   let file = CONFIG_FILE;
@@ -16911,7 +16994,7 @@ function headline(r) {
   const current = r.findings.filter((f) => f.scope === "current");
   const proposed = r.findings.filter((f) => f.scope === "proposed");
   if (r.mode === "pr") {
-    const files = r.unowned.length ? `${r.unowned.length} of ${plural2(r.checkedFiles, "changed file")} ${r.unowned.length === 1 ? "has" : "have"} no code owner` : "every changed file has a code owner";
+    const files = r.filesNotChecked ? tooManyFilesMessage(r.filesNotChecked, r.dialect) : r.unowned.length ? `${r.unowned.length} of ${plural2(r.checkedFiles, "changed file")} ${r.unowned.length === 1 ? "has" : "have"} no code owner` : "every changed file has a code owner";
     const pe = errors(proposed);
     const pw = proposed.length - pe;
     const pr = r.dialect === "gitlab" ? "MR" : "PR";
@@ -17318,6 +17401,8 @@ var FLAG_IDS = [
   "touched_tests",
   "touched_test_config",
   "touched_policy",
+  "touched_build_scripts",
+  "touched_gitattributes",
   "tests_deleted",
   "tests_removed",
   "assertions_dropped",
@@ -17329,7 +17414,9 @@ var FLAG_IDS = [
   "claim_tests_pass_unbacked",
   "diff_too_large",
   "secret_like_string",
-  "diff_unanalyzed"
+  "diff_unanalyzed",
+  "diff_hidden",
+  "pr_not_fully_inspected"
 ];
 
 // ../evidence/src/config.ts
@@ -17349,6 +17436,10 @@ var DEFAULT_FLAGS = {
   touched_tests: "warn",
   touched_test_config: "warn",
   touched_policy: "fail",
+  touched_build_scripts: "fail",
+  touched_gitattributes: "fail",
+  diff_hidden: "fail",
+  pr_not_fully_inspected: "fail",
   tests_deleted: "fail",
   tests_removed: "fail",
   assertions_dropped: "fail",
@@ -17362,18 +17453,27 @@ var DEFAULT_FLAGS = {
   secret_like_string: "fail",
   diff_unanalyzed: "warn"
 };
+var PACKAGE_JSON = "package.json";
 var DEFAULT_PATHS = {
   workflows: [
     ".github/workflows/**",
     ".github/actions/**",
     ".gitlab-ci.yml",
+    "/.gitlab/**",
+    // CI includes (`include: local:`); .gitlab/CODEOWNERS counts as CODEOWNERS
+    "bitbucket-pipelines.yml",
     ".circleci/**",
     ".buildkite/**",
     "azure-pipelines.yml",
     "/Jenkinsfile",
+    ".travis.yml",
+    ".drone.yml",
+    "appveyor.yml",
+    ".woodpecker.yml",
+    "/.woodpecker/**",
     ".pre-commit-config.yaml"
   ],
-  codeowners: ["/CODEOWNERS", ".github/CODEOWNERS", "docs/CODEOWNERS"],
+  codeowners: ["/CODEOWNERS", ".github/CODEOWNERS", "docs/CODEOWNERS", "/.gitlab/CODEOWNERS", "/.bitbucket/CODEOWNERS", "/.bitbucket/teams.yaml"],
   lockfiles: [
     "package-lock.json",
     "npm-shrinkwrap.json",
@@ -17413,8 +17513,34 @@ var DEFAULT_PATHS = {
     "tox.ini",
     ".coveragerc",
     "codecov.yml",
-    ".codecov.yml"
+    ".codecov.yml",
+    ".nycrc*",
+    ".c8rc*",
+    "phpunit.xml*",
+    ".rspec",
+    // Manifests that also hold test settings ([tool.pytest], [tool:pytest], surefire skipTests).
+    "pyproject.toml",
+    "setup.cfg",
+    "pom.xml",
+    "build.gradle",
+    "build.gradle.kts"
   ],
+  buildScripts: [
+    "Makefile",
+    "GNUmakefile",
+    "*.mk",
+    "justfile",
+    "Justfile",
+    ".justfile",
+    "Taskfile.yml",
+    "Taskfile.yaml",
+    "noxfile.py",
+    "Rakefile",
+    "setup.py",
+    // Only a change to `scripts` (or a test runner's settings) is flagged; dependency edits are not.
+    PACKAGE_JSON
+  ],
+  attributes: [".gitattributes"],
   policy: [`/${CONFIG_FILE3}`, "/.mainfast.yaml"]
 };
 var DEFAULT_TEST_CHECKS = [
@@ -17426,6 +17552,7 @@ function defaultPolicy() {
     agents: { useDefaults: true, authors: [], branchPrefixes: [], labels: [], trailers: [], emails: [] },
     flags: { ...DEFAULT_FLAGS },
     testChecks: [...DEFAULT_TEST_CHECKS],
+    testCheckSources: { apps: [], workflows: [] },
     requiredChecks: [],
     ignoreChecks: [],
     coverage: { files: [], minChangedLinesPct: 80 },
@@ -17476,7 +17603,7 @@ function parsePolicy(yamlText) {
   const p = `${CONFIG_SECTION3}.`;
   unknownKeys(
     raw,
-    ["enabled", "apply_to", "agents", "flags", "test_checks", "required_checks", "ignore_checks", "coverage", "diff", "paths", "secrets", "warn_conclusion"],
+    ["enabled", "apply_to", "agents", "flags", "test_checks", "test_check_apps", "test_check_workflows", "required_checks", "ignore_checks", "coverage", "diff", "paths", "secrets", "warn_conclusion"],
     p,
     warnings
   );
@@ -17525,6 +17652,8 @@ function parsePolicy(yamlText) {
   }
   const tc = strList(raw.test_checks, `${p}test_checks`, warnings);
   if (tc) policy.testChecks = tc;
+  policy.testCheckSources.apps = strList(raw.test_check_apps, `${p}test_check_apps`, warnings) ?? [];
+  policy.testCheckSources.workflows = (strList(raw.test_check_workflows, `${p}test_check_workflows`, warnings) ?? []).map(normalizeWorkflowPath);
   policy.requiredChecks = strList(raw.required_checks, `${p}required_checks`, warnings) ?? [];
   policy.ignoreChecks = strList(raw.ignore_checks, `${p}ignore_checks`, warnings) ?? [];
   if (raw.coverage !== void 0) {
@@ -17553,7 +17682,9 @@ function parsePolicy(yamlText) {
         codeowners: "codeowners",
         lockfiles: "lockfiles",
         tests: "tests",
-        test_config: "testConfig"
+        test_config: "testConfig",
+        build_scripts: "buildScripts",
+        attributes: "attributes"
       };
       unknownKeys(raw.paths, Object.keys(map), `${p}paths.`, warnings);
       for (const [yamlKey, key2] of Object.entries(map)) {
@@ -17578,6 +17709,16 @@ function parsePolicy(yamlText) {
     }
   }
   return { policy, warnings };
+}
+function normalizeWorkflowPath(p) {
+  return p.trim().replace(/@.*$/, "").replace(/^\.?\//, "");
+}
+var GITHUB_ACTIONS_APP = { slug: "github-actions", id: 15368 };
+function appMatcher(entry) {
+  const e = entry.trim();
+  if (/^\d+$/.test(e)) return (a) => a.id === Number(e);
+  const slug = e.toLowerCase().replace(/\[bot\]$/, "");
+  return (a) => !!a.slug && a.slug.toLowerCase() === slug;
 }
 function nameMatcher(pattern) {
   const m = /^\/(.+)\/([a-z]*)$/.exec(pattern);
@@ -17757,13 +17898,23 @@ function latestRuns(c) {
 }
 var latestStatuses = (c) => latestBy(c.statuses, (s) => s.context, (s) => s.updatedAt ?? "");
 function classifyRequired(context, c, sources = []) {
-  const run = latestRuns(c).find((r) => r.name === context);
+  const named = c.runs.filter((r) => r.name === context && (r.headSha === void 0 || r.headSha === c.sha));
+  const latest = (rs) => latestBy(rs, (r) => r.name, runOrder)[0];
   const status2 = latestStatuses(c).find((s) => s.context === context);
-  const states = [];
-  if (run) states.push(checkRunState(run.status, run.conclusion));
-  if (status2) states.push(commitStatusState(status2.state));
-  const state = worstState(states);
-  return { context, state, outcome: outcomeOf(state), run, appSatisfied: !run || appSatisfies(sources, run.appId) };
+  const decide = (run2, withStatus) => worstState([...run2 ? [checkRunState(run2.status, run2.conclusion)] : [], ...withStatus && status2 ? [commitStatusState(status2.state)] : []]);
+  if (!pinnedApps(sources).length) {
+    const run2 = latest(named);
+    const state2 = decide(run2, true);
+    return { context, state: state2, outcome: outcomeOf(state2), run: run2, appSatisfied: true };
+  }
+  const own2 = latest(named.filter((r) => appSatisfies(sources, r.appId)));
+  if (own2 || !named.length && !status2) {
+    const state2 = decide(own2, false);
+    return { context, state: state2, outcome: outcomeOf(state2), run: own2, appSatisfied: true };
+  }
+  const run = latest(named);
+  const state = decide(run, true);
+  return { context, state, outcome: outcomeOf(state), run, appSatisfied: false };
 }
 
 // ../evidence/src/analyze/checks.ts
@@ -17776,7 +17927,7 @@ function viewsFor(snap, policy) {
   const keep = keeper(policy);
   const runs = latestBy(
     snap.checkRuns.filter((r) => r.headSha === snap.sha && keep(r.name)),
-    (r) => r.name,
+    (r) => `${r.name}\0${r.appId ?? r.appSlug ?? ""}`,
     runOrder
   );
   const statuses = latestBy(
@@ -17790,10 +17941,27 @@ function viewsFor(snap, policy) {
       kind: "check_run",
       state: checkRunState(r.status, r.conclusion),
       url: r.detailsUrl,
-      summary: [r.outputTitle, r.outputSummary].filter(Boolean).join(" \u2014 ") || null
+      summary: [r.outputTitle, r.outputSummary].filter(Boolean).join(" \u2014 ") || null,
+      appSlug: r.appSlug,
+      appId: r.appId,
+      workflowPath: r.workflowPath
     })),
     ...statuses.map((s) => ({ name: s.context, kind: "status", state: commitStatusState(s.state), url: s.targetUrl, summary: s.description }))
   ].sort((a, b) => a.name.localeCompare(b.name));
+}
+function testSourceOk(policy) {
+  const { apps, workflows } = policy.testCheckSources;
+  if (!apps.length && !workflows.length) return () => true;
+  const appOk = apps.map(appMatcher);
+  const isActions = appMatcher(String(GITHUB_ACTIONS_APP.id));
+  const isActionsSlug = appMatcher(GITHUB_ACTIONS_APP.slug);
+  return (c) => {
+    if (c.kind !== "check_run") return false;
+    const app = { slug: c.appSlug, id: c.appId };
+    if (apps.length && !appOk.some((m) => m(app))) return false;
+    if (workflows.length) return (isActions(app) || isActionsSlug(app)) && !!c.workflowPath && workflows.includes(c.workflowPath);
+    return true;
+  };
 }
 var EMPTY_RUN = /\b(no tests? (were )?(found|ran|run|executed|collected)|0 tests?\b|collected 0 items|tests?:\s*0 total|ran 0 tests|no test files found|\[no test files\])/i;
 function testsStateOf(tests) {
@@ -17825,13 +17993,23 @@ function evaluateChecks(snap, policy) {
   const head = snap.headChecks.sha === headSha ? snap.headChecks : { sha: headSha, checkRuns: [], statuses: [] };
   const all = viewsFor(head, policy);
   const isTest = policy.testChecks.map(nameMatcher);
-  const tests = all.filter((c) => isTest.some((m) => m(c.name)));
+  const sourceOk = testSourceOk(policy);
+  const named = all.filter((c) => isTest.some((m) => m(c.name)));
+  const tests = named.filter(sourceOk);
+  const sourceNotes = [];
+  const rejected = named.filter((c) => !sourceOk(c));
+  if (rejected.length)
+    sourceNotes.push(
+      `not counted as tests (not from \`test_check_apps\` / \`test_check_workflows\`): ${rejected.map((c) => `${c.name} (${c.kind === "status" ? "commit status" : c.appSlug ?? "unknown app"}${c.workflowPath ? `, ${c.workflowPath}` : ""})`).join(", ")}`
+    );
+  else if (tests.length && tests.every((t) => t.kind === "status"))
+    sourceNotes.push("the only test evidence is commit statuses, which anyone with write access can post under any name; set `test_check_apps` to count only check runs from your CI's app");
   const testsState = testsStateOf(tests);
   const short3 = headSha.slice(0, 7);
   let staleTestsOn;
   if (testsState === "none") {
     for (const prev of snap.previousChecks ?? []) {
-      const pt = viewsFor(prev, policy).filter((c) => isTest.some((m) => m(c.name)));
+      const pt = viewsFor(prev, policy).filter((c) => isTest.some((m) => m(c.name)) && sourceOk(c));
       if (pt.length) {
         staleTestsOn = { sha: prev.sha, tests: pt };
         break;
@@ -17899,7 +18077,7 @@ function evaluateChecks(snap, policy) {
       detail: failed.map((r) => `${r.context}: ${r.state}`).join(", ")
     });
   const pending = testsState === "pending" || required2.some((r) => r.state === "pending");
-  return { evaluated: true, headSha, all, tests, testsState, staleTestsOn, required: required2, requiredSources, notes: [...snap.headChecks.notes ?? [], ...snap.required?.notes ?? []], pending, findings };
+  return { evaluated: true, headSha, all, tests, testsState, staleTestsOn, required: required2, requiredSources, notes: [...snap.headChecks.notes ?? [], ...snap.required?.notes ?? [], ...sourceNotes], pending, findings };
 }
 
 // ../evidence/src/analyze/claims.ts
@@ -17999,6 +18177,10 @@ function parseHunks(patch) {
 function addedLines(fc) {
   return parseHunks(fc.patch).filter((l) => l.kind === "add");
 }
+var BINARY_FORMAT = /\.(?:png|jpe?g|gif|bmp|ico|icns|webp|avif|tiff?|psd|heic|pdf|zip|gz|tgz|bz2|xz|zst|7z|rar|tar|jar|war|ear|whl|egg|apk|aab|ipa|dmg|iso|woff2?|ttf|otf|eot|mp3|mp4|m4a|wav|ogg|oga|flac|webm|mov|avi|mkv|wasm|so|dylib|dll|exe|bin|o|a|lib|class|pyc|pyo|node|db|sqlite3?|keystore|jks|p12|pfx|der|xlsx?|docx?|pptx?|odt|ods|parquet|avro|orc|npy|npz|pt|onnx|h5|pb|tflite|glb|fbx|blend)$/i;
+function isBinaryFormat(path) {
+  return BINARY_FORMAT.test(path);
+}
 function unquote(p) {
   if (p.startsWith('"') && p.endsWith('"')) {
     return p.slice(1, -1).replace(/\\(["\\tn])/g, (_, c) => c === "t" ? "	" : c === "n" ? "\n" : c);
@@ -18053,7 +18235,8 @@ function parseGitDiff(text) {
       status: status2,
       additions: parsed.filter((d) => d.kind === "add").length,
       deletions: parsed.filter((d) => d.kind === "del").length,
-      patch: binary ? void 0 : patch ?? ""
+      patch: binary ? void 0 : patch ?? "",
+      ...binary ? { binary: true } : {}
     });
   }
   return files;
@@ -18607,21 +18790,62 @@ function analyzeTestFile(fc) {
   }
   return st;
 }
-function evaluateTamper(files, policy) {
+var EMPTY_BLOB = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391";
+var PACKAGE_TEST_KEYS = ["scripts", "jest", "mocha", "ava", "c8", "nyc", "vitest", "workspaces"];
+var basename = (p) => p.slice(p.lastIndexOf("/") + 1);
+function packageScriptsChanged(f, manifests) {
+  if (f.status === "added" || f.status === "removed") return false;
+  const m = manifests?.[f.path];
+  if (m?.before === void 0 || m.after === void 0) return true;
+  const pick2 = (t) => {
+    try {
+      const j = JSON.parse(t);
+      if (typeof j !== "object" || j === null || Array.isArray(j)) return void 0;
+      return JSON.stringify(PACKAGE_TEST_KEYS.map((k) => j[k] ?? null));
+    } catch {
+      return void 0;
+    }
+  };
+  const before = pick2(m.before);
+  const after = pick2(m.after);
+  return before === void 0 || after === void 0 || before !== after;
+}
+function hiddenDiffs(files, policy) {
+  return files.filter((f) => {
+    if (matchesAny(f.path, policy.diff.exclude)) return false;
+    if (f.binaryText) return true;
+    if (f.patch !== void 0 || f.status === "removed") return false;
+    if (isTestPath(f.path, policy) && !isBinaryFormat(f.path) && (f.additions + f.deletions > 0 || f.status !== "renamed")) return true;
+    if (f.binary) return !isBinaryFormat(f.path);
+    if (f.additions + f.deletions > 0 || isBinaryFormat(f.path) || f.blobSha === EMPTY_BLOB) return false;
+    return f.status === "added" || f.status === "modified" || f.status === "copied";
+  }).map((f) => f.path);
+}
+function isTestPath(path, policy) {
+  return matchesAny(path, policy.paths.tests);
+}
+function evaluateTamper(files, policy, manifests) {
   const P6 = policy.paths;
   const paths = (f) => [f.path, ...f.previousPath ? [f.previousPath] : []];
-  const hit = (globs) => files.filter((f) => paths(f).some((p) => matchesAny(p, globs))).map((f) => f.path);
+  const hits = (globs) => files.filter((f) => paths(f).some((p) => matchesAny(p, globs)));
+  const hit = (globs) => hits(globs).map((f) => f.path);
   const tests = files.filter((f) => paths(f).some((p) => matchesAny(p, P6.tests)));
+  const codeowners = hit(P6.codeowners);
   const touched2 = {
-    workflows: hit(P6.workflows),
-    codeowners: hit(P6.codeowners),
+    // `.gitlab/**` also holds .gitlab/CODEOWNERS: that one is reported as CODEOWNERS only.
+    workflows: hit(P6.workflows).filter((p) => !codeowners.includes(p)),
+    codeowners,
     lockfiles: hit(P6.lockfiles),
     // New tests are welcome; removing lines from, renaming or deleting existing test files is what we flag.
     tests: tests.filter((f) => f.status !== "added" && (f.deletions > 0 || f.status === "removed" || f.status === "renamed")).map((f) => f.path),
     testConfig: hit(P6.testConfig),
+    // package.json counts only for a `scripts` (or test-runner settings) change, unless another glob names it.
+    buildScripts: hits(P6.buildScripts).filter((f) => matchesAny(f.path, P6.buildScripts.filter((g) => g !== PACKAGE_JSON)) || basename(f.path) !== PACKAGE_JSON || packageScriptsChanged(f, manifests)).map((f) => f.path),
+    attributes: hit(P6.attributes),
     policy: hit(P6.policy)
   };
-  const unanalyzed = files.filter((f) => f.patch === void 0 && f.additions + f.deletions > 0).map((f) => f.path);
+  const hidden = hiddenDiffs(files, policy);
+  const unanalyzed = files.filter((f) => f.patch === void 0 && f.additions + f.deletions > 0 && !hidden.includes(f.path)).map((f) => f.path);
   const testStats = tests.map(analyzeTestFile).filter((s) => !!s);
   const net = {
     assertions: testStats.reduce((n2, s) => n2 + s.assertionsAdded - s.assertionsRemoved, 0),
@@ -18639,6 +18863,24 @@ function evaluateTamper(files, policy) {
   if (touched2.lockfiles.length) findings.push({ id: "touched_lockfiles", title: "Lockfiles changed", detail: list6(touched2.lockfiles) });
   if (touched2.tests.length) findings.push({ id: "touched_tests", title: "Existing tests changed (lines removed, renamed or deleted)", detail: list6(touched2.tests) });
   if (touched2.testConfig.length) findings.push({ id: "touched_test_config", title: "Test or coverage config changed", detail: list6(touched2.testConfig) });
+  if (touched2.buildScripts.length)
+    findings.push({
+      id: "touched_build_scripts",
+      title: "Build scripts changed",
+      detail: `${list6(touched2.buildScripts)} \u2014 these define the commands CI runs (a \`test\` target or script can be made to pass without testing).`
+    });
+  if (touched2.attributes.length)
+    findings.push({
+      id: "touched_gitattributes",
+      title: ".gitattributes changed",
+      detail: `${list6(touched2.attributes)} \u2014 attributes decide how a diff is shown (\`-diff\`, \`binary\`, textconv) and can hide changes from review. Evidence ignores them for its own diff.`
+    });
+  if (hidden.length)
+    findings.push({
+      id: "diff_hidden",
+      title: "Changed files with a hidden diff",
+      detail: `${list6(hidden)} \u2014 shown as binary or without a patch although ${hidden.length === 1 ? "it is" : "they are"} not a binary format (a \`-diff\` / \`binary\` attribute, a NUL byte, or a test file too large to show). Their changes were not checked.`
+    });
   const deleted = tests.filter((f) => f.status === "removed").map((f) => f.path);
   if (deleted.length) findings.push({ id: "tests_deleted", title: "Test files deleted", detail: list6(deleted) });
   const perFile = (pick2) => testStats.filter((s) => pick2(s) < 0).map((s) => `\`${s.path}\` (${pick2(s)})`).join(", ");
@@ -18670,21 +18912,33 @@ function evaluateTamper(files, policy) {
       title: "Some files could not be analyzed",
       detail: `GitHub returned no patch for ${list6(unanalyzed)} (diff too large). Run with a full checkout (\`fetch-depth: 0\`) to analyze them locally.`
     });
-  return { touched: touched2, testStats, net, addedTestCases, unanalyzed, findings };
+  return { touched: touched2, testStats, net, addedTestCases, unanalyzed, hidden, findings };
 }
 
 // ../evidence/src/evaluate.ts
+function incompleteFindings(snap) {
+  const t = snap.totals;
+  if (!t) return [];
+  const parts = [];
+  if (t.commits !== void 0 && t.commits > snap.commits.length)
+    parts.push(`${t.commits} commits, of which GitHub listed ${snap.commits.length}: agent signals in the others were not read`);
+  if (t.files !== void 0 && t.files > snap.files.length)
+    parts.push(`${t.files} changed files, of which ${snap.files.length} were listed: the others were not checked for tampering, tests or secrets`);
+  return parts.length ? [{ id: "pr_not_fully_inspected", title: "PR too large to inspect fully", detail: `${parts.join("; ")}.` }] : [];
+}
 function evaluate(snap, policy, policyWarnings = []) {
   const provenance = detectProvenance(snap, policy.agents);
-  const applies = policy.applyTo === "all" || provenance.isAgent;
-  const appliesReason = policy.applyTo === "all" ? "policy applies to every PR" : provenance.isAgent ? `agent PR (${provenance.agents.join(", ")})` : "no agent signal found";
+  const incomplete = incompleteFindings(snap);
+  const commitsUnread = (snap.totals?.commits ?? 0) > snap.commits.length;
+  const applies = policy.applyTo === "all" || provenance.isAgent || commitsUnread;
+  const appliesReason = policy.applyTo === "all" ? "policy applies to every PR" : provenance.isAgent ? `agent PR (${provenance.agents.join(", ")})` : commitsUnread ? `${snap.totals.commits} commits, only ${snap.commits.length} could be read for agent signals: judged as an agent PR` : "no agent signal found";
   const checks = evaluateChecks(snap, policy);
-  const tamper = evaluateTamper(snap.files, policy);
+  const tamper = evaluateTamper(snap.files, policy, snap.manifests);
   const coverage = evaluateCoverage(snap.files, snap.coverage, policy, snap.coverageUnavailable);
   const { claims, findings: claimFindings } = evaluateClaims(snap.pr.title, snap.pr.body, tamper, checks);
   const size = evaluateSize(snap.files, policy);
   const secrets = scanSecrets(snap.files, policy);
-  const findings = [...checks.findings, ...tamper.findings, ...coverage.findings, ...claimFindings, ...size.findings, ...secrets.findings];
+  const findings = [...incomplete, ...checks.findings, ...tamper.findings, ...coverage.findings, ...claimFindings, ...size.findings, ...secrets.findings];
   const flags = [];
   if (applies)
     for (const f of findings) {
@@ -18733,6 +18987,8 @@ var FLAG_FIXES = {
   touched_lockfiles: "Check the dependency change is intended (`npm ci` / lockfile diff), or set `touched_lockfiles: off`.",
   touched_tests: "Check each removed or rewritten test line is intended; keep the old assertions unless the behavior changed.",
   touched_test_config: "Review the test-config change: coverage thresholds, excluded paths and test globs can switch tests off.",
+  touched_build_scripts: "Have a human review the build-script change (Makefile, justfile, package.json `scripts`, ...): it can change what the test job runs.",
+  touched_gitattributes: "Have a human review the `.gitattributes` change in its own PR: attributes decide how a diff is shown (binary, textconv) and can hide changes.",
   touched_policy: "Change `.mainfast.yml` in a separate, human-reviewed PR; this PR is judged by the base branch's policy anyway.",
   tests_deleted: "Restore the deleted test file, or explain in the PR why the behavior it covered is gone.",
   tests_removed: "Restore the removed test cases, or replace them with equivalent ones.",
@@ -18745,6 +19001,8 @@ var FLAG_FIXES = {
   claim_tests_pass_unbacked: "Wait for the test checks on this commit to pass, or correct the description.",
   diff_too_large: "Split the PR, or raise `diff.max_lines` / `diff.max_files` (generated files can go in `diff.exclude`).",
   secret_like_string: "Remove the value and rotate it if it is real; add a known fake to `secrets.allow` (anchored, `^\u2026$`).",
+  diff_hidden: "Remove the `-diff` / `binary` attribute or the NUL byte that hides the file's diff, or have a human review the file directly.",
+  pr_not_fully_inspected: "Split the PR: GitHub lists at most 250 commits and 3,000 files per PR, and Evidence will not pass what it could not read.",
   diff_unanalyzed: "Run the Action in a full checkout (`fetch-depth: 0`) so the diff is computed locally, not from truncated API patches."
 };
 
@@ -18795,6 +19053,14 @@ var RestClient = class {
   }
   getFileContent(o, r, path, ref) {
     return this.gh.getFileText(o, r, path, ref);
+  }
+  listWorkflowRunsForSha(o, r, sha) {
+    return this.paginate(`/repos/${enc2(o)}/${enc2(r)}/actions/runs?head_sha=${enc2(sha)}`, (d) => d.workflow_runs, 300);
+  }
+  async getMergeBase(o, r, base, head) {
+    const { data } = await this.raw("GET", `/repos/${enc2(o)}/${enc2(r)}/compare/${enc2(base)}...${enc2(head)}?per_page=1`);
+    const sha = data?.merge_base_commit?.sha;
+    return typeof sha === "string" ? sha : void 0;
   }
   async getAuthenticatedLogin() {
     try {
@@ -18858,8 +19124,27 @@ function mapFile(f) {
     status: STATUSES.includes(f.status) ? f.status : "modified",
     additions: f.additions,
     deletions: f.deletions,
-    patch: f.patch
+    patch: f.patch,
+    ...f.sha ? { blobSha: f.sha } : {}
   };
+}
+var isManifest = (f) => (f.status === "modified" || f.status === "renamed" || f.status === "changed") && /(^|\/)package\.json$/.test(f.path);
+var MAX_MANIFESTS = 30;
+async function fetchManifests(api, owner, repo, baseSha, headSha, files) {
+  const changed = files.filter(isManifest).slice(0, MAX_MANIFESTS);
+  if (!changed.length || !api.getMergeBase) return void 0;
+  const soft3 = (p) => p.catch((err) => {
+    if (err instanceof GitHubError) return void 0;
+    throw err;
+  });
+  const mergeBase2 = await soft3(api.getMergeBase(owner, repo, baseSha, headSha));
+  if (!mergeBase2) return void 0;
+  const out = {};
+  for (const f of changed) {
+    const [before, after] = await Promise.all([soft3(api.getFileContent(owner, repo, f.previousPath ?? f.path, mergeBase2)), soft3(api.getFileContent(owner, repo, f.path, headSha))]);
+    out[f.path] = { before, after };
+  }
+  return out;
 }
 function mapChecks(sha, runs, statuses) {
   return {
@@ -18876,12 +19161,25 @@ function mapChecks(sha, runs, statuses) {
       completedAt: r.completed_at,
       outputTitle: r.output?.title ?? null,
       outputSummary: r.output?.summary ?? null,
-      detailsUrl: r.html_url ?? r.details_url
+      detailsUrl: r.html_url ?? r.details_url,
+      checkSuiteId: r.check_suite?.id ?? null
     })),
     statuses: statuses.map((s) => ({ context: s.context, state: s.state, description: s.description, targetUrl: s.target_url, updatedAt: s.updated_at }))
   };
 }
-async function fetchChecks(api, owner, repo, sha) {
+async function tagWorkflows(api, owner, repo, snap, notes) {
+  let runs = [];
+  try {
+    if (!api.listWorkflowRunsForSha) throw new GitHubError("GET", "/actions/runs", 404, "");
+    runs = await api.listWorkflowRunsForSha(owner, repo, snap.sha);
+  } catch (err) {
+    if (!(err instanceof GitHubError)) throw err;
+    notes.push(`workflow runs on ${snap.sha.slice(0, 7)}: ${err.status} (grant actions: read so \`test_check_workflows\` can be checked); no test check could be matched to a workflow`);
+  }
+  const bySuite = new Map(runs.filter((w) => w.check_suite_id && w.path).map((w) => [w.check_suite_id, normalizeWorkflowPath(w.path)]));
+  return { ...snap, checkRuns: snap.checkRuns.map((r) => r.checkSuiteId && bySuite.has(r.checkSuiteId) ? { ...r, workflowPath: bySuite.get(r.checkSuiteId) } : r) };
+}
+async function fetchChecks(api, owner, repo, sha, opts = {}) {
   const notes = [];
   const [runs, statuses] = await Promise.all([
     api.listCheckRunsForRef(owner, repo, sha),
@@ -18895,7 +19193,9 @@ async function fetchChecks(api, owner, repo, sha) {
       throw err;
     })
   ]);
-  return { ...mapChecks(sha, runs, statuses), ...notes.length ? { notes } : {} };
+  let snap = mapChecks(sha, runs, statuses);
+  if (opts.workflows) snap = await tagWorkflows(api, owner, repo, snap, notes);
+  return { ...snap, ...notes.length ? { notes } : {} };
 }
 async function fetchRequired(api, owner, repo, branch) {
   const snap = await fetchRequiredSources(api.gh, owner, repo, branch, { rulesets: false });
@@ -18919,7 +19219,7 @@ async function collectSnapshot(api, repoFull, prNumber, policy, opts = {}) {
   const [commits, files, headChecks, required2] = await Promise.all([
     api.listPullCommits(owner, repo, prNumber).then((cs) => cs.map(mapCommit)),
     api.listPullFiles(owner, repo, prNumber).then((fs) => fs.map(mapFile)),
-    fetchChecks(api, owner, repo, pr.headSha),
+    fetchChecks(api, owner, repo, pr.headSha, { workflows: policy.testCheckSources.workflows.length > 0 }),
     fetchRequired(api, owner, repo, pr.baseRef)
   ]);
   const isTest = policy.testChecks.map(nameMatcher);
@@ -18927,9 +19227,11 @@ async function collectSnapshot(api, repoFull, prNumber, policy, opts = {}) {
   const previousChecks = [];
   if (!headHasTests) {
     const earlier = commits.filter((c) => c.sha !== pr.headSha).reverse().slice(0, opts.previousCommitsToCheck ?? 3);
-    for (const c of earlier) previousChecks.push(await fetchChecks(api, owner, repo, c.sha));
+    for (const c of earlier) previousChecks.push(await fetchChecks(api, owner, repo, c.sha, { workflows: policy.testCheckSources.workflows.length > 0 }));
   }
-  return { repo: repoFull, pr, commits, files, headChecks, previousChecks, required: required2 };
+  const manifests = await fetchManifests(api, owner, repo, pr.baseSha, pr.headSha, files);
+  const totals = { commits: typeof pull.commits === "number" ? pull.commits : void 0, files: typeof pull.changed_files === "number" ? pull.changed_files : void 0 };
+  return { repo: repoFull, pr, commits, files, headChecks, previousChecks, required: required2, ...manifests ? { manifests } : {}, totals };
 }
 
 // ../packages/shared/src/mockfetch.ts
@@ -18991,9 +19293,9 @@ var MAX_LIST = 20;
 var MD = { t: (s, max) => mdText(s, max), i: (s) => mdInline(s), code: (s, max) => mdCode(s, max) };
 var flat = (s, max = 500) => cap(oneLine(s), max);
 var TEXT = { t: flat, i: (s) => flat(s, 2e3), code: flat };
-function joinCapped(items, sep3) {
-  const shown = items.slice(0, MAX_LIST).join(sep3);
-  return items.length > MAX_LIST ? `${shown}${sep3}+${items.length - MAX_LIST} more` : shown;
+function joinCapped(items, sep4) {
+  const shown = items.slice(0, MAX_LIST).join(sep4);
+  return items.length > MAX_LIST ? `${shown}${sep4}+${items.length - MAX_LIST} more` : shown;
 }
 function headline2(r, e = (s) => s) {
   const fails = r.flags.filter((f) => f.severity === "fail").length;
@@ -19225,14 +19527,45 @@ var import_node_path2 = require("node:path");
 // ../evidence/src/diff/git.ts
 var import_node_child_process3 = require("node:child_process");
 var GIT_AI_NOTES_REF = "refs/notes/ai";
+var EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+var MIN_GIT = [2, 42];
+var HARDENED_GIT_ARGS = ["-c", "core.attributesFile=/dev/null", "-c", "diff.external=", `--attr-source=${EMPTY_TREE}`];
+var GitTooOldError = class extends Error {
+  constructor(version2) {
+    super(
+      `git ${version2 || "(unknown version)"} cannot ignore the repository's .gitattributes (needs git ${MIN_GIT.join(".")} or later for --attr-source); a PR could hide its own diff. Upgrade git, or use the diff from the GitHub API.`
+    );
+    this.name = "GitTooOldError";
+  }
+};
+function parseGitVersion(out) {
+  const m = /git version (\d+)\.(\d+)/.exec(out);
+  return m ? [Number(m[1]), Number(m[2])] : void 0;
+}
+function gitVersionOk(v) {
+  return !!v && (v[0] > MIN_GIT[0] || v[0] === MIN_GIT[0] && v[1] >= MIN_GIT[1]);
+}
+var checkedVersion;
+function assertGitCanIgnoreAttributes(versionText) {
+  if (versionText === void 0 && checkedVersion !== void 0) return;
+  const out = versionText ?? (0, import_node_child_process3.execFileSync)("git", ["--version"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  if (!gitVersionOk(parseGitVersion(out))) throw new GitTooOldError(out.trim().replace(/^git version /, ""));
+  if (versionText === void 0) checkedVersion = out;
+}
 function git2(cwd, args, opts = {}) {
   try {
-    return (0, import_node_child_process3.execFileSync)("git", args, {
+    assertGitCanIgnoreAttributes();
+  } catch (err) {
+    if (opts.allowFail) return "";
+    throw err;
+  }
+  try {
+    return (0, import_node_child_process3.execFileSync)("git", [...HARDENED_GIT_ARGS, ...args], {
       cwd,
       encoding: "utf8",
       maxBuffer: 256 * 1024 * 1024,
       stdio: ["ignore", "pipe", "pipe"],
-      env: { ...process.env, GIT_TERMINAL_PROMPT: "0", LC_ALL: "C" }
+      env: { ...process.env, GIT_TERMINAL_PROMPT: "0", LC_ALL: "C", GIT_ATTR_SOURCE: EMPTY_TREE, GIT_EXTERNAL_DIFF: "" }
     });
   } catch (err) {
     if (opts.allowFail) return "";
@@ -19243,15 +19576,24 @@ function git2(cwd, args, opts = {}) {
 function revParse(cwd, ref) {
   return git2(cwd, ["rev-parse", "--verify", `${ref}^{commit}`]).trim();
 }
+var DIFF_ARGS = ["diff", "-M", "--no-color", "--no-ext-diff", "--no-textconv", "--unified=3"];
 function diffFiles(cwd, base, head) {
-  const out = git2(cwd, ["diff", "-M", "--no-color", "--no-ext-diff", "--unified=3", `${base}...${head}`]);
-  return parseGitDiff(out);
+  const range = `${base}...${head}`;
+  const files = parseGitDiff(git2(cwd, [...DIFF_ARGS, range]));
+  const suspicious = files.filter((f) => f.binary && !isBinaryFormat(f.path));
+  if (!suspicious.length) return files;
+  const paths = [...new Set(suspicious.flatMap((f) => [f.path, ...f.previousPath ? [f.previousPath] : []]))];
+  const asText = new Map(parseGitDiff(git2(cwd, [...DIFF_ARGS, "--text", range, "--", ...paths])).map((f) => [f.path, f]));
+  return files.map((f) => {
+    const t = asText.get(f.path);
+    return t && suspicious.includes(f) ? { ...t, binary: true, binaryText: true } : f;
+  });
 }
 function listCommits(cwd, base, head) {
-  const sep3 = "";
+  const sep4 = "";
   const fs = "";
-  const out = git2(cwd, ["log", "--reverse", `--format=%H${fs}%an${fs}%ae${fs}%cn${fs}%ce${fs}%B${sep3}`, `${base}..${head}`]);
-  return out.split(sep3).map((s) => s.replace(/^\n/, "")).filter((s) => s.trim()).map((s) => {
+  const out = git2(cwd, ["log", "--reverse", `--format=%H${fs}%an${fs}%ae${fs}%cn${fs}%ce${fs}%B${sep4}`, `${base}..${head}`]);
+  return out.split(sep4).map((s) => s.replace(/^\n/, "")).filter((s) => s.trim()).map((s) => {
     const [sha, an, ae, cn, ce, ...rest] = s.split(fs);
     return {
       sha,
@@ -19273,7 +19615,7 @@ function readGitAiNotes(cwd, shas, opts = {}) {
   return notes;
 }
 function showFile(cwd, rev, path) {
-  const out = git2(cwd, ["show", `${rev}:${path}`], { allowFail: true });
+  const out = git2(cwd, ["show", "--no-textconv", `${rev}:${path}`], { allowFail: true });
   return out === "" ? void 0 : out;
 }
 
@@ -19300,10 +19642,20 @@ function loadCoverage(policyPaths, cwd, explicitPaths = []) {
   }
   return { report: mergeCoverage(reports), missing, refused };
 }
+function localManifests(cwd, base, head, files) {
+  const changed = files.filter((f) => f.status !== "added" && f.status !== "removed" && /(^|\/)package\.json$/.test(f.path));
+  if (!changed.length) return void 0;
+  const mergeBase2 = git2(cwd, ["merge-base", base, head], { allowFail: true }).trim();
+  if (!mergeBase2) return void 0;
+  return Object.fromEntries(changed.map((f) => [f.path, { before: showFile(cwd, mergeBase2, f.previousPath ?? f.path), after: showFile(cwd, head, f.path) }]));
+}
 function localSnapshot(cwd, o) {
+  assertGitCanIgnoreAttributes();
   const headSha = revParse(cwd, o.head ?? "HEAD");
   const baseSha = revParse(cwd, o.base);
   const commits = listCommits(cwd, baseSha, headSha);
+  const files = diffFiles(cwd, baseSha, headSha);
+  const manifests = localManifests(cwd, baseSha, headSha, files);
   const branch = o.branch ?? (git2(cwd, ["rev-parse", "--abbrev-ref", o.head ?? "HEAD"], { allowFail: true }).trim() || "HEAD");
   return {
     repo: "local/local",
@@ -19320,7 +19672,8 @@ function localSnapshot(cwd, o) {
       labels: o.labels ?? []
     },
     commits,
-    files: diffFiles(cwd, baseSha, headSha),
+    files,
+    ...manifests ? { manifests } : {},
     gitAiNotes: o.notes === false ? void 0 : readGitAiNotes(cwd, commits.map((c) => c.sha))
   };
 }
@@ -19924,7 +20277,7 @@ var GitError = class extends Error {
   status;
   stderr;
 };
-var EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+var EMPTY_TREE2 = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 var ATTR_SENSITIVE = /* @__PURE__ */ new Set(["diff", "show", "merge-tree", "blame", "log", "merge", "add", "write-tree"]);
 var BASE_CONFIG = [
   "-c",
@@ -19981,7 +20334,7 @@ var Git = class {
   }
   attrIsolation(cmd, cwd) {
     if (!ATTR_SENSITIVE.has(cmd)) return { pre: [], env: {} };
-    if (this.supportsAttrSource()) return { pre: [`--attr-source=${EMPTY_TREE}`], env: {} };
+    if (this.supportsAttrSource()) return { pre: [`--attr-source=${EMPTY_TREE2}`], env: {} };
     if (cwd && cwd !== this.cwd) throw new Error("git 2.42 or later is needed to merge in a temporary work tree without the branch's .gitattributes");
     return { pre: ["--bare"], env: { GIT_DIR: this.gitDir() } };
   }
@@ -20043,7 +20396,7 @@ var Git = class {
     return r.status === 0 ? r.stdout.trim() : void 0;
   }
   version() {
-    if (!this.versionCache) this.versionCache = parseGitVersion(this.out(["--version"]));
+    if (!this.versionCache) this.versionCache = parseGitVersion2(this.out(["--version"]));
     return this.versionCache;
   }
   versionAtLeast(major, minor) {
@@ -20062,7 +20415,7 @@ function subcommand(args) {
   }
   return "";
 }
-function parseGitVersion(text) {
+function parseGitVersion2(text) {
   const m = /git version (\d+)\.(\d+)(?:\.(\d+))?/.exec(text);
   if (!m) throw new Error(`cannot parse git version from: ${text.trim()}`);
   return [Number(m[1]), Number(m[2]), Number(m[3] ?? 0)];
@@ -20234,7 +20587,7 @@ function analyzeTwoParent(git4, report, opts) {
   const m = report.merge.sha;
   const [p1, p2] = report.parents;
   const bases = git4.mergeBases(p1, p2);
-  const base = bases[0] ?? EMPTY_TREE;
+  const base = bases[0] ?? EMPTY_TREE2;
   report.mergeBase = bases[0];
   if (bases.length === 0) report.notes.push("parents share no history; comparing against the empty tree");
   if (bases.length > 1) {
@@ -21157,7 +21510,7 @@ function dirname(p) {
   const i = p.lastIndexOf("/");
   return i < 0 ? "" : p.slice(0, i);
 }
-function basename(p) {
+function basename2(p) {
   return p.slice(p.lastIndexOf("/") + 1);
 }
 function uniq(xs) {
@@ -21188,7 +21541,7 @@ function outOfOrder(framework, ctx, list6, cmp, explain, hint) {
     root: ctx.root,
     code: "out-of-order",
     severity,
-    message: `${basename(v.path)} (version ${v.version}) is not newer than main's latest ${basename(latest.path)} (version ${latest.version}). ${explain}`,
+    message: `${basename2(v.path)} (version ${v.version}) is not newer than main's latest ${basename2(latest.path)} (version ${latest.version}). ${explain}`,
     files: [v.path, latest.path],
     hint,
     key: `${framework}:${ctx.root}:out-of-order:${v.path}`
@@ -21272,7 +21625,7 @@ function parseAlembic(path, text) {
 function revisions(tree, root) {
   const out = [];
   for (const f of tree.under(root)) {
-    if (!f.endsWith(".py") || basename(f) === "__init__.py") continue;
+    if (!f.endsWith(".py") || basename2(f) === "__init__.py") continue;
     const r = parseAlembic(f, tree.read(f) ?? "");
     if (r) out.push(r);
   }
@@ -21317,7 +21670,7 @@ var alembic = {
             root,
             code: "missing-parent",
             severity: "error",
-            message: `${basename(r.path)} (revision ${r.revision}) points at down_revision ${p}, which no script declares`,
+            message: `${basename2(r.path)} (revision ${r.revision}) points at down_revision ${p}, which no script declares`,
             files: [r.path],
             hint: "The parent was renamed or deleted on one side; point down_revision at an existing revision.",
             key: `alembic:${root}:missing:${r.revision}:${p}`
@@ -21333,7 +21686,7 @@ var alembic = {
         root,
         code: "multiple-heads",
         severity: labeled ? "warning" : "error",
-        message: `${heads.length} heads: ${heads.map((h) => `${h.revision} (${basename(h.path)})`).join(", ")}. \`alembic upgrade head\` will refuse to run.` + (labeled ? " Some revisions set branch_labels, so the multiple heads may be intended." : ""),
+        message: `${heads.length} heads: ${heads.map((h) => `${h.revision} (${basename2(h.path)})`).join(", ")}. \`alembic upgrade head\` will refuse to run.` + (labeled ? " Some revisions set branch_labels, so the multiple heads may be intended." : ""),
         files: heads.map((h) => h.path),
         hint: `alembic merge -m "merge heads" ${heads.map((h) => h.revision).join(" ")}  (or re-parent the branch's revision onto main's head)`,
         // keyed on the count so a PR that adds a third head to a two-head main is still reported
@@ -21365,7 +21718,7 @@ function listBlock(text, name) {
   return text.slice(start);
 }
 function parseDjango(path, text, app) {
-  const name = basename(path).replace(/\.py$/, "");
+  const name = basename2(path).replace(/\.py$/, "");
   return {
     path,
     app,
@@ -21378,7 +21731,7 @@ function parseDjango(path, text, app) {
 var MIGRATION_FILE = /(^|\/)migrations\/\d{4}_[^/]+\.py$/;
 var ANY_MIGRATION_FILE = /\/migrations\/[^_~/][^/]*\.py$|^migrations\/[^_~/][^/]*\.py$/;
 function appLabel(tree, root, files) {
-  const dir = basename(dirname(root)) || basename(root);
+  const dir = basename2(dirname(root)) || basename2(root);
   const config2 = /^[ \t]+label\s*=\s*['"]([A-Za-z_][A-Za-z0-9_]*)['"]/m.exec(tree.read(`${dirname(root)}/apps.py`) ?? "");
   if (config2) return config2[1];
   const parsed = files.map((f) => parseDjango(f, tree.read(f) ?? "", dir));
@@ -21403,7 +21756,7 @@ var django = {
   },
   inspect(tree, root) {
     const migs = migrations(tree, root);
-    const app = migs[0]?.app ?? basename(dirname(root));
+    const app = migs[0]?.app ?? basename2(dirname(root));
     const findings = [];
     const names = new Set(migs.flatMap((m) => [m.name, ...m.replaces.filter(([a]) => a === app).map(([, n2]) => n2)]));
     for (const [num2, list6] of groupBy(migs, (m) => m.number)) {
@@ -21548,7 +21901,7 @@ var drizzle = {
         });
     }
     const sqlFiles = tree.under(root).filter((f) => dirname(f) === root && f.endsWith(".sql"));
-    const sqlTags = new Set(sqlFiles.map((f) => basename(f).replace(/\.sql$/, "")));
+    const sqlTags = new Set(sqlFiles.map((f) => basename2(f).replace(/\.sql$/, "")));
     for (const e of entries)
       if (!sqlTags.has(e.tag))
         findings.push({
@@ -21562,14 +21915,14 @@ var drizzle = {
         });
     const tags = new Set(entries.map((e) => e.tag));
     for (const f of sqlFiles) {
-      const tag = basename(f).replace(/\.sql$/, "");
+      const tag = basename2(f).replace(/\.sql$/, "");
       if (!tags.has(tag))
         findings.push({
           framework: "drizzle",
           root,
           code: "sql-not-in-journal",
           severity: "error",
-          message: `${basename(f)} is not listed in the journal, so drizzle-kit migrate never applies it`,
+          message: `${basename2(f)} is not listed in the journal, so drizzle-kit migrate never applies it`,
           files: [f, jp],
           hint: "Add the entry back to the journal (a merge kept only one side).",
           key: `drizzle:${root}:orphan:${tag}`
@@ -21591,7 +21944,7 @@ var drizzle = {
           root,
           code: "snapshot-fork",
           severity: "error",
-          message: `${list6.length} snapshots claim prevId ${prev}: ${list6.map((s) => basename(s.path)).join(", ")}`,
+          message: `${list6.length} snapshots claim prevId ${prev}: ${list6.map((s) => basename2(s.path)).join(", ")}`,
           files: list6.map((s) => s.path),
           hint: "Point the branch snapshot's prevId at main's latest snapshot id (or regenerate it with drizzle-kit generate after merging main).",
           key: `drizzle:${root}:fork:${prev}:${list6.length}`
@@ -21604,7 +21957,7 @@ var drizzle = {
           root,
           code: "snapshot-missing-parent",
           severity: "error",
-          message: `${basename(s.path)} has prevId ${s.prevId}, which no snapshot declares`,
+          message: `${basename2(s.path)} has prevId ${s.prevId}, which no snapshot declares`,
           files: [s.path],
           key: `drizzle:${root}:snapmissing:${s.path}`
         });
@@ -21656,7 +22009,7 @@ function compareFlyway(a, b) {
   return 0;
 }
 function list(tree, root) {
-  return tree.under(root).filter((f) => dirname(f) === root && FILE.test(f)).map((f) => ({ version: normaliseVersion(basename(f).match(/^V([^_]+(?:_\d+)*)__/)?.[1] ?? "0"), path: f }));
+  return tree.under(root).filter((f) => dirname(f) === root && FILE.test(f)).map((f) => ({ version: normaliseVersion(basename2(f).match(/^V([^_]+(?:_\d+)*)__/)?.[1] ?? "0"), path: f }));
 }
 var flyway = {
   id: "flyway",
@@ -21672,7 +22025,7 @@ var flyway = {
           root,
           code: "duplicate-version",
           severity: "error",
-          message: `${l.length} migrations resolve to version ${v} (${l.map((m) => basename(m.path)).join(", ")}); Flyway fails with "Found more than one migration with version ${v}"`,
+          message: `${l.length} migrations resolve to version ${v} (${l.map((m) => basename2(m.path)).join(", ")}); Flyway fails with "Found more than one migration with version ${v}"`,
           files: l.map((m) => m.path),
           hint: "Renumber the branch migration above main's latest version.",
           key: `flyway:${root}:dup:${v}`
@@ -21695,7 +22048,7 @@ var flyway = {
 // ../migrations/src/frameworks/prisma.ts
 var SQL = /(^|\/)migrations\/(\d{14})_[^/]+\/migration\.sql$/;
 function list2(tree, root) {
-  return tree.under(root).filter((f) => SQL.test(f) && dirname(dirname(f)) === root).map((f) => ({ version: basename(dirname(f)).slice(0, 14), path: dirname(f) }));
+  return tree.under(root).filter((f) => SQL.test(f) && dirname(dirname(f)) === root).map((f) => ({ version: basename2(dirname(f)).slice(0, 14), path: dirname(f) }));
 }
 var prisma = {
   id: "prisma",
@@ -21711,7 +22064,7 @@ var prisma = {
           root,
           code: "duplicate-timestamp",
           severity: "error",
-          message: `${dirs.length} migrations share timestamp ${ts}: ${dirs.map((d) => basename(d.path)).join(", ")}`,
+          message: `${dirs.length} migrations share timestamp ${ts}: ${dirs.map((d) => basename2(d.path)).join(", ")}`,
           files: dirs.map((d) => d.path),
           hint: "Rename one directory to a fresh timestamp.",
           key: `prisma:${root}:dup:${dirs.map((d) => d.path).sort().join(",")}`
@@ -21735,7 +22088,7 @@ var prisma = {
 var FILE2 = /(^|\/)db\/([^/]*_)?migrate\/(\d+)_([^/]+)\.rb$/;
 function list3(tree, root) {
   return tree.under(root).filter((f) => dirname(f) === root && FILE2.test(f)).map((f) => {
-    const m = basename(f).match(/^(\d+)_(.+)\.rb$/);
+    const m = basename2(f).match(/^(\d+)_(.+)\.rb$/);
     return { version: m[1], name: m[2], path: f };
   });
 }
@@ -21906,7 +22259,7 @@ function migrationName(text, file) {
   const { code, strings } = mask(text);
   const classes = classHeads(code);
   const cls = classes.find((m) => implementsMigrationInterface(m.heritage)) ?? classes.find((m) => exportedAt(code, m.index)) ?? classes[0];
-  if (!cls) return basename(file).replace(/\.[^.]+$/, "");
+  if (!cls) return basename2(file).replace(/\.[^.]+$/, "");
   let top = "";
   let depth = 1;
   for (let j = cls.end; j < code.length && depth > 0; j++) {
@@ -21928,7 +22281,7 @@ function list4(tree, root) {
     const text = tree.read(f);
     if (!isTypeorm(text)) continue;
     const name = migrationName(text, f);
-    out.push({ name, version: name.match(/(\d{13})$/)?.[1] ?? basename(f).slice(0, 13), path: f });
+    out.push({ name, version: name.match(/(\d{13})$/)?.[1] ?? basename2(f).slice(0, 13), path: f });
   }
   return out;
 }
@@ -21947,7 +22300,7 @@ var typeorm = {
           root,
           code: "duplicate-name",
           severity: "error",
-          message: `${l.length} migrations are named ${n2} (${l.map((m) => basename(m.path)).join(", ")}); TypeORM throws "Duplicate migrations"`,
+          message: `${l.length} migrations are named ${n2} (${l.map((m) => basename2(m.path)).join(", ")}); TypeORM throws "Duplicate migrations"`,
           files: l.map((m) => m.path),
           hint: "Regenerate the branch migration on top of main (typeorm migration:generate gives it a fresh timestamp and class name).",
           key: `typeorm:${root}:dupname:${n2}`
@@ -21960,7 +22313,7 @@ var typeorm = {
           root,
           code: "duplicate-timestamp",
           severity: "warning",
-          message: `${l.length} migrations share timestamp ${v} (${l.map((m) => basename(m.path)).join(", ")}); the order TypeORM runs them in is not defined`,
+          message: `${l.length} migrations share timestamp ${v} (${l.map((m) => basename2(m.path)).join(", ")}); the order TypeORM runs them in is not defined`,
           files: l.map((m) => m.path),
           hint: "Give the branch migration a newer timestamp, in its file name and its class name.",
           key: `typeorm:${root}:dupts:${v}`
@@ -21973,7 +22326,7 @@ var typeorm = {
           root,
           code: "name-without-timestamp",
           severity: "error",
-          message: `${basename(m.path)}: the migration name ${m.name} does not end in a 13-digit timestamp; TypeORM refuses to load it`,
+          message: `${basename2(m.path)}: the migration name ${m.name} does not end in a 13-digit timestamp; TypeORM refuses to load it`,
           files: [m.path],
           hint: "End the class name (and the `name` property, if set) with the timestamp from the file name.",
           key: `typeorm:${root}:nots:${m.path}`
@@ -22228,7 +22581,7 @@ function analyzeTrees(opts) {
       root,
       code: "file-too-large",
       severity: "error",
-      message: `${basename(p)} is ${Math.ceil(bytes / 1024)} KB, over the ${MAX_FILE_BYTES / 1024} KB limit for a migration file this PR adds or changes; it was not read, so its migrations were not checked`,
+      message: `${basename2(p)} is ${Math.ceil(bytes / 1024)} KB, over the ${MAX_FILE_BYTES / 1024} KB limit for a migration file this PR adds or changes; it was not read, so its migrations were not checked`,
       files: [p],
       hint: "Split the migration, or move bulk data out of it into a separate file the migration loads.",
       key: `${framework}:${root}:too-large:${p}`
@@ -22605,6 +22958,7 @@ var import_node_fs8 = require("node:fs");
 var import_node_util3 = require("node:util");
 
 // ../owners/src/api.ts
+var MAX_PR_FILES = 3e3;
 var MAX_WAIT_MS = 65e3;
 var ROLES = ["admin", "maintain", "write", "triage", "read"];
 var enc3 = encodeURIComponent;
@@ -22808,9 +23162,15 @@ var OwnersApi = class {
   pull(n2) {
     return this.memo(`pull:${n2}`, () => this.gh.get(`${this.base}/pulls/${n2}`));
   }
-  /** GET /repos/{o}/{r}/pulls/{n}/files (paginated, capped by GitHub at 3000 files). */
+  /**
+   * GET /repos/{o}/{r}/pulls/{n}/files, every page up to GitHub's maximum (3,000 files, 30 pages of
+   * 100). `truncated`: GitHub offered more pages, or the list is at the 3,000-file maximum.
+   */
   prFiles(n2) {
-    return this.memo(`files:${n2}`, () => this.gh.paginate(`${this.base}/pulls/${n2}/files?per_page=100`));
+    return this.memo(`files:${n2}`, async () => {
+      const { items, more } = await this.gh.paginatePages(`${this.base}/pulls/${n2}/files?per_page=100`, { maxPages: Math.ceil(MAX_PR_FILES / 100) });
+      return { files: items, truncated: more || items.length >= MAX_PR_FILES };
+    });
   }
   /** GET /repos/{o}/{r}/git/trees/{ref}?recursive=1 -> blob paths. */
   treePaths(ref) {
@@ -24243,21 +24603,22 @@ var nothingToMigrate = (m) => `Migrations found no migrations for a supported fr
 // raw:../evidence/examples/workflows/evidence.yml
 var evidence_default = `# Copy to .github/workflows/mainfast-evidence.yml.
 #
-# Two jobs on purpose:
-#  - pr (pull_request, same-repository PRs): re-evaluates on every push, edit and label change.
-#    Runs with the PR's own workflow file and an ordinary token; checks out the PR head only to
-#    diff it locally (nothing from it is run).
-#  - ci (workflow_run): re-evaluates once your CI finishes, so "tests ran on THIS sha" sees the
-#    final result, and gives fork PRs a card. workflow_run always runs THIS file from the default
-#    branch with a write token, so it never checks out or runs PR code: the diff, the policy
-#    (.mainfast.yml at the PR's base commit) and the checks all come from the API. The coverage
-#    artifact is data the PR's CI run produced: parsed, never executed.
-# Make the "Mainfast Evidence" check required in your ruleset to gate merges on it.
+# The verdict is posted only from triggers that run THIS file as it is on the default branch,
+# never a copy the PR edited, and that never check out or run PR code:
+#  - pr (pull_request_target): on every PR event (push, title or description edit, labels), so the
+#    card follows the PR before CI ends.
+#  - ci (workflow_run): once your CI finishes on the PR head, so "tests ran on THIS sha" sees the
+#    final result. Fork PRs are covered too.
+# Both jobs hold a write token, so neither has an actions/checkout step: the diff, the policy
+# (.mainfast.yml at the PR's base commit) and the checks all come from the API.
+# Do not add a pull_request job for Evidence: it would run the workflow file from the PR head, and
+# an agent could edit that file to post "Mainfast Evidence: success" for itself.
+# Require the "Mainfast Evidence" check in your ruleset with GitHub Actions as its expected source.
 # Never put \${{ github.event.* }} text (branch names, titles, commit messages) into a \`run:\` step.
 name: Mainfast Evidence
 
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, synchronize, reopened, edited, labeled, unlabeled, ready_for_review]
   workflow_run:
     workflows: [CI] # the name of your test workflow
@@ -24267,43 +24628,40 @@ permissions: {}
 
 jobs:
   pr:
-    # Fork PRs get a read-only token here and could not post; the ci job covers them.
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'pull_request_target'
     runs-on: ubuntu-latest
     permissions:
       contents: read
       checks: write
       pull-requests: write
       statuses: read # commit statuses (e.g. ci/circleci: \u2026) count as checks
+      actions: read # only for test_check_workflows: which workflow made which check run
     concurrency:
       group: evidence-pr-\${{ github.event.pull_request.number }}
       cancel-in-progress: true
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      # No actions/checkout: PR code never lands on this job's disk.
+      # Pinned to the v0.4.1 release commit. To follow every v0 release instead, use mainfast/evidence@v0.
+      - uses: mainfast/evidence@7e1487a5b915eb6d06197c16f5390ccd412d14a6 # v0.4.1
         with:
-          fetch-depth: 0 # full history: local diff without GitHub's patch truncation, plus git-ai notes
-          ref: \${{ github.event.pull_request.head.sha }}
-          # credentials stay so the Action can fetch refs/notes/ai (git-ai) in a private repo
-      - uses: mainfast/evidence@v0
-        with:
-          # Give CI a few minutes so the first card is not "no tests ran".
-          wait-for-checks: "600"
+          local-diff: "false" # no checkout: the diff comes from the API
 
   ci:
-    if: github.event_name == 'workflow_run'
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read
       checks: write
       pull-requests: write
       statuses: read # commit statuses (e.g. ci/circleci: \u2026) count as checks
-      actions: read # download the coverage artifact from the CI run
+      actions: read # the coverage artifact from the CI run; test_check_workflows
     concurrency:
       group: evidence-ci-\${{ github.event.workflow_run.head_sha }}
       cancel-in-progress: true
     steps:
-      # No actions/checkout: this job holds a write token, so PR code never lands on its disk.
-      # Optional: changed-line coverage from the CI run's artifact (data only).
+      # No actions/checkout: PR code never lands on this job's disk.
+      # Optional: changed-line coverage from the CI run's artifact (data only: parsed, never run).
+      # The PR's own tests produced it, so it is a hint, not proof.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         continue-on-error: true
         with:
@@ -24312,10 +24670,11 @@ jobs:
           run-id: \${{ github.event.workflow_run.id }}
           github-token: \${{ github.token }}
 
-      - uses: mainfast/evidence@v0
+      # Pinned to the v0.4.1 release commit. To follow every v0 release instead, use mainfast/evidence@v0.
+      - uses: mainfast/evidence@7e1487a5b915eb6d06197c16f5390ccd412d14a6 # v0.4.1
         with:
           coverage-files: coverage/lcov.info
-          local-diff: "false" # no checkout in this job: the diff comes from the API
+          local-diff: "false" # no checkout: the diff comes from the API
 `;
 
 // raw:../intact/examples/mainfast-intact.yml
@@ -24325,7 +24684,65 @@ var mainfast_intact_default = '# Copy to .github/workflows/mainfast-intact.yml\n
 var mainfast_migrations_default = '# Copy to .github/workflows/mainfast-migrations.yml.\n#\n# pull_request:   checks this PR\'s migrations against the current main.\n# push to main:   re-checks every open PR, because main moving can make a clean PR stale.\n# Both set the commit status `mainfast/migrations` on the PR head (failure = stale, success = clean).\n# Only that status blocks a merge, and only once branch protection (or a ruleset) requires it:\n#   Settings > Branches > main > Require status checks > add "mainfast/migrations".\nname: Mainfast Migrations\non:\n  pull_request:\n  push:\n    branches: [main]\n\npermissions:\n  contents: read\n  pull-requests: write # sticky comment + stale label on PRs\n  statuses: write # the blocking mainfast/migrations commit status\n\nconcurrency:\n  group: mainfast-migrations-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: true\n\njobs:\n  migrations:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0\n        with:\n          fetch-depth: 0 # the merge-base must be reachable\n          # persist-credentials stays on (the default): the action fetches refs/pull/<n>/head with\n          # git, which needs the job token on a private repository. Only this pinned action runs\n          # after the checkout, and the token can only read code, comment and set statuses.\n      # Pinned to the v0.4.1 release commit. To follow every v0 release instead, use mainfast/migrations@v0.\n      - uses: mainfast/migrations@30e4eb27f5ec4a1fcb5409d0833c1a7cb61a8cef # v0.4.1\n        # with:\n        #   status: false   # no commit status: comment + label only (then nothing blocks the merge)\n';
 
 // raw:../owners/examples/owners.yml
-var owners_default = '# Copy to .github/workflows/mainfast-owners.yml.\n# No checkout step: Owners reads CODEOWNERS, .mainfast.yml and the tree through the API at the\n# right refs (the PR\'s base branch, the PR\'s head when it edits CODEOWNERS, the default branch\n# for the weekly audit), never from a checkout.\nname: Mainfast Owners\non:\n  pull_request: # changed files judged with the base CODEOWNERS; a CODEOWNERS edit is linted on its own\n  schedule:\n    - cron: "23 6 * * 1" # weekly full audit, with dormant owners (180 days by default)\n  workflow_dispatch:\n\npermissions:\n  contents: read # CODEOWNERS, .mainfast.yml, git tree\n  pull-requests: write # PR files + the one sticky comment\n  checks: write # the "Mainfast Owners" check run on each PR\n\nconcurrency:\n  group: mainfast-owners-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: true\n\njobs:\n  owners:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: mainfast/owners@v0\n        with:\n          # Optional: org membership, team existence and team access. GITHUB_TOKEN cannot read\n          # them; a fine-grained token (or GitHub App token) with Organization > Members: read\n          # can. Without it those checks are skipped with one note. Never used on fork PRs.\n          org-token: ${{ secrets.MAINFAST_OWNERS_ORG_TOKEN }}\n';
+var owners_default = `# Copy to .github/workflows/mainfast-owners.yml.
+# No checkout step: Owners reads CODEOWNERS, .mainfast.yml and the tree through the API at the
+# right refs (the PR's base branch, the PR's head when it edits CODEOWNERS, the default branch
+# for the weekly audit), never from a checkout.
+#
+# Two jobs, two tokens:
+#  - pr: every pull request, on pull_request_target, with GITHUB_TOKEN only. pull_request_target
+#    runs this file as it is on the default branch, so a PR cannot edit the job that posts its
+#    "Mainfast Owners" result (a pull_request job would run the PR's own copy). It checks out
+#    nothing, so no PR code runs next to its write token; never add a checkout of the PR head.
+#    The PR author can read its output, so it gets no org token or App token either: GITHUB_TOKEN
+#    cannot read org membership, team existence or a team's access to the repository, so on PRs
+#    those checks are skipped with one note; unknown users, user write access and unowned files
+#    are still checked.
+#  - audit: weekly and on demand, on the default branch only, with the optional org token. It
+#    reads the token from the \`mainfast-owners-audit\` environment: create the environment, limit
+#    its deployment branches to the default branch, and store the secret there (not as a
+#    repository secret), so a workflow edited on another branch cannot read it.
+name: Mainfast Owners
+on:
+  pull_request_target: # changed files judged with the base CODEOWNERS; a CODEOWNERS edit is linted on its own
+  schedule:
+    - cron: "23 6 * * 1" # weekly full audit, with dormant owners (180 days by default)
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: mainfast-owners-\${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pr:
+    if: github.event_name == 'pull_request_target'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read # CODEOWNERS, .mainfast.yml, git tree
+      pull-requests: write # PR files + the one sticky comment
+      checks: write # the "Mainfast Owners" check run on each PR
+    steps:
+      # Pinned to the v0.4.1 release commit. To follow every v0 release instead, use mainfast/owners@v0.
+      - uses: mainfast/owners@8a183f0d65f499a367b00751d5c987a6d9b79b20 # v0.4.1
+
+  audit:
+    # schedule always runs on the default branch; workflow_dispatch only when started from it.
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    environment: mainfast-owners-audit # deployment branches: the default branch only
+    permissions:
+      contents: read # CODEOWNERS, .mainfast.yml, git tree
+    steps:
+      # Pinned to the v0.4.1 release commit. To follow every v0 release instead, use mainfast/owners@v0.
+      - uses: mainfast/owners@8a183f0d65f499a367b00751d5c987a6d9b79b20 # v0.4.1
+        with:
+          # Optional: org membership, team existence and team access. A fine-grained token (or
+          # GitHub App token, see owners-app-token.yml) with Organization > Members: read.
+          # Without it those checks are skipped with one note.
+          org-token: \${{ secrets.MAINFAST_OWNERS_ORG_TOKEN }}
+`;
 
 // raw:../rollcall/examples/rollcall.yml
 var rollcall_default = '# Copy to .github/workflows/mainfast-rollcall.yml.\n# No checkout step: Rollcall reads .mainfast.yml (default branch) and .github/workflows (audited\n# branch) through the API, so a manual run from any branch audits exactly what the schedule does.\nname: Mainfast Rollcall\non:\n  schedule:\n    - cron: "17 6 * * 1" # Mondays: also catches ruleset changes, which trigger no workflow event\n  workflow_dispatch: # run it by hand after editing a ruleset\n  branch_protection_rule: # classic branch protection created / edited / deleted\n  push:\n    branches: [main]\n    paths: [".github/workflows/**", ".mainfast.yml"]\n\npermissions:\n  contents: read # .mainfast.yml, workflow files, "Get a branch" (classic required checks)\n  pull-requests: read # the merged and open PRs to sample\n  statuses: read # commit statuses on each sampled PR head\n  checks: write # read check runs, post the Rollcall check run\n  issues: write # the one tracking issue\n\nconcurrency:\n  group: mainfast-rollcall\n  cancel-in-progress: true\n\njobs:\n  rollcall:\n    runs-on: ubuntu-latest\n    steps:\n      # Pinned to the v0.4.1 release commit. To follow every v0 release instead, use mainfast/rollcall@v0.\n      - uses: mainfast/rollcall@e2fc735bb4319a09a9e1ab1b626aba887e9a773e # v0.4.1\n        with:\n          pulls: 30\n';
