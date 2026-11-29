@@ -65,17 +65,17 @@ your repository. The examples above use the moving tag `@v0` instead, which foll
 release; use it only if you want that. The release commits:
 
 <!-- pins:start -->
-| Action | v0.4.0 |
+| Action | v0.4.1 |
 | --- | --- |
 | `mainfast/intact` | `1dbf7a47069256a308403f6a9174f20763e8cd1b` |
 | `mainfast/migrations` | `30e4eb27f5ec4a1fcb5409d0833c1a7cb61a8cef` |
 | `mainfast/rollcall` | `e2fc735bb4319a09a9e1ab1b626aba887e9a773e` |
 | `mainfast/owners` | `8a183f0d65f499a367b00751d5c987a6d9b79b20` |
 | `mainfast/evidence` | `7e1487a5b915eb6d06197c16f5390ccd412d14a6` |
-| `gitlab.com/mainfast-ci/mainfast` (GitLab components, tag 0.4.0) | `b350b32f743f95a389a0c66ea401eaf5ddb31449` |
+| `gitlab.com/mainfast-ci/mainfast` (GitLab components, tag 0.4.1) | `cbaf6d32d3cf4ba4624909aa74f55ea3687918fc` |
 <!-- pins:end -->
 
-So a pinned line reads `uses: mainfast/intact@1dbf7a47069256a308403f6a9174f20763e8cd1b # v0.4.0`.
+So a pinned line reads `uses: mainfast/intact@1dbf7a47069256a308403f6a9174f20763e8cd1b # v0.4.1`.
 
 ## GitLab and Bitbucket
 

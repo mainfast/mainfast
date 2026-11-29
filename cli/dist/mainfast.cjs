@@ -23631,7 +23631,7 @@ var import_node_crypto = require("node:crypto");
 // src/pins.json
 var pins_default = {
   _comment: "The release commit of each action repository, written into the workflows `init` installs, and the commit of the GitLab CI/CD Catalog project's X.Y.Z tag, written into the components `init --platform gitlab` includes. Updated at each release once the action repositories and the Catalog project are tagged (see RELEASING.md).",
-  version: "0.4.0",
+  version: "0.4.1",
   actions: {
     intact: "1dbf7a47069256a308403f6a9174f20763e8cd1b",
     migrations: "30e4eb27f5ec4a1fcb5409d0833c1a7cb61a8cef",
@@ -23640,8 +23640,8 @@ var pins_default = {
     evidence: "7e1487a5b915eb6d06197c16f5390ccd412d14a6"
   },
   gitlab: {
-    version: "0.4.0",
-    commit: "b350b32f743f95a389a0c66ea401eaf5ddb31449"
+    version: "0.4.1",
+    commit: "cbaf6d32d3cf4ba4624909aa74f55ea3687918fc"
   }
 };
 
