@@ -15478,7 +15478,7 @@ var import_node_child_process = require("node:child_process");
 // package.json
 var package_default = {
   name: "mainfast",
-  version: "0.4.0",
+  version: "0.4.1",
   description: "Set up and run Mainfast, GitHub checks that stop merges from silently breaking main. CLI and MCP server.",
   keywords: [
     "github-actions",
@@ -23630,7 +23630,9 @@ var import_node_crypto = require("node:crypto");
 var CLI_VERSION = package_default.version;
 var NODE_IMAGE = "node:22-bookworm@sha256:7c400d78797d8cbe3f6bb21d2227b86af4cd24b0014cc9f62ff989cc16de988e";
 var GITLAB_GROUP = "mainfast-ci";
-var GITLAB_COMPONENT_PROJECT = `gitlab.com/${GITLAB_GROUP}/${SUITE.githubRepo}`;
+var GITLAB_CATALOG_PROJECT = `${GITLAB_GROUP}/${SUITE.githubRepo}`;
+var GITLAB_COMPONENT_PROJECT = `$CI_SERVER_FQDN/${GITLAB_CATALOG_PROJECT}`;
+var GITLAB_CATALOG_URL = `https://gitlab.com/explore/catalog/${GITLAB_CATALOG_PROJECT}`;
 var rawTemplateUrl = (slug, version2 = CLI_VERSION) => `https://raw.githubusercontent.com/${SUITE.githubOrg}/${SUITE.githubRepo}/v${version2}/gitlab/templates/${slug}.yml`;
 var MR = `$CI_PIPELINE_SOURCE == "merge_request_event"`;
 var PUSH_DEFAULT = `$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH`;
@@ -23685,8 +23687,8 @@ function gitlabTemplate(slug, version2 = CLI_VERSION) {
   const failOnArg = s.failOn || slug === "owners" ? `--fail-on "$[[ inputs.fail_on ]]"` : "";
   const lines = [
     `# ${p.productName}: ${s.about}.`,
-    `# Include:   include: [{ remote: ${rawTemplateUrl(slug, version2)} }]`,
-    `# Or, from the GitLab CI/CD Catalog: include: [{ component: ${GITLAB_COMPONENT_PROJECT}/${slug}@${version2} }]`,
+    `# Include:   include: [{ component: ${GITLAB_COMPONENT_PROJECT}/${slug}@${version2} }]   (GitLab CI/CD Catalog, gitlab.com)`,
+    `# Or, without the Catalog (self-managed GitLab): include: [{ remote: ${rawTemplateUrl(slug, version2)}, integrity: sha256-\u2026 }]`,
     `# Token: MAINFAST_GITLAB_TOKEN (masked CI/CD variable, a project access token with the api scope, Developer role) ${s.needsToken}.`,
     `#        Without it the job's exit code, its log and the Code Quality report still work.`,
     `# Docs: ${SUITE.homepageUrl}/blob/main/docs/gitlab.md`,
@@ -23773,7 +23775,7 @@ function bitbucketPipelines(slugs, version2 = CLI_VERSION, main7 = "main") {
   return lines.join("\n");
 }
 var templateIntegrity = (slug, version2 = CLI_VERSION) => `sha256-${(0, import_node_crypto.createHash)("sha256").update(gitlabTemplate(slug, version2)).digest("base64")}`;
-function gitlabInclude(slugs, how = "remote", version2 = CLI_VERSION) {
+function gitlabInclude(slugs, how = "component", version2 = CLI_VERSION) {
   const lines = [
     `# Mainfast checks (mainfast ${version2}). Docs: ${SUITE.homepageUrl}/blob/main/docs/gitlab.md`,
     `# Set MAINFAST_GITLAB_TOKEN (masked CI/CD variable) so the checks can post statuses and MR notes.`,
@@ -23972,9 +23974,21 @@ function installedInPipeline(root, platform, slug) {
   const markers = platform === "gitlab" ? [`/${slug}@`, `/templates/${slug}.yml`, ` ci ${slug}`] : [` ci ${slug}`];
   return markers.some((m) => text.includes(m)) ? [rel] : [];
 }
-function platformSteps(platform, slugs, root, merge2) {
+function selfManagedGitlab(root) {
+  let url;
+  try {
+    url = (0, import_node_child_process7.execFileSync)("git", ["remote", "get-url", "origin"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch {
+    return false;
+  }
+  const host = /^(?:[a-z+]+:\/\/)?(?:[^@/]+@)?([^/:]+)/i.exec(url)?.[1]?.toLowerCase();
+  return Boolean(host) && !["gitlab.com", "github.com", "bitbucket.org"].includes(host) && !url.startsWith("/") && !url.startsWith(".");
+}
+function platformSteps(platform, slugs, root, merge2, how) {
   const steps = [merge2 ?? "Review the new files, commit them and open a merge request. Nothing has been pushed."];
   if (platform === "gitlab") {
+    if (how === "remote") steps.push("The checks are included as remote files from the release tag on GitHub, each pinned by its integrity hash (GitLab 17.9+), because the CI/CD Catalog components live on gitlab.com. On gitlab.com, --include component uses the Catalog instead.");
+    else if (how === "component") steps.push(`The checks are CI/CD components from the GitLab CI/CD Catalog (${GITLAB_CATALOG_URL}), pinned to this version. On a self-managed GitLab, use --include remote.`);
     steps.push("Add a masked CI/CD variable MAINFAST_GITLAB_TOKEN: a project access token with the api scope and the Developer role (Settings > Access tokens). Without it the jobs still run and fail on findings, but post no status or MR note.");
     if (slugs.includes("rollcall")) steps.push("Rollcall reads its own MAINFAST_GITLAB_ROLLCALL_TOKEN: make it protected and masked, so merge request pipelines (which run branch code) never see it (read_api, or api with the Reporter role for its tracking issue).");
     steps.push('To block merges on findings: Settings > Merge requests > "Pipelines must succeed" on, and "Skipped pipelines are considered successful" off. The failing job (and its mainfast/<check> status) then blocks the merge.');
@@ -24067,6 +24081,7 @@ function runInit(opts) {
     (exists ? overwritten : written).push(rel);
   };
   let mergeNote;
+  let gitlabHow;
   if (platform === "github") {
     for (const slug of slugs) {
       const rel = workflowPath(slug);
@@ -24076,14 +24091,15 @@ function runInit(opts) {
     }
   } else {
     if (opts.include && !["component", "remote"].includes(opts.include)) throw new CliError("--include: expected component or remote");
+    const how = gitlabHow = opts.include ?? (selfManagedGitlab(root) ? "remote" : "component");
     const rel = PIPELINE_FILE[platform];
     const missing = slugs.filter((s) => !installedInPipeline(root, platform, s).length);
-    const content = platform === "gitlab" ? gitlabInclude(slugs, opts.include ?? "remote") : bitbucketPipelines(slugs, CLI_VERSION, defaultBranchOf(root));
+    const content = platform === "gitlab" ? gitlabInclude(slugs, how) : bitbucketPipelines(slugs, CLI_VERSION, defaultBranchOf(root));
     const current = readRepoFile(root, rel);
     if (current === void 0 || opts.force) place(rel, content);
     else if (!missing.length) unchanged.push(rel);
     else {
-      const part = platform === "gitlab" ? gitlabInclude(missing, opts.include ?? "remote").split("\n").filter((l) => l.startsWith("  - ")).join("\n") : bitbucketPipelines(missing, CLI_VERSION, defaultBranchOf(root));
+      const part = platform === "gitlab" ? gitlabInclude(missing, how).split("\n").filter((l) => l.startsWith("  - ")).join("\n") : bitbucketPipelines(missing, CLI_VERSION, defaultBranchOf(root));
       skipped.push({ path: rel, reason: `exists; add the ${missing.join(", ")} check${missing.length === 1 ? "" : "s"} yourself (below)` });
       mergeNote = platform === "gitlab" ? `Add to the include: list of ${rel}:
 ${part}` : `Merge the steps and pipelines below into ${rel} (anchors under definitions: steps:, the step references under pipelines:):
@@ -24092,9 +24108,9 @@ ${part}`;
   }
   if (repoPathKind(root, SUITE.configFileAlt)) skipped.push({ path: SUITE.configFile, reason: `${SUITE.configFileAlt} already exists` });
   else place(SUITE.configFile, STARTER_CONFIG);
-  const steps = platform === "github" ? nextSteps(root, slugs) : platformSteps(platform, slugs, root, mergeNote);
+  const steps = platform === "github" ? nextSteps(root, slugs) : platformSteps(platform, slugs, root, mergeNote, gitlabHow);
   const files = opts.dryRun ? { written: [], overwritten: [], would_write: written, would_overwrite: overwritten } : { written, overwritten };
-  const pinned = platform === "github" ? { version: PINS.version, actions: Object.fromEntries(slugs.map((s) => [s, PINS.actions[s]])) } : { version: CLI_VERSION, component: platform === "gitlab" ? GITLAB_COMPONENT_PROJECT : void 0 };
+  const pinned = platform === "github" ? { version: PINS.version, actions: Object.fromEntries(slugs.map((s) => [s, PINS.actions[s]])) } : { version: CLI_VERSION, component: platform === "gitlab" ? GITLAB_COMPONENT_PROJECT : void 0, include: platform === "gitlab" ? gitlabHow : void 0 };
   const json = { schema: SCHEMA, command: "init", ok: true, repo: root, platform, dry_run: Boolean(opts.dryRun), checks: slugs, ...files, unchanged, skipped, next_steps: steps, pinned, hosted_app: platform === "github" ? hostedAppUrl() : null };
   const verb = opts.dryRun ? "would write" : "wrote";
   const lines = [
@@ -34612,15 +34628,15 @@ Token: GITHUB_TOKEN or GH_TOKEN; on GitLab MAINFAST_GITLAB_TOKEN, on Bitbucket M
   init: `usage: mainfast init [--platform github|gitlab|bitbucket] [--checks intact,owners,...] [--dry-run] [--force]
 
 GitHub: writes .github/workflows/mainfast-<check>.yml for each check. GitLab: writes .gitlab-ci.yml
-including the Mainfast job files (from the release tag on GitHub, pinned by hash). Bitbucket: writes bitbucket-pipelines.yml with the Mainfast
+including the Mainfast CI/CD components from the GitLab CI/CD Catalog. Bitbucket: writes bitbucket-pipelines.yml with the Mainfast
 steps. An existing pipeline file is never edited: init prints what to add. Also writes a starter
 config. Leaves a file that already has different content alone unless you pass --force. Does not
 commit, push or change branch protection or merge settings.
 
   --platform <p>  github, gitlab or bitbucket (default: from the origin remote, else github)
   --checks <a,b>  intact, migrations, rollcall, owners, evidence (default: all)
-  --include <how> GitLab: remote (default: the files from GitHub, pinned by integrity hash) or component
-                  (the same files from the GitLab CI/CD Catalog)
+  --include <how> GitLab: component (default: the GitLab CI/CD Catalog) or remote (the files from GitHub,
+                  pinned by integrity hash; the default when origin is a self-managed GitLab)
   --dry-run       show what would change without writing anything
   --force         replace files that have different content
 ${COMMON}`,

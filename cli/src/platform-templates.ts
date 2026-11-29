@@ -10,9 +10,12 @@ import pkg from "../package.json" with { type: "json" };
 export const CLI_VERSION: string = pkg.version;
 /** node:22-bookworm (has git), by digest. */
 export const NODE_IMAGE = "node:22-bookworm@sha256:7c400d78797d8cbe3f6bb21d2227b86af4cd24b0014cc9f62ff989cc16de988e";
-/** Where the GitLab CI/CD Catalog project lives. */
+/** Where the GitLab CI/CD Catalog project lives: gitlab.com/mainfast-ci/mainfast. */
 export const GITLAB_GROUP = "mainfast-ci";
-export const GITLAB_COMPONENT_PROJECT = `gitlab.com/${GITLAB_GROUP}/${SUITE.githubRepo}`;
+export const GITLAB_CATALOG_PROJECT = `${GITLAB_GROUP}/${SUITE.githubRepo}`;
+/** The component prefix, as the Catalog shows it (components resolve on the GitLab running the pipeline). */
+export const GITLAB_COMPONENT_PROJECT = `$CI_SERVER_FQDN/${GITLAB_CATALOG_PROJECT}`;
+export const GITLAB_CATALOG_URL = `https://gitlab.com/explore/catalog/${GITLAB_CATALOG_PROJECT}`;
 /** The same files, as plain `include: remote:` from the GitHub repository at the release tag. */
 export const rawTemplateUrl = (slug: ProductSlug, version = CLI_VERSION) => `https://raw.githubusercontent.com/${SUITE.githubOrg}/${SUITE.githubRepo}/v${version}/gitlab/templates/${slug}.yml`;
 
@@ -84,8 +87,8 @@ export function gitlabTemplate(slug: ProductSlug, version = CLI_VERSION): string
   const failOnArg = s.failOn || slug === "owners" ? `--fail-on "$[[ inputs.fail_on ]]"` : "";
   const lines = [
     `# ${p.productName}: ${s.about}.`,
-    `# Include:   include: [{ remote: ${rawTemplateUrl(slug, version)} }]`,
-    `# Or, from the GitLab CI/CD Catalog: include: [{ component: ${GITLAB_COMPONENT_PROJECT}/${slug}@${version} }]`,
+    `# Include:   include: [{ component: ${GITLAB_COMPONENT_PROJECT}/${slug}@${version} }]   (GitLab CI/CD Catalog, gitlab.com)`,
+    `# Or, without the Catalog (self-managed GitLab): include: [{ remote: ${rawTemplateUrl(slug, version)}, integrity: sha256-… }]`,
     `# Token: MAINFAST_GITLAB_TOKEN (masked CI/CD variable, a project access token with the api scope, Developer role) ${s.needsToken}.`,
     `#        Without it the job's exit code, its log and the Code Quality report still work.`,
     `# Docs: ${SUITE.homepageUrl}/blob/main/docs/gitlab.md`,
@@ -185,10 +188,11 @@ export function bitbucketPipelines(slugs: readonly ProductSlug[], version = CLI_
 export const templateIntegrity = (slug: ProductSlug, version = CLI_VERSION) => `sha256-${createHash("sha256").update(gitlabTemplate(slug, version)).digest("base64")}`;
 
 /**
- * `.gitlab-ci.yml` include lines for init. `remote` (default): the file from the release tag on
- * GitHub, pinned by its hash. `component`: the same file from the GitLab CI/CD Catalog.
+ * `.gitlab-ci.yml` include lines for init. `component` (default): the CI/CD component from the
+ * GitLab CI/CD Catalog at this version. `remote`: the same file from the release tag on GitHub,
+ * pinned by its hash, for a GitLab that cannot reach the Catalog project (self-managed).
  */
-export function gitlabInclude(slugs: readonly ProductSlug[], how: "component" | "remote" = "remote", version = CLI_VERSION): string {
+export function gitlabInclude(slugs: readonly ProductSlug[], how: "component" | "remote" = "component", version = CLI_VERSION): string {
   const lines = [
     `# Mainfast checks (mainfast ${version}). Docs: ${SUITE.homepageUrl}/blob/main/docs/gitlab.md`,
     `# Set MAINFAST_GITLAB_TOKEN (masked CI/CD variable) so the checks can post statuses and MR notes.`,

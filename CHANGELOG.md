@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.1 (2026-11-29)
+
+- The GitLab checks are in the GitLab CI/CD Catalog:
+  [gitlab.com/explore/catalog/mainfast-ci/mainfast](https://gitlab.com/explore/catalog/mainfast-ci/mainfast).
+  `mainfast init --platform gitlab` now includes them as components
+  (`component: $CI_SERVER_FQDN/mainfast-ci/mainfast/<check>@0.4.1`). `--include remote` writes the
+  remote includes from GitHub, pinned by `integrity:`, as before; it is the default when the origin
+  remote is a self-managed GitLab, which cannot include components from gitlab.com.
+  `gitlab/example.gitlab-ci.yml` shows the components, `gitlab/example-remote.gitlab-ci.yml` the
+  remote includes. The checks themselves are unchanged.
+- The release workflow publishes each version to the Catalog project.
+
 ## 0.4.0 (2026-11-29)
 
 GitLab and Bitbucket. The five checks run in GitLab CI and Bitbucket Pipelines, with the same engines

@@ -85,9 +85,11 @@ report), a build status, one pull request comment and a Code Insights report on 
 reads CODEOWNERS with each host's own rules, GitLab's `[Section]` and `^[Optional]` sections
 included.
 
-- GitLab: [docs/gitlab.md](docs/gitlab.md). The job files in [`gitlab/templates/`](gitlab/templates/),
-  included from the release tag with `include: remote:` and pinned by hash. They are also CI/CD
-  components, for the GitLab CI/CD Catalog.
+- GitLab: [docs/gitlab.md](docs/gitlab.md). CI/CD components in the
+  [GitLab CI/CD Catalog](https://gitlab.com/explore/catalog/mainfast-ci/mainfast)
+  (`include: - component: $CI_SERVER_FQDN/mainfast-ci/mainfast/<check>@<version>`), built from
+  [`gitlab/templates/`](gitlab/templates/). Without the Catalog (self-managed GitLab), include the
+  same files from the release tag with `include: remote:`, pinned by hash.
 - Bitbucket Cloud: [docs/bitbucket.md](docs/bitbucket.md), with the full
   [`bitbucket-pipelines.yml`](bitbucket/bitbucket-pipelines.yml).
 - What each check means on each host, and what does not map one to one: [docs/platforms.md](docs/platforms.md).
@@ -209,7 +211,7 @@ intact/ migrations/ rollcall/ owners/ evidence/
   dist/index.cjs           the Action (committed, self-contained)
   dist/cli.cjs             the CLI
   dist/lib.cjs             the library
-gitlab/templates/          the GitLab jobs (include: remote:, or as CI/CD Catalog components)
+gitlab/templates/          the GitLab jobs: CI/CD Catalog components (or include: remote:)
 gitlab/catalog/            README and release job of the GitLab CI/CD Catalog project
 bitbucket/                 the Bitbucket Pipelines steps, as a full bitbucket-pipelines.yml
 schema/                    .mainfast.yml JSON Schema + full example

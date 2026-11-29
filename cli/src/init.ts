@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { readRepoFile, repoPathKind } from "@mainfast/shared/repo-file";
 import { PRODUCT_SLUGS, product, SUITE, type ProductSlug } from "@mainfast/shared/brand";
 import { CliError, platformFor, repoRoot, SCHEMA, type HostPlatform, type Result } from "./common.ts";
-import { bitbucketPipelines, CLI_VERSION, gitlabInclude, GITLAB_COMPONENT_PROJECT } from "./platform-templates.ts";
+import { bitbucketPipelines, CLI_VERSION, GITLAB_CATALOG_URL, gitlabInclude, GITLAB_COMPONENT_PROJECT } from "./platform-templates.ts";
 import { codeownersIn, migrationsFacts, nothingToMigrate, otherWorkflowNames } from "./facts.ts";
 import { PINS, STARTER_CONFIG, WORKFLOWS, workflowPath } from "./templates.ts";
 
@@ -38,10 +38,24 @@ export function installedInPipeline(root: string, platform: Exclude<HostPlatform
   return markers.some((m) => text!.includes(m)) ? [rel] : [];
 }
 
+/** The origin remote is on a code host other than gitlab.com, github.com or bitbucket.org: a self-managed GitLab. */
+export function selfManagedGitlab(root: string): boolean {
+  let url: string;
+  try {
+    url = execFileSync("git", ["remote", "get-url", "origin"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch {
+    return false;
+  }
+  const host = /^(?:[a-z+]+:\/\/)?(?:[^@/]+@)?([^/:]+)/i.exec(url)?.[1]?.toLowerCase();
+  return Boolean(host) && !["gitlab.com", "github.com", "bitbucket.org"].includes(host!) && !url.startsWith("/") && !url.startsWith(".");
+}
+
 /** Next steps on GitLab and Bitbucket. */
-export function platformSteps(platform: Exclude<HostPlatform, "github">, slugs: readonly ProductSlug[], root: string, merge?: string): string[] {
+export function platformSteps(platform: Exclude<HostPlatform, "github">, slugs: readonly ProductSlug[], root: string, merge?: string, how?: "component" | "remote"): string[] {
   const steps = [merge ?? "Review the new files, commit them and open a merge request. Nothing has been pushed."];
   if (platform === "gitlab") {
+    if (how === "remote") steps.push("The checks are included as remote files from the release tag on GitHub, each pinned by its integrity hash (GitLab 17.9+), because the CI/CD Catalog components live on gitlab.com. On gitlab.com, --include component uses the Catalog instead.");
+    else if (how === "component") steps.push(`The checks are CI/CD components from the GitLab CI/CD Catalog (${GITLAB_CATALOG_URL}), pinned to this version. On a self-managed GitLab, use --include remote.`);
     steps.push("Add a masked CI/CD variable MAINFAST_GITLAB_TOKEN: a project access token with the api scope and the Developer role (Settings > Access tokens). Without it the jobs still run and fail on findings, but post no status or MR note.");
     if (slugs.includes("rollcall")) steps.push("Rollcall reads its own MAINFAST_GITLAB_ROLLCALL_TOKEN: make it protected and masked, so merge request pipelines (which run branch code) never see it (read_api, or api with the Reporter role for its tracking issue).");
     steps.push('To block merges on findings: Settings > Merge requests > "Pipelines must succeed" on, and "Skipped pipelines are considered successful" off. The failing job (and its mainfast/<check> status) then blocks the merge.');
@@ -150,6 +164,7 @@ export function runInit(opts: InitOptions): Result {
   };
 
   let mergeNote: string | undefined;
+  let gitlabHow: "component" | "remote" | undefined;
   if (platform === "github") {
     for (const slug of slugs) {
       const rel = workflowPath(slug);
@@ -159,15 +174,17 @@ export function runInit(opts: InitOptions): Result {
     }
   } else {
     if (opts.include && !["component", "remote"].includes(opts.include)) throw new CliError("--include: expected component or remote");
+    // The Catalog components live on gitlab.com: a self-managed GitLab gets the remote includes.
+    const how = (gitlabHow = (opts.include as "component" | "remote" | undefined) ?? (selfManagedGitlab(root) ? "remote" : "component"));
     const rel = PIPELINE_FILE[platform];
     const missing = slugs.filter((s) => !installedInPipeline(root, platform, s).length);
-    const content = platform === "gitlab" ? gitlabInclude(slugs, (opts.include as "component" | "remote") ?? "remote") : bitbucketPipelines(slugs, CLI_VERSION, defaultBranchOf(root));
+    const content = platform === "gitlab" ? gitlabInclude(slugs, how) : bitbucketPipelines(slugs, CLI_VERSION, defaultBranchOf(root));
     const current = readRepoFile(root, rel);
     if (current === undefined || opts.force) place(rel, content);
     else if (!missing.length) unchanged.push(rel);
     else {
       // Never edit someone's pipeline: say exactly what to add.
-      const part = platform === "gitlab" ? gitlabInclude(missing, (opts.include as "component" | "remote") ?? "remote").split("\n").filter((l) => l.startsWith("  - ")).join("\n") : bitbucketPipelines(missing, CLI_VERSION, defaultBranchOf(root));
+      const part = platform === "gitlab" ? gitlabInclude(missing, how).split("\n").filter((l) => l.startsWith("  - ")).join("\n") : bitbucketPipelines(missing, CLI_VERSION, defaultBranchOf(root));
       skipped.push({ path: rel, reason: `exists; add the ${missing.join(", ")} check${missing.length === 1 ? "" : "s"} yourself (below)` });
       mergeNote = platform === "gitlab"
         ? `Add to the include: list of ${rel}:\n${part}`
@@ -177,10 +194,10 @@ export function runInit(opts: InitOptions): Result {
   if (repoPathKind(root, SUITE.configFileAlt)) skipped.push({ path: SUITE.configFile, reason: `${SUITE.configFileAlt} already exists` });
   else place(SUITE.configFile, STARTER_CONFIG);
 
-  const steps = platform === "github" ? nextSteps(root, slugs) : platformSteps(platform, slugs, root, mergeNote);
+  const steps = platform === "github" ? nextSteps(root, slugs) : platformSteps(platform, slugs, root, mergeNote, gitlabHow);
   // A dry run lists files under would_write / would_overwrite: nothing is under written.
   const files = opts.dryRun ? { written: [], overwritten: [], would_write: written, would_overwrite: overwritten } : { written, overwritten };
-  const pinned = platform === "github" ? { version: PINS.version, actions: Object.fromEntries(slugs.map((s) => [s, PINS.actions[s]])) } : { version: CLI_VERSION, component: platform === "gitlab" ? GITLAB_COMPONENT_PROJECT : undefined };
+  const pinned = platform === "github" ? { version: PINS.version, actions: Object.fromEntries(slugs.map((s) => [s, PINS.actions[s]])) } : { version: CLI_VERSION, component: platform === "gitlab" ? GITLAB_COMPONENT_PROJECT : undefined, include: platform === "gitlab" ? gitlabHow : undefined };
   const json = { schema: SCHEMA, command: "init", ok: true, repo: root, platform, dry_run: Boolean(opts.dryRun), checks: slugs, ...files, unchanged, skipped, next_steps: steps, pinned, hosted_app: platform === "github" ? hostedAppUrl() : null };
   const verb = opts.dryRun ? "would write" : "wrote";
   const lines = [

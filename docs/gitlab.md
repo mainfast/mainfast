@@ -13,20 +13,30 @@ npx mainfast init --platform gitlab
 
 It writes `.gitlab-ci.yml` (or, when you already have one, prints the lines to add) and a starter
 `.mainfast.yml`. It never edits an existing pipeline file, never commits or pushes, and never
-changes project settings. The includes are the job files from the release tag on GitHub, each
-pinned by its hash (`integrity:`, GitLab 17.9+), as in
-[`gitlab/example.gitlab-ci.yml`](../gitlab/example.gitlab-ci.yml):
+changes project settings. The checks are CI/CD components from the
+[GitLab CI/CD Catalog](https://gitlab.com/explore/catalog/mainfast-ci/mainfast), pinned to the
+release, as in [`gitlab/example.gitlab-ci.yml`](../gitlab/example.gitlab-ci.yml):
 
 ```yaml
 include:
-  - remote: https://raw.githubusercontent.com/mainfast/mainfast/v0.4.0/gitlab/templates/intact.yml
-    integrity: sha256-…        # from gitlab/example.gitlab-ci.yml or init
+  - component: $CI_SERVER_FQDN/mainfast-ci/mainfast/intact@0.4.1
     inputs:
       fail_on: error           # report-only (off) unless you set this
+  - component: $CI_SERVER_FQDN/mainfast-ci/mainfast/migrations@0.4.1
 ```
 
-The same files are meant for the GitLab CI/CD Catalog as `gitlab.com/mainfast-ci/mainfast/<check>`
-(`init --include component`). Until that project is published, use the remote includes.
+`@~latest` follows every release instead; a pinned version changes only when you change it.
+
+**Without the Catalog** (a self-managed GitLab, which cannot include components from gitlab.com):
+include the same files from the release tag on GitHub, each pinned by its hash (`integrity:`,
+GitLab 17.9+), as in [`gitlab/example-remote.gitlab-ci.yml`](../gitlab/example-remote.gitlab-ci.yml).
+`init --include remote` writes these, and is the default when the origin remote is not gitlab.com:
+
+```yaml
+include:
+  - remote: https://raw.githubusercontent.com/mainfast/mainfast/v0.4.1/gitlab/templates/intact.yml
+    integrity: sha256-…        # from gitlab/example-remote.gitlab-ci.yml or init
+```
 
 Each job runs `npx mainfast@<version> ci <check>` in `node:22` pinned by digest. Inputs: `stage`,
 `version`, `image`, and `fail_on` where it applies. The source of each file is

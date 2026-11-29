@@ -1,13 +1,8 @@
-# Mainfast checks (mainfast 0.4.0). Docs: https://github.com/mainfast/mainfast/blob/main/docs/gitlab.md
+# Mainfast checks (mainfast 0.4.1). Docs: https://github.com/mainfast/mainfast/blob/main/docs/gitlab.md
 # Set MAINFAST_GITLAB_TOKEN (masked CI/CD variable) so the checks can post statuses and MR notes.
 include:
-  - remote: https://raw.githubusercontent.com/mainfast/mainfast/v0.4.0/gitlab/templates/intact.yml
-    integrity: sha256-PyI2LdICGnl1jlKFzF0OONVHpzdq85noDOiHTTUorSI=
-  - remote: https://raw.githubusercontent.com/mainfast/mainfast/v0.4.0/gitlab/templates/migrations.yml
-    integrity: sha256-EEDe9QKb5JFoyin/W7+1+TSpemrXZF0DsFVJmRzQMXE=
-  - remote: https://raw.githubusercontent.com/mainfast/mainfast/v0.4.0/gitlab/templates/rollcall.yml
-    integrity: sha256-pWPkhWM1Agpse4LcURNywQWMlKXJSo26WbtfiRSrvhQ=
-  - remote: https://raw.githubusercontent.com/mainfast/mainfast/v0.4.0/gitlab/templates/owners.yml
-    integrity: sha256-5Fw5OAjz4qAAs9G25gbEEslVNV/8ttIxxm7bF+QZiQE=
-  - remote: https://raw.githubusercontent.com/mainfast/mainfast/v0.4.0/gitlab/templates/evidence.yml
-    integrity: sha256-W025oGe28r1ao6M2uV2n48K2cBtXlD8DGpNVLS4QW9Q=
+  - component: $CI_SERVER_FQDN/mainfast-ci/mainfast/intact@0.4.1
+  - component: $CI_SERVER_FQDN/mainfast-ci/mainfast/migrations@0.4.1
+  - component: $CI_SERVER_FQDN/mainfast-ci/mainfast/rollcall@0.4.1
+  - component: $CI_SERVER_FQDN/mainfast-ci/mainfast/owners@0.4.1
+  - component: $CI_SERVER_FQDN/mainfast-ci/mainfast/evidence@0.4.1

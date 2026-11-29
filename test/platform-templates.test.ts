@@ -13,6 +13,7 @@ const ROOT = join(import.meta.dirname, "..");
 const files: Record<string, string> = {
   ...Object.fromEntries(PRODUCT_SLUGS.map((s) => [`gitlab/templates/${s}.yml`, gitlabTemplate(s)])),
   "gitlab/example.gitlab-ci.yml": gitlabInclude(PRODUCT_SLUGS),
+  "gitlab/example-remote.gitlab-ci.yml": gitlabInclude(PRODUCT_SLUGS, "remote"),
   "bitbucket/bitbucket-pipelines.yml": bitbucketPipelines(PRODUCT_SLUGS),
 };
 
@@ -63,8 +64,13 @@ describe("platform templates", () => {
     for (const s of PRODUCT_SLUGS) {
       const committed = readFileSync(join(ROOT, `gitlab/templates/${s}.yml`));
       expect(templateIntegrity(s)).toBe(`sha256-${createHash("sha256").update(committed).digest("base64")}`);
-      expect(files["gitlab/example.gitlab-ci.yml"]).toContain(`integrity: ${templateIntegrity(s)}`);
+      expect(files["gitlab/example-remote.gitlab-ci.yml"]).toContain(`integrity: ${templateIntegrity(s)}`);
     }
+  });
+
+  it("the default example includes each check from the GitLab CI/CD Catalog at this release", () => {
+    const doc = parse(files["gitlab/example.gitlab-ci.yml"]!);
+    expect(doc.include).toEqual(PRODUCT_SLUGS.map((s) => ({ component: `$CI_SERVER_FQDN/mainfast-ci/mainfast/${s}@${CLI_VERSION}` })));
   });
 
   it("Bitbucket: Rollcall alone in its own custom pipeline and deployment environment, never on pull requests", () => {

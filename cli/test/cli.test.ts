@@ -545,7 +545,7 @@ describe("mcp client roots", () => {
 });
 
 describe("init and doctor on GitLab and Bitbucket", () => {
-  it("takes the platform from a GitLab origin and writes .gitlab-ci.yml with pinned remote includes", () => {
+  it("takes the platform from a GitLab origin and writes .gitlab-ci.yml with the Catalog components, or pinned remote includes", () => {
     const d = repo();
     git(d, "remote", "add", "origin", "git@gitlab.com:acme/sub/app.git");
     const r = run(d, ["init", "--json"]);
@@ -553,10 +553,14 @@ describe("init and doctor on GitLab and Bitbucket", () => {
     const j = r.json();
     expect(j.platform).toBe("gitlab");
     expect(j.written).toEqual([".gitlab-ci.yml", ".mainfast.yml"]);
+    expect(j.pinned.include).toBe("component");
     const ci = readFileSync(join(d, ".gitlab-ci.yml"), "utf8");
-    for (const s of ["intact", "migrations", "rollcall", "owners", "evidence"]) expect(ci).toMatch(new RegExp(`remote: https://raw\\.githubusercontent\\.com/mainfast/mainfast/v[\\d.]+/gitlab/templates/${s}\\.yml\\n    integrity: sha256-[A-Za-z0-9+/]+=*\\n`));
-    expect(run(d, ["init", "--include", "component", "--force", "--json"]).code).toBe(0);
-    expect(readFileSync(join(d, ".gitlab-ci.yml"), "utf8")).toContain("component: gitlab.com/mainfast-ci/mainfast/intact@");
+    for (const s of ["intact", "migrations", "rollcall", "owners", "evidence"]) expect(ci).toMatch(new RegExp(`  - component: \\$CI_SERVER_FQDN/mainfast-ci/mainfast/${s}@\\d+\\.\\d+\\.\\d+\\n`));
+    expect(ci).not.toContain("remote:");
+    expect(j.next_steps.join(" ")).toContain("https://gitlab.com/explore/catalog/mainfast-ci/mainfast");
+    expect(run(d, ["init", "--include", "remote", "--force", "--json"]).code).toBe(0);
+    const remote = readFileSync(join(d, ".gitlab-ci.yml"), "utf8");
+    for (const s of ["intact", "migrations", "rollcall", "owners", "evidence"]) expect(remote).toMatch(new RegExp(`remote: https://raw\\.githubusercontent\\.com/mainfast/mainfast/v[\\d.]+/gitlab/templates/${s}\\.yml\\n    integrity: sha256-[A-Za-z0-9+/]+=*\\n`));
     expect(j.next_steps.join(" ")).toContain("MAINFAST_GITLAB_TOKEN");
     expect(j.next_steps.join(" ")).toContain("Pipelines must succeed");
     expect(existsSync(join(d, ".github"))).toBe(false);
@@ -572,7 +576,16 @@ describe("init and doctor on GitLab and Bitbucket", () => {
     const j = run(d, ["init", "--platform", "gitlab", "--checks", "intact", "--json"]).json();
     expect(readFileSync(join(d, ".gitlab-ci.yml"), "utf8")).toBe("test:\n  script: [make test]\n");
     expect(j.skipped[0].path).toBe(".gitlab-ci.yml");
-    expect(j.next_steps[0]).toContain("- remote: https://raw.githubusercontent.com/mainfast/mainfast/v");
+    expect(j.next_steps[0]).toContain("- component: $CI_SERVER_FQDN/mainfast-ci/mainfast/intact@");
+  });
+
+  it("a self-managed GitLab origin gets the pinned remote includes: the Catalog components are on gitlab.com", () => {
+    const d = repo();
+    git(d, "remote", "add", "origin", "https://git.example.org/acme/app.git");
+    const j = run(d, ["init", "--platform", "gitlab", "--checks", "intact", "--json"]).json();
+    expect(j.pinned.include).toBe("remote");
+    expect(readFileSync(join(d, ".gitlab-ci.yml"), "utf8")).toMatch(/remote: https:\/\/raw\.githubusercontent\.com\/mainfast\/mainfast\/v[\d.]+\/gitlab\/templates\/intact\.yml\n    integrity: sha256-/);
+    expect(j.next_steps.join(" ")).toContain("--include component");
   });
 
   it("writes bitbucket-pipelines.yml for a Bitbucket origin, with the repository's main branch", () => {

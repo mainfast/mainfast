@@ -10,13 +10,15 @@ The order:
 1. [Prepare](#release-the-npm-package) the version and changelog, merge.
 2. [Release the Actions](#release-the-actions) from that commit of `main`.
 3. [Pin](#pin-the-actions-in-init) their release commits in `cli/src/pins.json`, merge.
-4. [Tag](#release-the-npm-package) that merge commit: npm publishes the CLI.
-5. [Publish the GitLab components](#publish-the-gitlab-components) to the CI/CD Catalog.
+4. [Tag](#release-the-npm-package) that merge commit: npm publishes the CLI, then the same workflow
+   [publishes the GitLab components](#publish-the-gitlab-components) to the CI/CD Catalog.
+5. Check that the Catalog lists the version.
 6. [Deploy the hosted App](#deploy-the-hosted-app) with the tagged engines.
 
 The GitLab job files and the Bitbucket steps run `npx mainfast@X.Y.Z ci <check>`, so they work as
-soon as npm has the version: `include: remote:` reads `gitlab/templates/` at the `vX.Y.Z` tag, and
-Bitbucket users copy the steps. Nothing is published for Bitbucket.
+soon as npm has the version. `init --platform gitlab` writes `component: …@X.Y.Z` lines, which work
+once the Catalog has `X.Y.Z`; `include: remote:` reads `gitlab/templates/` at the `vX.Y.Z` tag on
+GitHub. Bitbucket users copy the steps. Nothing is published for Bitbucket.
 
 ## One-time setup on npmjs.com
 
@@ -115,19 +117,30 @@ the action repositories the same files they already have (`sync-action-repos.sh`
 
 ## Publish the GitLab components
 
-The CI/CD Catalog project is `gitlab.com/mainfast-ci/mainfast` (public): `templates/` is a copy of
+The CI/CD Catalog project is [`gitlab.com/mainfast-ci/mainfast`](https://gitlab.com/mainfast-ci/mainfast)
+(public, a CI/CD Catalog project, listed at
+https://gitlab.com/explore/catalog/mainfast-ci/mainfast). Its `templates/` is a copy of
 `gitlab/templates/`, with `gitlab/catalog/README.md` as its README, `gitlab/catalog/gitlab-ci.yml`
 as its `.gitlab-ci.yml` and the root `LICENSE`. Its `create-release` job turns an `X.Y.Z` tag (no
-`v`) into a release, which publishes that version to the Catalog.
+`v`, the Catalog needs plain semver) into a release, which publishes that version to the Catalog.
 
-One-time setup by an owner, in the browser:
+**Automatic.** The `gitlab-catalog` job of the **Release** workflow runs after npm publishes: it
+copies those files from the `vX.Y.Z` tag, commits them as `Mainfast authors
+<noreply@example.invalid>`, pushes `main` and the tag `X.Y.Z`. It authenticates with the
+repository secret `GITLAB_CATALOG_DEPLOY_KEY`, the private half of an SSH deploy key with write
+access to that one project (Settings > Repository > Deploy keys), which is also allowed to push to
+its protected `main` (Settings > Repository > Protected branches). A version already tagged there
+is left alone, so re-running the workflow is safe.
 
-1. Create the public group `mainfast-ci`, then the public project `mainfast` in it, with the
-   description "Checks that stop merges from silently breaking main".
-2. Settings > General > Visibility, project features, permissions: turn on **CI/CD Catalog
-   project**.
+After the workflow, check the tag's pipeline and the Catalog:
 
-Each release, from a checkout of the `vX.Y.Z` tag of this repository:
+```bash
+curl -s https://gitlab.com/api/v4/projects/mainfast-ci%2Fmainfast/releases | jq -r '.[0].tag_name'   # X.Y.Z
+```
+
+**By hand**, if the job failed or the key was rotated away, from a checkout of the `vX.Y.Z` tag
+with an account that has the Maintainer role in the `mainfast-ci` group (commit as the neutral
+identity above, never a personal one):
 
 ```bash
 git clone https://gitlab.com/mainfast-ci/mainfast.git /tmp/mainfast-catalog
@@ -135,13 +148,14 @@ rm -rf /tmp/mainfast-catalog/templates && cp -R gitlab/templates /tmp/mainfast-c
 cp gitlab/catalog/README.md /tmp/mainfast-catalog/README.md
 cp gitlab/catalog/gitlab-ci.yml /tmp/mainfast-catalog/.gitlab-ci.yml
 cp LICENSE /tmp/mainfast-catalog/LICENSE
-cd /tmp/mainfast-catalog && git add -A && git commit -m "X.Y.Z" && git push
-git tag X.Y.Z && git push origin X.Y.Z
+cd /tmp/mainfast-catalog
+git -c user.name="Mainfast authors" -c user.email=noreply@example.invalid commit -am "X.Y.Z"
+git push && git tag X.Y.Z && git push origin X.Y.Z
 ```
 
-The tag's pipeline creates the release; the Catalog lists the version a minute later. Until the
-project exists, `init --platform gitlab` and the docs use the remote includes, which need nothing
-from GitLab.
+To rotate the key: generate a new ed25519 key pair, add the public half as a deploy key with write
+access, allow it to push to `main`, put the private half in `GITLAB_CATALOG_DEPLOY_KEY`
+(`gh secret set GITLAB_CATALOG_DEPLOY_KEY -R mainfast/mainfast < key`), delete the old key.
 
 ## Deploy the hosted App
 

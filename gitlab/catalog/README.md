@@ -13,16 +13,17 @@ source available under FSL-1.1-ALv2. Source, docs and issues: https://github.com
 
 ```yaml
 include:
-  - component: gitlab.com/mainfast-ci/mainfast/intact@~latest
+  - component: $CI_SERVER_FQDN/mainfast-ci/mainfast/intact@~latest
     inputs:
       fail_on: error
-  - component: gitlab.com/mainfast-ci/mainfast/migrations@~latest
-  - component: gitlab.com/mainfast-ci/mainfast/owners@~latest
-  - component: gitlab.com/mainfast-ci/mainfast/evidence@~latest
-  - component: gitlab.com/mainfast-ci/mainfast/rollcall@~latest
+  - component: $CI_SERVER_FQDN/mainfast-ci/mainfast/migrations@~latest
+  - component: $CI_SERVER_FQDN/mainfast-ci/mainfast/owners@~latest
+  - component: $CI_SERVER_FQDN/mainfast-ci/mainfast/evidence@~latest
+  - component: $CI_SERVER_FQDN/mainfast-ci/mainfast/rollcall@~latest
 ```
 
-Pin a version (`@0.4.0`) for reproducible pipelines. Set a masked CI/CD variable
+`npx mainfast init --platform gitlab` writes these lines pinned to its own version (`@0.4.1`), which
+is what we recommend for reproducible pipelines. Set a masked CI/CD variable
 `MAINFAST_GITLAB_TOKEN` (project access token, `api` scope, Developer role) so the jobs post a
 commit status and one note on the merge request. Setup and what each check needs:
 https://github.com/mainfast/mainfast/blob/main/docs/gitlab.md
