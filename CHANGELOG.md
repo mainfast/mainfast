@@ -10,8 +10,9 @@ as the GitHub Actions. What each check means on each host: [docs/platforms.md](d
   GitLab: a `mainfast/<check>` commit status in the pipeline, one merge request note kept up to
   date, a Code Quality report (`--codequality`). Bitbucket: a `mainfast-<check>` build status, one
   pull request comment, a Code Insights report with annotations. The exit code fails the job.
-- GitLab CI/CD components `gitlab.com/mainfast-ci/mainfast/<check>@0.4.0`, and the same files for
-  `include: remote:` from `gitlab/templates/` at the release tag. Bitbucket steps in
+- GitLab job files in `gitlab/templates/`, included with `include: remote:` from the release tag and
+  pinned by `integrity:`; they are CI/CD components too, for the GitLab CI/CD Catalog
+  (`gitlab.com/mainfast-ci/mainfast/<check>`). Bitbucket steps in
   `bitbucket/bitbucket-pipelines.yml`: your tests first, then the checks in parallel.
 - `mainfast init --platform gitlab|bitbucket` writes `.gitlab-ci.yml` or `bitbucket-pipelines.yml`
   (an existing one is never edited: init prints what to add). The platform defaults to the origin

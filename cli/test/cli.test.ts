@@ -545,7 +545,7 @@ describe("mcp client roots", () => {
 });
 
 describe("init and doctor on GitLab and Bitbucket", () => {
-  it("takes the platform from a GitLab origin and writes .gitlab-ci.yml with the components", () => {
+  it("takes the platform from a GitLab origin and writes .gitlab-ci.yml with pinned remote includes", () => {
     const d = repo();
     git(d, "remote", "add", "origin", "git@gitlab.com:acme/sub/app.git");
     const r = run(d, ["init", "--json"]);
@@ -554,7 +554,9 @@ describe("init and doctor on GitLab and Bitbucket", () => {
     expect(j.platform).toBe("gitlab");
     expect(j.written).toEqual([".gitlab-ci.yml", ".mainfast.yml"]);
     const ci = readFileSync(join(d, ".gitlab-ci.yml"), "utf8");
-    for (const s of ["intact", "migrations", "rollcall", "owners", "evidence"]) expect(ci).toContain(`component: gitlab.com/mainfast-ci/mainfast/${s}@`);
+    for (const s of ["intact", "migrations", "rollcall", "owners", "evidence"]) expect(ci).toMatch(new RegExp(`remote: https://raw\\.githubusercontent\\.com/mainfast/mainfast/v[\\d.]+/gitlab/templates/${s}\\.yml\\n    integrity: sha256-[A-Za-z0-9+/]+=*\\n`));
+    expect(run(d, ["init", "--include", "component", "--force", "--json"]).code).toBe(0);
+    expect(readFileSync(join(d, ".gitlab-ci.yml"), "utf8")).toContain("component: gitlab.com/mainfast-ci/mainfast/intact@");
     expect(j.next_steps.join(" ")).toContain("MAINFAST_GITLAB_TOKEN");
     expect(j.next_steps.join(" ")).toContain("Pipelines must succeed");
     expect(existsSync(join(d, ".github"))).toBe(false);
@@ -567,7 +569,7 @@ describe("init and doctor on GitLab and Bitbucket", () => {
   it("never edits an existing .gitlab-ci.yml: it says what to add", () => {
     const d = repo();
     writeFileSync(join(d, ".gitlab-ci.yml"), "test:\n  script: [make test]\n");
-    const j = run(d, ["init", "--platform", "gitlab", "--checks", "intact", "--include", "remote", "--json"]).json();
+    const j = run(d, ["init", "--platform", "gitlab", "--checks", "intact", "--json"]).json();
     expect(readFileSync(join(d, ".gitlab-ci.yml"), "utf8")).toBe("test:\n  script: [make test]\n");
     expect(j.skipped[0].path).toBe(".gitlab-ci.yml");
     expect(j.next_steps[0]).toContain("- remote: https://raw.githubusercontent.com/mainfast/mainfast/v");
@@ -602,5 +604,38 @@ describe("init and doctor on GitLab and Bitbucket", () => {
     const r = run(d, ["ci", "intact"], { ...CLEAN_ENV, GITHUB_ACTIONS: "", GITLAB_CI: "", BITBUCKET_BUILD_NUMBER: "" });
     expect(r.code).toBe(2);
     expect(r.stderr).toContain("runs inside a pipeline");
+  });
+});
+
+describe("tokens go only to the remote's host when it is trusted", () => {
+  const AUDIT_ENV = { ...CLEAN_ENV, GITLAB_TOKEN: "glpat-must-not-leave-0000", MAINFAST_BITBUCKET_TOKEN: "bb-must-not-leave-0000", GITHUB_ACTIONS: "", GITLAB_CI: "", BITBUCKET_BUILD_NUMBER: "" };
+  it("refuses a gitlab.* remote that MAINFAST_GITLAB_URL does not name, before any request", () => {
+    const d = repo();
+    git(d, "remote", "add", "origin", "https://gitlab.attacker.example/acme/app.git");
+    const r = run(d, ["audit", "rollcall", "--platform", "gitlab", "--json"], AUDIT_ENV);
+    expect(r.code).toBe(2);
+    expect(r.stdout + r.stderr).toContain("MAINFAST_GITLAB_URL");
+    expect(r.stdout + r.stderr).not.toContain("must-not-leave");
+    expect(run(d, ["doctor", "--json"], AUDIT_ENV).json().platform).toBe("github");
+  });
+  it("refuses MAINFAST_GITLAB_URL naming another host than the remote's, or plain http", () => {
+    const d = repo();
+    git(d, "remote", "add", "origin", "https://gitlab.attacker.example/acme/app.git");
+    expect(run(d, ["audit", "rollcall", "--platform", "gitlab"], { ...AUDIT_ENV, MAINFAST_GITLAB_URL: "https://gitlab.example.com" }).code).toBe(2);
+    expect(run(d, ["audit", "rollcall", "--platform", "gitlab"], { ...AUDIT_ENV, MAINFAST_GITLAB_URL: "http://gitlab.attacker.example" }).code).toBe(2);
+  });
+  it("accepts a self-managed GitLab only when MAINFAST_GITLAB_URL names the remote's host", () => {
+    const d = repo();
+    git(d, "remote", "add", "origin", "git@gitlab.example.com:acme/app.git");
+    const j = run(d, ["doctor", "--json"], { ...AUDIT_ENV, MAINFAST_GITLAB_URL: "https://gitlab.example.com" }).json();
+    expect(j.platform).toBe("gitlab");
+    expect(j.host_repo).toBe("acme/app");
+  });
+  it("treats a Bitbucket Data Center remote as no Bitbucket remote", () => {
+    const d = repo();
+    git(d, "remote", "add", "origin", "https://bitbucket.example.com/scm/acme/app.git");
+    const r = run(d, ["audit", "rollcall", "--platform", "bitbucket"], AUDIT_ENV);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain("Data Center is not supported");
   });
 });

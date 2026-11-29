@@ -1,7 +1,13 @@
 # Mainfast checks for Bitbucket Pipelines (mainfast 0.4.0). Docs: https://github.com/mainfast/mainfast/blob/main/docs/bitbucket.md
-# Token: MAINFAST_BITBUCKET_TOKEN (secured repository variable: a repository access token with
-# repository read and pull requests write; repository admin for Rollcall). Without it, each step
-# posts only its Code Insights report (through the Pipelines proxy) and fails on findings.
+# Tokens (docs/bitbucket.md):
+# - MAINFAST_BITBUCKET_TOKEN, secured repository variable: a repository access token with
+#   Repositories read and Pull requests read (Pull requests write to comment). Pull request
+#   pipelines run the PR's code, so never give this token more. Without it, each step posts only
+#   its Code Insights report (through the Pipelines proxy) and fails on findings.
+# - MAINFAST_BITBUCKET_ROLLCALL_TOKEN (repository admin, for branch restrictions): a deployment
+#   variable of the "mainfast-rollcall" environment ONLY, restricted to the main branch (Premium).
+#   Without deployment permissions any branch's pipeline can use that environment: then keep the
+#   admin token out of Bitbucket and run "npx mainfast audit rollcall" yourself.
 # To block merges on a failing check: a "passing builds" merge check, enforced (Premium).
 definitions:
   steps:
@@ -21,6 +27,7 @@ definitions:
           - npx --yes mainfast@0.4.0 ci migrations
     - step: &mainfast-rollcall
         name: Mainfast Rollcall
+        deployment: mainfast-rollcall
         image: node:22-bookworm@sha256:7c400d78797d8cbe3f6bb21d2227b86af4cd24b0014cc9f62ff989cc16de988e
         clone:
           depth: full
@@ -54,11 +61,15 @@ pipelines:
       - step: *mainfast-intact
       - step: *mainfast-migrations
   custom:
-    # Run on a schedule: Repository settings > Pipelines > Schedules, pipeline "mainfast-audit".
+    # Run on a schedule: Repository settings > Pipelines > Schedules.
     mainfast-audit:
       - variables:
           - name: MAINFAST_EVENT
             default: schedule
-      - parallel:
-          - step: *mainfast-rollcall
-          - step: *mainfast-owners
+      - step: *mainfast-owners
+    # Its own pipeline and deployment environment, so the admin token reaches no other step.
+    mainfast-rollcall:
+      - variables:
+          - name: MAINFAST_EVENT
+            default: schedule
+      - step: *mainfast-rollcall

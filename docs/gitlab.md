@@ -1,6 +1,6 @@
 # Mainfast on GitLab
 
-The five checks run as GitLab CI/CD components in your own pipelines, on your own runner minutes.
+The five checks run as jobs in your own GitLab pipelines, on your own runner minutes.
 Free, no key, no account. How each check maps to GitLab: [platforms.md](platforms.md).
 
 ## Set up
@@ -11,29 +11,22 @@ From the repository root:
 npx mainfast init --platform gitlab
 ```
 
-It writes `.gitlab-ci.yml` with the components (or, when you already have one, prints the lines
-to add) and a starter `.mainfast.yml`. It never edits an existing pipeline file, never commits or
-pushes, and never changes project settings. `--include remote` uses the same files from GitHub
-instead of the CI/CD Catalog. By hand:
-
-```yaml
-include:
-  - component: gitlab.com/mainfast-ci/mainfast/intact@0.4.0
-    inputs:
-      fail_on: error          # report-only (off) unless you set this
-  - component: gitlab.com/mainfast-ci/mainfast/migrations@0.4.0
-  - component: gitlab.com/mainfast-ci/mainfast/owners@0.4.0
-  - component: gitlab.com/mainfast-ci/mainfast/evidence@0.4.0
-  - component: gitlab.com/mainfast-ci/mainfast/rollcall@0.4.0
-```
-
-Without the CI/CD Catalog (a self-managed server, for example), include the same files from the
-release tag on GitHub:
+It writes `.gitlab-ci.yml` (or, when you already have one, prints the lines to add) and a starter
+`.mainfast.yml`. It never edits an existing pipeline file, never commits or pushes, and never
+changes project settings. The includes are the job files from the release tag on GitHub, each
+pinned by its hash (`integrity:`, GitLab 17.9+), as in
+[`gitlab/example.gitlab-ci.yml`](../gitlab/example.gitlab-ci.yml):
 
 ```yaml
 include:
   - remote: https://raw.githubusercontent.com/mainfast/mainfast/v0.4.0/gitlab/templates/intact.yml
+    integrity: sha256-…        # from gitlab/example.gitlab-ci.yml or init
+    inputs:
+      fail_on: error           # report-only (off) unless you set this
 ```
+
+The same files are meant for the GitLab CI/CD Catalog as `gitlab.com/mainfast-ci/mainfast/<check>`
+(`init --include component`). Until that project is published, use the remote includes.
 
 Each job runs `npx mainfast@<version> ci <check>` in `node:22` pinned by digest. Inputs: `stage`,
 `version`, `image`, and `fail_on` where it applies. The source of each file is
@@ -60,13 +53,26 @@ workflow:
     - if: $CI_PIPELINE_SOURCE == "schedule"
 ```
 
-## The token
+## The tokens
 
-Add a CI/CD variable `MAINFAST_GITLAB_TOKEN` (Settings > CI/CD > Variables, masked, not
-protected so merge request pipelines get it): a project access token with the `api` scope and the
-Developer role (Settings > Access tokens). On the Free tier, where project access tokens may not be
-available, a group or personal access token with `api` works the same way; notes are then written
-as that user.
+Merge request pipelines run the branch's own code, so the token they see gets the least that works,
+and Rollcall's token is a separate, protected one.
+
+- `MAINFAST_GITLAB_TOKEN` (Settings > CI/CD > Variables, **masked**, not protected so merge request
+  pipelines get it): a project access token with the `api` scope and the **Developer** role
+  (Settings > Access tokens), scoped to this project. GitLab has no narrower scope that can post a
+  commit status or a note. On the Free tier, where project access tokens may not be available, a
+  group or personal access token works the same way, but reaches more than this project; prefer a
+  project token.
+- `MAINFAST_GITLAB_ROLLCALL_TOKEN` (**protected and masked**): only pipelines on protected refs see
+  it, such as a schedule on the default branch, so no merge request pipeline can read it. A project
+  access token with `read_api`, or `api` with the **Reporter** role for the tracking issue. Rollcall
+  refuses to run in a merge request pipeline.
+
+On a self-managed GitLab the jobs talk to the server they run on (`CI_API_V4_URL`). Locally,
+`audit` sends a token to gitlab.com only, or to the server named by `MAINFAST_GITLAB_URL`
+(`https://host[:port]`) when it is the origin remote's own host; a remote is never trusted on its
+name.
 
 With it, each check posts:
 
@@ -76,7 +82,7 @@ With it, each check posts:
 
 Without it, the jobs still run, fail on findings and write their Code Quality report, but post
 nothing. Migrations needs it to re-check open MRs, Owners to check each owner, Evidence to read the
-MR's description and its jobs, Rollcall to read anything at all.
+MR's description and its jobs.
 
 ## Blocking merges
 
@@ -100,5 +106,5 @@ closes it when they are gone.
 ```bash
 npx mainfast doctor --platform gitlab
 npx mainfast audit owners --platform gitlab      # CODEOWNERS with GitLab's rules
-npx mainfast audit rollcall --platform gitlab    # needs MAINFAST_GITLAB_TOKEN
+npx mainfast audit rollcall --platform gitlab    # needs MAINFAST_GITLAB_TOKEN in your shell
 ```

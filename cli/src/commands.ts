@@ -90,7 +90,12 @@ function auditArgs(root: string, o: AuditOptions): string[] {
 /** A host adapter for the origin remote, for audits run outside a pipeline. */
 function originAdapter(root: string, platform: Exclude<HostPlatform, "github">): GitLabHost | BitbucketHost {
   const origin = originHost(root);
-  if (!origin || origin.platform !== platform) throw new CliError(`no ${platform === "gitlab" ? "GitLab" : "Bitbucket"} origin remote`);
+  if (!origin || origin.platform !== platform)
+    throw new CliError(
+      platform === "gitlab"
+        ? "no GitLab origin remote this command will send a token to: gitlab.com, or a self-managed server named by MAINFAST_GITLAB_URL (https://host[:port], the remote's own host)"
+        : "no bitbucket.org origin remote (Bitbucket Data Center is not supported)",
+    );
   const ctx: CiContext = {
     platform,
     repo: origin.repo,

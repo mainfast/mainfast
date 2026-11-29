@@ -240,3 +240,39 @@ describe("mainfast ci refuses", () => {
     await expect(runCi({ check: "nope", dir: work, env: GL({}) })).rejects.toThrow(/check name/);
   });
 });
+
+describe("Rollcall's token stays out of change pipelines", () => {
+  it("refuses to run Rollcall in a merge request pipeline", async () => {
+    const { work } = setup({ "a.txt": "a\n" });
+    const head = git(work, "rev-parse", "HEAD");
+    await expect(runCi({ check: "rollcall", dir: work, env: { ...glMr(head), MAINFAST_GITLAB_ROLLCALL_TOKEN: "glpat-rollcall-token" }, fetch: mockFetch({}) })).rejects.toThrow(/never in a merge request pipeline/);
+  });
+
+  it("warns when the Rollcall token is visible to a change pipeline, and never uses it there", async () => {
+    const { work } = setup({ "a.txt": "a\n" });
+    git(work, "checkout", "-qb", "feature");
+    const head = commit(work, { "b.txt": "b\n" }, "b");
+    const seen: string[] = [];
+    const f = (async (url: string, init: { headers: Record<string, string> }) => (seen.push(init.headers["private-token"] ?? ""), new Response("[]", { status: 200 }))) as never;
+    const r = await runCi({ check: "intact", dir: work, env: { ...glMr(head), MAINFAST_GITLAB_TOKEN: "glpat-mr-token-xxxx", MAINFAST_GITLAB_ROLLCALL_TOKEN: "glpat-rollcall-token" }, fetch: f });
+    expect(String(r.json.log)).toContain("WARNING: MAINFAST_GITLAB_ROLLCALL_TOKEN is visible");
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((t) => t === "glpat-mr-token-xxxx")).toBe(true);
+  });
+
+  it("a scheduled Rollcall uses its own token", async () => {
+    const { work } = setup({ "a.txt": "a\n" });
+    const sha = git(work, "rev-parse", "HEAD");
+    const seen: string[] = [];
+    const f = (async (url: string, init: { headers: Record<string, string> }) => {
+      seen.push(init.headers["private-token"] ?? "");
+      const path = new URL(url).pathname;
+      const body = path === "/api/v4/projects/42" ? { default_branch: "main", only_allow_merge_if_pipeline_succeeds: true } : path.endsWith("/protected_branches/main") ? {} : [];
+      return new Response(JSON.stringify(body), { status: 200 });
+    }) as never;
+    const r = await runCi({ check: "rollcall", dir: work, env: { ...GL({ CI_PIPELINE_SOURCE: "schedule", CI_COMMIT_SHA: sha, CI_COMMIT_BRANCH: "main" }), MAINFAST_GITLAB_TOKEN: "glpat-mr-token-xxxx", MAINFAST_GITLAB_ROLLCALL_TOKEN: "glpat-rollcall-token" }, fetch: f });
+    expect(r.json.token).toBe("MAINFAST_GITLAB_ROLLCALL_TOKEN");
+    expect(seen.every((t) => t === "glpat-rollcall-token")).toBe(true);
+  });
+});
+

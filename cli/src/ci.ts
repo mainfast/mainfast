@@ -416,10 +416,10 @@ async function rollcall(c: Ctx): Promise<Outcome> {
   const { ci, host } = c;
   let report: HostAuditReport;
   if (host instanceof GitLabHost) {
-    if (!host.canWrite) throw new CliError(`Rollcall reads project settings and merged merge requests: set ${tokenHint("gitlab")} (read_api is enough; a tracking issue needs api)`);
+    if (!host.canWrite) throw new CliError("Rollcall reads project settings and merged merge requests: set MAINFAST_GITLAB_ROLLCALL_TOKEN as a protected, masked CI/CD variable (read_api is enough; the tracking issue needs api with the Reporter role)");
     report = await auditGitLab(host);
   } else if (host instanceof BitbucketHost) {
-    if (!host.canWrite) throw new CliError(`Rollcall reads branch restrictions and merged pull requests: set ${tokenHint("bitbucket")}`);
+    if (!host.canWrite) throw new CliError("Rollcall reads branch restrictions and merged pull requests: set MAINFAST_BITBUCKET_ROLLCALL_TOKEN (repository admin) as a deployment variable of the mainfast-rollcall environment");
     report = await auditBitbucket(host);
   }
   else throw new CliError("on GitHub, Rollcall runs as the mainfast/rollcall Action, which reads rulesets and branch protection");
@@ -443,7 +443,7 @@ function tokenHint(p: Platform): string {
   return p === "gitlab"
     ? "MAINFAST_GITLAB_TOKEN (a project access token with the api scope, Developer role) as a masked CI/CD variable"
     : p === "bitbucket"
-      ? "MAINFAST_BITBUCKET_TOKEN (a repository access token: repository read, pull requests write; repository admin for Rollcall) as a secured variable"
+      ? "MAINFAST_BITBUCKET_TOKEN (a repository access token: Repositories read and Pull requests read; Pull requests write to comment) as a secured variable"
       : "GITHUB_TOKEN";
 }
 
@@ -516,9 +516,16 @@ export async function runCi(o: CiOptions): Promise<Result> {
   const ci = detectCi(env);
   if (!ci) throw new CliError("mainfast ci runs inside a pipeline: GitLab CI, Bitbucket Pipelines or GitHub Actions (none detected). Locally, use mainfast check or mainfast audit.");
   if (o.platform && o.platform !== ci.platform) throw new CliError(`--platform ${o.platform}, but this is ${PLATFORM_NAMES[ci.platform]}`);
-  const host = hostFor(ci, env, { fetch: o.fetch, userAgent: `mainfast/${VERSION}` });
-  const root = repoRoot(o.dir);
   const log: string[] = [];
+  // Rollcall's token reads settings (Bitbucket: repository admin). It is its own variable, kept out of
+  // merge request / pull request pipelines, which run the change's code; Rollcall never runs there.
+  const rollcallName = ci.platform === "gitlab" ? "MAINFAST_GITLAB_ROLLCALL_TOKEN" : ci.platform === "bitbucket" ? "MAINFAST_BITBUCKET_ROLLCALL_TOKEN" : undefined;
+  if (check === "rollcall" && ci.change) throw new CliError(`Rollcall runs on schedules and by hand, never in a ${CHANGE_NOUN[ci.platform]} pipeline: that pipeline runs the change's own code.`);
+  if (ci.change && rollcallName && env[rollcallName])
+    log.push(`WARNING: ${rollcallName} is visible to this ${CHANGE_NOUN[ci.platform]} pipeline, which runs the change's code. Make it a ${ci.platform === "gitlab" ? "protected variable" : "deployment variable of the mainfast-rollcall environment, restricted to the main branch"}.`);
+  const hostEnv = check === "rollcall" && rollcallName && env[rollcallName] ? { ...env, [ci.platform === "gitlab" ? "MAINFAST_GITLAB_TOKEN" : "MAINFAST_BITBUCKET_TOKEN"]: env[rollcallName] } : env;
+  const host = hostFor(ci, hostEnv, { fetch: o.fetch, userAgent: `mainfast/${VERSION}` });
+  const root = repoRoot(o.dir);
   const main = ci.defaultBranch ?? (await host.defaultBranch().catch(() => undefined)) ?? (gitTry(root, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])?.trim().replace(/^origin\//, "") || "main");
   prepareGit(root, [ci.change?.targetBranch ?? "", main], log);
   let change: ChangeInfo | undefined;
@@ -559,7 +566,7 @@ export async function runCi(o: CiOptions): Promise<Result> {
     repo: ci.repo,
     change: ci.change ? { id: ci.change.id, target: ci.change.targetBranch, head: ci.change.headSha } : null,
     event: ci.event,
-    token: hostToken(ci.platform, env)?.name ?? (host instanceof BitbucketHost && host.viaProxy ? "pipelines-proxy" : null),
+    token: (hostEnv !== env ? rollcallName : hostToken(ci.platform, env)?.name) ?? (host instanceof BitbucketHost && host.viaProxy ? "pipelines-proxy" : null),
     results: outcomes.map((x) => ({ failed: x.failed, title: x.title, sha: x.sha ?? null, report: x.report })),
     posted,
     log: [...log, ...outcomes.flatMap((x) => x.log)],

@@ -421,12 +421,40 @@ interface GlMr {
   merged_at?: string | null;
 }
 interface GlStatus {
+  id?: number;
+  pipeline_id?: number | null;
   name: string;
   status: string;
   description?: string | null;
   target_url?: string | null;
   stage?: string;
   allow_failure?: boolean;
+}
+
+/**
+ * One status per name, failing closed: only the latest pipeline of the commit counts (a retried or
+ * re-run pipeline replaces the old one), and within it the row with the highest id per name, whatever
+ * order the API returned. A stale passing row can never stand in for a newer failing one.
+ */
+export function latestGitLabStatuses(rows: Array<GlStatus>): CommitStatus[] {
+  const pipelines = rows.map((r) => r.pipeline_id ?? 0);
+  const newest = pipelines.length ? Math.max(...pipelines) : 0;
+  const best = new Map<string, GlStatus>();
+  for (const r of rows) {
+    if ((r.pipeline_id ?? 0) !== newest) continue;
+    const cur = best.get(r.name);
+    if (!cur || (r.id ?? -1) > (cur.id ?? -1)) best.set(r.name, r);
+  }
+  return [...best.values()].map((r) => {
+    const st = r.status;
+    return {
+      context: r.name,
+      state: st === "success" ? "success" : st === "failed" ? (r.allow_failure ? "error" : "failure") : st === "skipped" || st === "manual" ? "skipped" : st === "canceled" ? "canceled" : "pending",
+      description: r.description ?? undefined,
+      url: r.target_url ?? undefined,
+      kind: r.stage,
+    };
+  });
 }
 
 const GL_STATE: Record<StatusState, string> = { pending: "running", success: "success", failure: "failed" };
@@ -536,23 +564,8 @@ export class GitLabHost implements Host {
   }
 
   async commitStatuses(sha: string): Promise<CommitStatus[]> {
-    const rows = await this.rest.pagesByLink<GlStatus>(`${this.project}/repository/commits/${sha}/statuses?per_page=100&all=true`);
-    // Newest first per name: GitLab lists retried jobs too.
-    const seen = new Set<string>();
-    const out: CommitStatus[] = [];
-    for (const r of rows) {
-      if (seen.has(r.name)) continue;
-      seen.add(r.name);
-      const st = r.status;
-      out.push({
-        context: r.name,
-        state: st === "success" ? "success" : st === "failed" ? (r.allow_failure ? "error" : "failure") : st === "skipped" || st === "manual" ? "skipped" : st === "canceled" ? "canceled" : "pending",
-        description: r.description ?? undefined,
-        url: r.target_url ?? undefined,
-        kind: r.stage,
-      });
-    }
-    return out;
+    const rows = await this.rest.pagesByLink<GlStatus>(`${this.project}/repository/commits/${sha}/statuses?per_page=100&all=true&order_by=id&sort=desc`);
+    return latestGitLabStatuses(rows);
   }
 
   async publishReport(): Promise<boolean> {

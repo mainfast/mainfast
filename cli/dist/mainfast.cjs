@@ -14966,6 +14966,26 @@ function markerFor(platform, marker) {
   const m = /<!--\s*([\w:.-]+)\s*-->/.exec(marker);
   return `[//]: # (${m ? m[1] : marker.replace(/[()\s]/g, "")})`;
 }
+function latestGitLabStatuses(rows) {
+  const pipelines = rows.map((r) => r.pipeline_id ?? 0);
+  const newest = pipelines.length ? Math.max(...pipelines) : 0;
+  const best = /* @__PURE__ */ new Map();
+  for (const r of rows) {
+    if ((r.pipeline_id ?? 0) !== newest) continue;
+    const cur = best.get(r.name);
+    if (!cur || (r.id ?? -1) > (cur.id ?? -1)) best.set(r.name, r);
+  }
+  return [...best.values()].map((r) => {
+    const st = r.status;
+    return {
+      context: r.name,
+      state: st === "success" ? "success" : st === "failed" ? r.allow_failure ? "error" : "failure" : st === "skipped" || st === "manual" ? "skipped" : st === "canceled" ? "canceled" : "pending",
+      description: r.description ?? void 0,
+      url: r.target_url ?? void 0,
+      kind: r.stage
+    };
+  });
+}
 var GL_STATE = { pending: "running", success: "success", failure: "failed" };
 var GitLabHost = class {
   platform = "gitlab";
@@ -15059,22 +15079,8 @@ ${body}`;
     return all.slice(0, max).map((m) => this.mapMr(m));
   }
   async commitStatuses(sha) {
-    const rows = await this.rest.pagesByLink(`${this.project}/repository/commits/${sha}/statuses?per_page=100&all=true`);
-    const seen = /* @__PURE__ */ new Set();
-    const out = [];
-    for (const r of rows) {
-      if (seen.has(r.name)) continue;
-      seen.add(r.name);
-      const st = r.status;
-      out.push({
-        context: r.name,
-        state: st === "success" ? "success" : st === "failed" ? r.allow_failure ? "error" : "failure" : st === "skipped" || st === "manual" ? "skipped" : st === "canceled" ? "canceled" : "pending",
-        description: r.description ?? void 0,
-        url: r.target_url ?? void 0,
-        kind: r.stage
-      });
-    }
-    return out;
+    const rows = await this.rest.pagesByLink(`${this.project}/repository/commits/${sha}/statuses?per_page=100&all=true&order_by=id&sort=desc`);
+    return latestGitLabStatuses(rows);
   }
   async publishReport() {
     return false;
@@ -15536,7 +15542,7 @@ function githubRepo(root) {
   return m ? `${m[1]}/${m[2]}` : void 0;
 }
 var HOST_PLATFORMS = ["github", "gitlab", "bitbucket"];
-function originHost(root) {
+function originHost(root, env = process.env) {
   const url = git(root, ["remote", "get-url", "origin"]);
   if (!url) return void 0;
   const m = /^(?:https?:\/\/(?:[^@/]+@)?|ssh:\/\/(?:[^@/]+@)?|[^@/]+@)([^/:]+)(?::\d+)?[:/](.+?)(?:\.git)?\/?$/.exec(url);
@@ -15545,7 +15551,20 @@ function originHost(root) {
   const repo = m[2].replace(/^\/+/, "");
   if (host === "github.com") return { platform: "github", repo, server: "https://github.com" };
   if (host === "bitbucket.org") return { platform: "bitbucket", repo, server: "https://bitbucket.org" };
-  if (host === "gitlab.com" || host.startsWith("gitlab.")) return { platform: "gitlab", repo, server: `https://${host}` };
+  if (host === "gitlab.com") return { platform: "gitlab", repo, server: "https://gitlab.com" };
+  const configured = env.MAINFAST_GITLAB_URL?.trim();
+  if (configured) {
+    let u;
+    try {
+      u = new URL(configured);
+    } catch {
+      throw new CliError(`MAINFAST_GITLAB_URL is not a URL: ${configured}`);
+    }
+    if (u.protocol !== "https:") throw new CliError("MAINFAST_GITLAB_URL must be https");
+    const port = /^(?:https?:\/\/[^/]*?|ssh:\/\/[^/]*?):(\d+)\//.exec(url)?.[1];
+    const sameHost = u.hostname.toLowerCase() === host && (!/^https?:/.test(url) || (port ?? "") === u.port);
+    if (sameHost) return { platform: "gitlab", repo, server: u.origin };
+  }
   return void 0;
 }
 function platformFor(root, given) {
@@ -23523,7 +23542,10 @@ function auditArgs(root, o) {
 }
 function originAdapter(root, platform) {
   const origin = originHost(root);
-  if (!origin || origin.platform !== platform) throw new CliError(`no ${platform === "gitlab" ? "GitLab" : "Bitbucket"} origin remote`);
+  if (!origin || origin.platform !== platform)
+    throw new CliError(
+      platform === "gitlab" ? "no GitLab origin remote this command will send a token to: gitlab.com, or a self-managed server named by MAINFAST_GITLAB_URL (https://host[:port], the remote's own host)" : "no bitbucket.org origin remote (Bitbucket Data Center is not supported)"
+    );
   const ctx = {
     platform,
     repo: origin.repo,
@@ -23592,16 +23614,107 @@ var import_node_fs12 = require("node:fs");
 var import_node_path9 = require("node:path");
 
 // src/platform-templates.ts
+var import_node_crypto = require("node:crypto");
 var CLI_VERSION = package_default.version;
 var NODE_IMAGE = "node:22-bookworm@sha256:7c400d78797d8cbe3f6bb21d2227b86af4cd24b0014cc9f62ff989cc16de988e";
 var GITLAB_GROUP = "mainfast-ci";
 var GITLAB_COMPONENT_PROJECT = `gitlab.com/${GITLAB_GROUP}/${SUITE.githubRepo}`;
 var rawTemplateUrl = (slug, version2 = CLI_VERSION) => `https://raw.githubusercontent.com/${SUITE.githubOrg}/${SUITE.githubRepo}/v${version2}/gitlab/templates/${slug}.yml`;
+var MR = `$CI_PIPELINE_SOURCE == "merge_request_event"`;
+var PUSH_DEFAULT = `$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH`;
+var SCHEDULE = `$CI_PIPELINE_SOURCE == "schedule"`;
+var SPECS = {
+  intact: {
+    gitlabRules: [MR, PUSH_DEFAULT],
+    stage: "test",
+    failOn: "off",
+    failOnHelp: "off (report only), error, warning or notice: the lowest finding level that fails the job and the status",
+    about: "merge commits in the merge request (or the push) that silently dropped main's changes or added unrelated ones",
+    needsToken: "posts the mainfast/intact status and the MR note"
+  },
+  migrations: {
+    gitlabRules: [MR, PUSH_DEFAULT],
+    stage: "test",
+    failOn: "error",
+    failOnHelp: "error (default), warning or off",
+    about: "migrations that would fork or reorder the migration history once merged; a push to the default branch re-checks every open MR",
+    needsToken: "posts the mainfast/migrations status and note; re-checking open MRs needs it"
+  },
+  owners: {
+    gitlabRules: [MR, SCHEDULE],
+    stage: "test",
+    failOn: "",
+    failOnHelp: "error, warning or never (default: owners.failOn in .mainfast.yml, else error)",
+    about: "changed files no CODEOWNERS section owns, mistakes in the MR's own CODEOWNERS edit, owners who cannot approve; a scheduled pipeline audits the whole file",
+    needsToken: "checks each owner is a Developer+ member and posts the mainfast/owners status and note"
+  },
+  evidence: {
+    gitlabRules: [MR],
+    stage: ".post",
+    failOn: "",
+    failOnHelp: "set in .mainfast.yml (evidence.flags); the job fails when a flag at fail level is raised",
+    about: "agent-written MRs without proof: tests not run or skipped on the head commit, deleted or weakened tests, unbacked claims; runs after your test jobs (.post)",
+    needsToken: "reads the MR (author, labels, description) and its jobs, and posts the mainfast/evidence status and note"
+  },
+  rollcall: {
+    gitlabRules: [SCHEDULE, `$CI_PIPELINE_SOURCE == "web"`],
+    stage: "test",
+    failOn: "error",
+    failOnHelp: "error (default), warning or off",
+    about: "settings and recent merges that let a merge skip its checks: pipelines need not succeed, skipped pipelines pass, the branch is not protected, MRs merged with Mainfast failing or missing",
+    needsToken: "is NOT used here: Rollcall reads MAINFAST_GITLAB_ROLLCALL_TOKEN, a protected and masked variable that merge request pipelines never see (read_api; api with the Reporter role for its tracking issue). It reads project settings and merged MRs and keeps one tracking issue open while it finds problems"
+  }
+};
+function gitlabTemplate(slug, version2 = CLI_VERSION) {
+  const s = SPECS[slug];
+  const p = product(slug);
+  const job = `${SUITE.githubOrg}-${slug}`;
+  const report = `${job}.codequality.json`;
+  const failOnArg = s.failOn || slug === "owners" ? `--fail-on "$[[ inputs.fail_on ]]"` : "";
+  const lines = [
+    `# ${p.productName}: ${s.about}.`,
+    `# Include:   include: [{ remote: ${rawTemplateUrl(slug, version2)} }]`,
+    `# Or, from the GitLab CI/CD Catalog: include: [{ component: ${GITLAB_COMPONENT_PROJECT}/${slug}@${version2} }]`,
+    `# Token: MAINFAST_GITLAB_TOKEN (masked CI/CD variable, a project access token with the api scope, Developer role) ${s.needsToken}.`,
+    `#        Without it the job's exit code, its log and the Code Quality report still work.`,
+    `# Docs: ${SUITE.homepageUrl}/blob/main/docs/gitlab.md`,
+    `spec:`,
+    `  inputs:`,
+    `    stage:`,
+    `      default: ${JSON.stringify(s.stage)}`,
+    `      description: ${JSON.stringify(`Stage of the ${job} job.`)}`,
+    ...s.failOn || slug === "owners" ? [`    fail_on:`, `      default: ${JSON.stringify(s.failOn)}`, `      description: ${JSON.stringify(`${s.failOnHelp}.`)}`] : [],
+    `    version:`,
+    `      default: ${JSON.stringify(version2)}`,
+    `      description: "The mainfast npm version the job runs."`,
+    `    image:`,
+    `      default: ${JSON.stringify(NODE_IMAGE)}`,
+    `      description: "A Node 20+ image with git."`,
+    `---`,
+    `${job}:`,
+    `  stage: $[[ inputs.stage ]]`,
+    `  image: $[[ inputs.image ]]`,
+    `  variables:`,
+    `    GIT_DEPTH: "0"`,
+    `  rules:`,
+    ...s.gitlabRules.map((r) => `    - if: ${r}`),
+    `  script:`,
+    `    - npx --yes "mainfast@$[[ inputs.version ]]" ci ${slug}${failOnArg ? ` ${failOnArg}` : ""} --codequality ${report}`,
+    `  artifacts:`,
+    `    when: always`,
+    `    reports:`,
+    `      codequality: ${report}`,
+    ""
+  ];
+  return lines.join("\n");
+}
 function bitbucketStep(slug, version2 = CLI_VERSION) {
   const p = product(slug);
   return [
     `    - step: &${SUITE.githubOrg}-${slug}`,
     `        name: ${p.checkName}`,
+    // Rollcall's admin token is a deployment variable of this environment only.
+    ...slug === "rollcall" ? [`        deployment: ${SUITE.githubOrg}-rollcall`] : [],
     `        image: ${NODE_IMAGE}`,
     `        clone:`,
     `          depth: full`,
@@ -23615,9 +23728,15 @@ function bitbucketPipelines(slugs, version2 = CLI_VERSION, main7 = "main") {
   const prSteps = ["intact", "migrations", "owners", "evidence"].filter(on);
   const lines = [
     `# Mainfast checks for Bitbucket Pipelines (mainfast ${version2}). Docs: ${SUITE.homepageUrl}/blob/main/docs/bitbucket.md`,
-    `# Token: MAINFAST_BITBUCKET_TOKEN (secured repository variable: a repository access token with`,
-    `# repository read and pull requests write; repository admin for Rollcall). Without it, each step`,
-    `# posts only its Code Insights report (through the Pipelines proxy) and fails on findings.`,
+    `# Tokens (docs/bitbucket.md):`,
+    `# - MAINFAST_BITBUCKET_TOKEN, secured repository variable: a repository access token with`,
+    `#   Repositories read and Pull requests read (Pull requests write to comment). Pull request`,
+    `#   pipelines run the PR's code, so never give this token more. Without it, each step posts only`,
+    `#   its Code Insights report (through the Pipelines proxy) and fails on findings.`,
+    `# - MAINFAST_BITBUCKET_ROLLCALL_TOKEN (repository admin, for branch restrictions): a deployment`,
+    `#   variable of the "mainfast-rollcall" environment ONLY, restricted to the main branch (Premium).`,
+    `#   Without deployment permissions any branch's pipeline can use that environment: then keep the`,
+    `#   admin token out of Bitbucket and run "npx mainfast audit rollcall" yourself.`,
     `# To block merges on a failing check: a "passing builds" merge check, enforced (Premium).`,
     `definitions:`,
     `  steps:`,
@@ -23633,23 +23752,23 @@ function bitbucketPipelines(slugs, version2 = CLI_VERSION, main7 = "main") {
     lines.push(`  branches:`, `    ${JSON.stringify(main7)}:`);
     lines.push(...["intact", "migrations"].filter(on).map(ref));
   }
-  if (on("rollcall") || on("owners")) {
-    lines.push(`  custom:`, `    # Run on a schedule: Repository settings > Pipelines > Schedules, pipeline "mainfast-audit".`, `    mainfast-audit:`);
-    lines.push(`      - variables:`, `          - name: MAINFAST_EVENT`, `            default: schedule`);
-    const audits = ["rollcall", "owners"].filter(on);
-    if (audits.length > 1) lines.push(`      - parallel:`, ...audits.map((s) => `    ${ref(s)}`));
-    else lines.push(...audits.map(ref));
-  }
+  const schedule = [`      - variables:`, `          - name: MAINFAST_EVENT`, `            default: schedule`];
+  if (on("rollcall") || on("owners")) lines.push(`  custom:`);
+  if (on("owners")) lines.push(`    # Run on a schedule: Repository settings > Pipelines > Schedules.`, `    mainfast-audit:`, ...schedule, ref("owners"));
+  if (on("rollcall"))
+    lines.push(`    # Its own pipeline and deployment environment, so the admin token reaches no other step.`, `    mainfast-rollcall:`, ...schedule, ref("rollcall"));
   lines.push("");
   return lines.join("\n");
 }
-function gitlabInclude(slugs, how = "component", version2 = CLI_VERSION) {
+var templateIntegrity = (slug, version2 = CLI_VERSION) => `sha256-${(0, import_node_crypto.createHash)("sha256").update(gitlabTemplate(slug, version2)).digest("base64")}`;
+function gitlabInclude(slugs, how = "remote", version2 = CLI_VERSION) {
   const lines = [
     `# Mainfast checks (mainfast ${version2}). Docs: ${SUITE.homepageUrl}/blob/main/docs/gitlab.md`,
     `# Set MAINFAST_GITLAB_TOKEN (masked CI/CD variable) so the checks can post statuses and MR notes.`,
     `include:`
   ];
-  for (const s of slugs) lines.push(how === "component" ? `  - component: ${GITLAB_COMPONENT_PROJECT}/${s}@${version2}` : `  - remote: ${rawTemplateUrl(s, version2)}`);
+  for (const s of slugs)
+    lines.push(...how === "component" ? [`  - component: ${GITLAB_COMPONENT_PROJECT}/${s}@${version2}`] : [`  - remote: ${rawTemplateUrl(s, version2)}`, `    integrity: ${templateIntegrity(s, version2)}`]);
   lines.push("");
   return lines.join("\n");
 }
@@ -23845,16 +23964,18 @@ function platformSteps(platform, slugs, root, merge2) {
   const steps = [merge2 ?? "Review the new files, commit them and open a merge request. Nothing has been pushed."];
   if (platform === "gitlab") {
     steps.push("Add a masked CI/CD variable MAINFAST_GITLAB_TOKEN: a project access token with the api scope and the Developer role (Settings > Access tokens). Without it the jobs still run and fail on findings, but post no status or MR note.");
+    if (slugs.includes("rollcall")) steps.push("Rollcall reads its own MAINFAST_GITLAB_ROLLCALL_TOKEN: make it protected and masked, so merge request pipelines (which run branch code) never see it (read_api, or api with the Reporter role for its tracking issue).");
     steps.push('To block merges on findings: Settings > Merge requests > "Pipelines must succeed" on, and "Skipped pipelines are considered successful" off. The failing job (and its mainfast/<check> status) then blocks the merge.');
     if (slugs.includes("intact")) steps.push("Intact is report-only as installed: on a finding its status stays green. To block, include it with inputs: { fail_on: error }.");
     if (slugs.includes("rollcall") || slugs.includes("owners")) steps.push(`Rollcall${slugs.includes("owners") ? " and the full Owners audit" : ""} run on a schedule: Build > Pipeline schedules > New schedule (weekly) on the default branch.`);
     if (slugs.includes("evidence")) steps.push("Evidence runs in the .post stage, after your test jobs; it reads their results from the MR's head commit (job names matching test, spec, jest, pytest, \u2026; set evidence.test_checks in .mainfast.yml for others).");
     if (slugs.includes("owners")) steps.push("Owners reads CODEOWNERS (root, docs/ or .gitlab/) with GitLab's rules: [Sections], ^[Optional] sections, default owners and !exclusions. Code owner approval itself needs GitLab Premium.");
   } else {
-    steps.push("Add a secured repository variable MAINFAST_BITBUCKET_TOKEN: a repository access token with repository read and pull requests write (repository admin for Rollcall). Without it the steps post build statuses and Code Insights reports through the Pipelines proxy, but no PR comment.");
+    steps.push("Add a secured repository variable MAINFAST_BITBUCKET_TOKEN: a repository access token with Repositories read and Pull requests read (Pull requests write for the PR comment; never more, pull request pipelines run the PR's code). Without it each step posts only its Code Insights report and fails on findings.");
+    if (slugs.includes("rollcall")) steps.push('Rollcall runs in the custom pipeline "mainfast-rollcall", in the deployment environment mainfast-rollcall: create it (Repository settings > Deployments), restrict it to the main branch (Premium) and put MAINFAST_BITBUCKET_ROLLCALL_TOKEN (Repository admin) there as its only variable. Without deployment permissions, keep the admin token out of Bitbucket and run "npx mainfast audit rollcall" yourself.');
     steps.push('To block merges on findings: Repository settings > Branch restrictions on your main branch: "Minimum number of successful builds" with no failed builds, and "Prevent a merge with unresolved merge checks" (Premium).');
     if (slugs.includes("intact")) steps.push("Intact is report-only as installed: add --fail-on error to its script line to block on findings.");
-    if (slugs.includes("rollcall") || slugs.includes("owners")) steps.push('Rollcall and the Owners audit are in the custom pipeline "mainfast-audit": Repository settings > Pipelines > Schedules, weekly.');
+    if (slugs.includes("rollcall") || slugs.includes("owners")) steps.push('Schedule the custom pipelines weekly (Repository settings > Pipelines > Schedules): "mainfast-audit" (the Owners audit) and "mainfast-rollcall".');
     if (slugs.includes("evidence")) steps.push("Evidence is the last step of the pull-requests pipeline: put your build and test steps before it.");
     if (slugs.includes("owners")) steps.push("Owners reads .bitbucket/CODEOWNERS with Bitbucket's rules, and .bitbucket/teams.yaml for @teams/ owners.");
   }
@@ -23945,12 +24066,12 @@ function runInit(opts) {
     if (opts.include && !["component", "remote"].includes(opts.include)) throw new CliError("--include: expected component or remote");
     const rel = PIPELINE_FILE[platform];
     const missing = slugs.filter((s) => !installedInPipeline(root, platform, s).length);
-    const content = platform === "gitlab" ? gitlabInclude(slugs, opts.include ?? "component") : bitbucketPipelines(slugs, CLI_VERSION, defaultBranchOf(root));
+    const content = platform === "gitlab" ? gitlabInclude(slugs, opts.include ?? "remote") : bitbucketPipelines(slugs, CLI_VERSION, defaultBranchOf(root));
     const current = readRepoFile(root, rel);
     if (current === void 0 || opts.force) place(rel, content);
     else if (!missing.length) unchanged.push(rel);
     else {
-      const part = platform === "gitlab" ? gitlabInclude(missing, opts.include ?? "component").split("\n").filter((l) => l.startsWith("  - ")).join("\n") : bitbucketPipelines(missing, CLI_VERSION, defaultBranchOf(root));
+      const part = platform === "gitlab" ? gitlabInclude(missing, opts.include ?? "remote").split("\n").filter((l) => l.startsWith("  - ")).join("\n") : bitbucketPipelines(missing, CLI_VERSION, defaultBranchOf(root));
       skipped.push({ path: rel, reason: `exists; add the ${missing.join(", ")} check${missing.length === 1 ? "" : "s"} yourself (below)` });
       mergeNote = platform === "gitlab" ? `Add to the include: list of ${rel}:
 ${part}` : `Merge the steps and pipelines below into ${rel} (anchors under definitions: steps:, the step references under pipelines:):
@@ -24363,10 +24484,10 @@ async function rollcall(c) {
   const { ci, host } = c;
   let report;
   if (host instanceof GitLabHost) {
-    if (!host.canWrite) throw new CliError(`Rollcall reads project settings and merged merge requests: set ${tokenHint("gitlab")} (read_api is enough; a tracking issue needs api)`);
+    if (!host.canWrite) throw new CliError("Rollcall reads project settings and merged merge requests: set MAINFAST_GITLAB_ROLLCALL_TOKEN as a protected, masked CI/CD variable (read_api is enough; the tracking issue needs api with the Reporter role)");
     report = await auditGitLab(host);
   } else if (host instanceof BitbucketHost) {
-    if (!host.canWrite) throw new CliError(`Rollcall reads branch restrictions and merged pull requests: set ${tokenHint("bitbucket")}`);
+    if (!host.canWrite) throw new CliError("Rollcall reads branch restrictions and merged pull requests: set MAINFAST_BITBUCKET_ROLLCALL_TOKEN (repository admin) as a deployment variable of the mainfast-rollcall environment");
     report = await auditBitbucket(host);
   } else throw new CliError("on GitHub, Rollcall runs as the mainfast/rollcall Action, which reads rulesets and branch protection");
   const failOn = c.failOn ?? "error";
@@ -24385,7 +24506,7 @@ async function rollcall(c) {
   };
 }
 function tokenHint(p) {
-  return p === "gitlab" ? "MAINFAST_GITLAB_TOKEN (a project access token with the api scope, Developer role) as a masked CI/CD variable" : p === "bitbucket" ? "MAINFAST_BITBUCKET_TOKEN (a repository access token: repository read, pull requests write; repository admin for Rollcall) as a secured variable" : "GITHUB_TOKEN";
+  return p === "gitlab" ? "MAINFAST_GITLAB_TOKEN (a project access token with the api scope, Developer role) as a masked CI/CD variable" : p === "bitbucket" ? "MAINFAST_BITBUCKET_TOKEN (a repository access token: Repositories read and Pull requests read; Pull requests write to comment) as a secured variable" : "GITHUB_TOKEN";
 }
 var STATE = (o) => o.statusFailed ?? o.failed ? "failure" : "success";
 async function post(c, o, change, posted) {
@@ -24449,9 +24570,14 @@ async function runCi(o) {
   const ci = detectCi(env);
   if (!ci) throw new CliError("mainfast ci runs inside a pipeline: GitLab CI, Bitbucket Pipelines or GitHub Actions (none detected). Locally, use mainfast check or mainfast audit.");
   if (o.platform && o.platform !== ci.platform) throw new CliError(`--platform ${o.platform}, but this is ${PLATFORM_NAMES[ci.platform]}`);
-  const host = hostFor(ci, env, { fetch: o.fetch, userAgent: `mainfast/${VERSION}` });
-  const root = repoRoot(o.dir);
   const log = [];
+  const rollcallName = ci.platform === "gitlab" ? "MAINFAST_GITLAB_ROLLCALL_TOKEN" : ci.platform === "bitbucket" ? "MAINFAST_BITBUCKET_ROLLCALL_TOKEN" : void 0;
+  if (check === "rollcall" && ci.change) throw new CliError(`Rollcall runs on schedules and by hand, never in a ${CHANGE_NOUN[ci.platform]} pipeline: that pipeline runs the change's own code.`);
+  if (ci.change && rollcallName && env[rollcallName])
+    log.push(`WARNING: ${rollcallName} is visible to this ${CHANGE_NOUN[ci.platform]} pipeline, which runs the change's code. Make it a ${ci.platform === "gitlab" ? "protected variable" : "deployment variable of the mainfast-rollcall environment, restricted to the main branch"}.`);
+  const hostEnv = check === "rollcall" && rollcallName && env[rollcallName] ? { ...env, [ci.platform === "gitlab" ? "MAINFAST_GITLAB_TOKEN" : "MAINFAST_BITBUCKET_TOKEN"]: env[rollcallName] } : env;
+  const host = hostFor(ci, hostEnv, { fetch: o.fetch, userAgent: `mainfast/${VERSION}` });
+  const root = repoRoot(o.dir);
   const main7 = ci.defaultBranch ?? await host.defaultBranch().catch(() => void 0) ?? (gitTry(root, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])?.trim().replace(/^origin\//, "") || "main");
   prepareGit(root, [ci.change?.targetBranch ?? "", main7], log);
   let change;
@@ -24489,7 +24615,7 @@ async function runCi(o) {
     repo: ci.repo,
     change: ci.change ? { id: ci.change.id, target: ci.change.targetBranch, head: ci.change.headSha } : null,
     event: ci.event,
-    token: hostToken(ci.platform, env)?.name ?? (host instanceof BitbucketHost && host.viaProxy ? "pipelines-proxy" : null),
+    token: (hostEnv !== env ? rollcallName : hostToken(ci.platform, env)?.name) ?? (host instanceof BitbucketHost && host.viaProxy ? "pipelines-proxy" : null),
     results: outcomes.map((x) => ({ failed: x.failed, title: x.title, sha: x.sha ?? null, report: x.report })),
     posted,
     log: [...log, ...outcomes.flatMap((x) => x.log)]
@@ -34474,14 +34600,15 @@ Token: GITHUB_TOKEN or GH_TOKEN; on GitLab MAINFAST_GITLAB_TOKEN, on Bitbucket M
   init: `usage: mainfast init [--platform github|gitlab|bitbucket] [--checks intact,owners,...] [--dry-run] [--force]
 
 GitHub: writes .github/workflows/mainfast-<check>.yml for each check. GitLab: writes .gitlab-ci.yml
-including the Mainfast CI/CD components. Bitbucket: writes bitbucket-pipelines.yml with the Mainfast
+including the Mainfast job files (from the release tag on GitHub, pinned by hash). Bitbucket: writes bitbucket-pipelines.yml with the Mainfast
 steps. An existing pipeline file is never edited: init prints what to add. Also writes a starter
 config. Leaves a file that already has different content alone unless you pass --force. Does not
 commit, push or change branch protection or merge settings.
 
   --platform <p>  github, gitlab or bitbucket (default: from the origin remote, else github)
   --checks <a,b>  intact, migrations, rollcall, owners, evidence (default: all)
-  --include <how> GitLab: component (default, the CI/CD Catalog) or remote (the same files from GitHub)
+  --include <how> GitLab: remote (default: the files from GitHub, pinned by integrity hash) or component
+                  (the same files from the GitLab CI/CD Catalog)
   --dry-run       show what would change without writing anything
   --force         replace files that have different content
 ${COMMON}`,

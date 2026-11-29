@@ -8,11 +8,11 @@ checks, to read merge request or pull request data and to show the result, and a
 
 | | GitHub | GitLab | Bitbucket Cloud |
 | --- | --- | --- | --- |
-| Ships as | five Actions (`mainfast/<check>`), or the hosted App (Enterprise) | CI/CD components (`gitlab.com/mainfast-ci/mainfast/<check>`) or the same files as `include: remote:` | steps in `bitbucket-pipelines.yml` (written by `mainfast init --platform bitbucket`) |
+| Ships as | five Actions (`mainfast/<check>`), or the hosted App (Enterprise) | job files included from the release tag (`include: remote:` + `integrity:`); the same files are CI/CD components for the Catalog | steps in `bitbucket-pipelines.yml` (written by `mainfast init --platform bitbucket`) |
 | Runs | `node24` Action | `npx mainfast@<version> ci <check>` in `node:22` (pinned by digest) | the same command, in the same image |
 | Result on the change | check run (status for Migrations) + sticky PR comment | commit status `mainfast/<check>` in the pipeline + one sticky MR note + Code Quality report | build status `mainfast-<check>` + one sticky PR comment + Code Insights report with annotations |
 | Blocks a merge with | a required check (branch protection or ruleset) | "Pipelines must succeed": the failed job and the failed status fail the pipeline | a "passing builds" merge check, enforced ("Prevent a merge with unresolved merge checks", Premium) |
-| Token | `GITHUB_TOKEN` | `MAINFAST_GITLAB_TOKEN`: project access token (`api`, Developer), a masked CI/CD variable | `MAINFAST_BITBUCKET_TOKEN`: repository access token (repository read, pull requests write; repository admin for Rollcall), a secured variable |
+| Token | `GITHUB_TOKEN` | `MAINFAST_GITLAB_TOKEN`: project access token (`api`, Developer), masked. Rollcall: `MAINFAST_GITLAB_ROLLCALL_TOKEN`, protected, so MR pipelines never see it | `MAINFAST_BITBUCKET_TOKEN`: Repositories read + Pull requests read (write to comment). Rollcall: `MAINFAST_BITBUCKET_ROLLCALL_TOKEN` (admin), a deployment variable of its own environment |
 | Without a token | Rollcall on a public repo only | the job's exit code, its log and the Code Quality report. Nothing posted | the step's exit code, its log and the Code Insights report (through the Pipelines proxy). No status, no comment |
 | Hosted App | yes (Enterprise) | no | no |
 
@@ -110,8 +110,11 @@ GitHub's "required status checks" do not exist on GitLab or Bitbucket. The quest
 | branch protection gaps | default branch not protected, force push allowed, Developers may push | no "prevent rewriting history", no push restriction |
 | tracking issue | one issue kept open, updated, closed when clean | none: issues are off in most repositories. The step fails on errors |
 
-Runs on a pipeline schedule (GitLab) or the `mainfast-audit` custom pipeline on a schedule
-(Bitbucket). Needs a token on both.
+Runs on a pipeline schedule (GitLab) or the `mainfast-rollcall` custom pipeline on a schedule
+(Bitbucket), with its own token, and refuses to run in a merge request or pull request pipeline,
+which runs the change's code. On Bitbucket that token needs repository admin, so it lives in a
+deployment environment restricted to the main branch (Premium); without deployment permissions,
+keep it out of Bitbucket and run `audit rollcall` locally.
 
 ## What does not map one to one
 
@@ -128,6 +131,9 @@ Runs on a pipeline schedule (GitLab) or the `mainfast-audit` custom pipeline on 
 - **Bitbucket without a token**: the Pipelines proxy (`localhost:29418`) answers the Code Insights
   reports API only. Every other call tried (build status, PR comments, PR list, repository, pipeline
   steps) returned 502 on bitbucket.org, 29 Nov 2026.
+- **Self-managed GitLab, Bitbucket Data Center**: in GitLab CI the jobs use the server they run on.
+  Locally, a token goes to gitlab.com or bitbucket.org, or to the GitLab named by
+  `MAINFAST_GITLAB_URL` when it is the remote's own host. Bitbucket Data Center is not supported.
 - **Bitbucket pipes**: not published. A pipe is a Docker image on a public registry; the steps above
   run the same command in a pinned public image instead.
 

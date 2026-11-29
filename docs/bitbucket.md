@@ -21,29 +21,45 @@ runs `npx mainfast@<version> ci <check>` in `node:22` pinned by digest, with a f
   keeps your tests from running, and Evidence reads their results.
 - **Main branch**: Intact, and Migrations, which re-checks every open pull request against the new
   main and fails the stale ones' build status.
-- **Custom pipeline `mainfast-audit`**: Rollcall and the full Owners audit, in parallel. Schedule it
-  weekly: Repository settings > Pipelines > Schedules.
+- **Custom pipeline `mainfast-audit`**: the full Owners audit. Schedule it weekly: Repository
+  settings > Pipelines > Schedules.
+- **Custom pipeline `mainfast-rollcall`**: Rollcall alone, in the deployment environment
+  `mainfast-rollcall`, which holds its admin token (below). Schedule it weekly on the main branch.
 
 Intact is report-only: add `--fail-on error` to its script line to fail on findings.
 
-## The token
+## The tokens
 
-Add a secured repository variable `MAINFAST_BITBUCKET_TOKEN` (Repository settings > Repository
-variables): a repository access token with repository read and pull requests write, plus
-repository admin for Rollcall (branch restrictions are admin-only). An Atlassian API token works
-too: set `MAINFAST_BITBUCKET_EMAIL` (not secured) to its account's email for Basic auth, or leave it
-unset for Bearer.
+Pull request pipelines run the pull request's own code, so the token they can see gets the least
+that works. Rollcall's token is separate.
+
+- `MAINFAST_BITBUCKET_TOKEN`, a secured repository variable (Repository settings > Repository
+  variables): a repository access token with **Repositories: Read** and **Pull requests: Read**.
+  That is enough for build statuses, Code Insights reports, re-checking open PRs and Evidence. To
+  get the PR comment too, give it **Pull requests: Write**; Bitbucket ties that scope to repository
+  write, so leave it out if that is more than you want PR code to hold.
+- `MAINFAST_BITBUCKET_ROLLCALL_TOKEN` (**Repository: Admin**, which branch restrictions need): a
+  deployment variable of the `mainfast-rollcall` environment only (Repository settings >
+  Deployments; create the environment). Restrict that environment to the main branch with
+  deployment permissions (Premium). Without deployment permissions, any branch's pipeline can name
+  that environment and read the variable: then do not store an admin token in Bitbucket and run
+  `npx mainfast audit rollcall` from your machine instead.
+
+An Atlassian API token works in place of an access token: set `MAINFAST_BITBUCKET_EMAIL` (not
+secured) to its account's email for Basic auth, or leave it unset for Bearer.
 
 With it, each check posts:
 
 - a build status `mainfast-<check>` on the pull request's head commit,
-- one comment on the pull request, updated in place and marked resolved when the findings are gone,
+- one comment on the pull request (with Pull requests: Write), updated in place and marked resolved when the findings are gone,
 - a Code Insights report `mainfast-<check>` with one annotation per finding.
 
 Without it, each step posts only its Code Insights report, through the Pipelines proxy
 (`localhost:29418`, which answers the reports API and nothing else), and fails on findings.
 Migrations needs the token to re-check open pull requests, Evidence to read the description and the
-pipeline's steps, Rollcall to read anything.
+pipeline's steps. Rollcall refuses to run in a pull request pipeline.
+
+Only bitbucket.org is supported: Bitbucket Data Center has a different API.
 
 ## Blocking merges
 

@@ -6,7 +6,8 @@ import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseAllDocuments, parse } from "yaml";
 import { PRODUCT_SLUGS } from "@mainfast/shared/brand";
-import { bitbucketPipelines, CLI_VERSION, gitlabInclude, gitlabTemplate, NODE_IMAGE } from "../cli/src/platform-templates.ts";
+import { createHash } from "node:crypto";
+import { bitbucketPipelines, CLI_VERSION, gitlabInclude, gitlabTemplate, NODE_IMAGE, templateIntegrity } from "../cli/src/platform-templates.ts";
 
 const ROOT = join(import.meta.dirname, "..");
 const files: Record<string, string> = {
@@ -56,6 +57,31 @@ describe("platform templates", () => {
     }
     expect(Object.keys(doc.pipelines)).toEqual(["pull-requests", "branches", "custom"]);
     expect(doc.pipelines["pull-requests"]["**"].at(-1).parallel.map((x: { step: { name: string } }) => x.step.name)).toEqual(["Mainfast Intact", "Mainfast Migrations", "Mainfast Owners", "Mainfast Evidence"]);
+  });
+
+  it("pins each remote include to the committed file's hash", () => {
+    for (const s of PRODUCT_SLUGS) {
+      const committed = readFileSync(join(ROOT, `gitlab/templates/${s}.yml`));
+      expect(templateIntegrity(s)).toBe(`sha256-${createHash("sha256").update(committed).digest("base64")}`);
+      expect(files["gitlab/example.gitlab-ci.yml"]).toContain(`integrity: ${templateIntegrity(s)}`);
+    }
+  });
+
+  it("Bitbucket: Rollcall alone in its own custom pipeline and deployment environment, never on pull requests", () => {
+    const doc = parse(files["bitbucket/bitbucket-pipelines.yml"]!);
+    const rollcall = doc.definitions.steps.find((s: { step: { name: string } }) => s.step.name === "Mainfast Rollcall").step;
+    expect(rollcall.deployment).toBe("mainfast-rollcall");
+    for (const s of doc.definitions.steps) if (s.step.name !== "Mainfast Rollcall") expect(s.step.deployment).toBeUndefined();
+    expect(doc.pipelines.custom["mainfast-rollcall"].map((x: { step?: { name: string } }) => x.step?.name).filter(Boolean)).toEqual(["Mainfast Rollcall"]);
+    expect(JSON.stringify(doc.pipelines["pull-requests"])).not.toContain("Rollcall");
+    expect(JSON.stringify(doc.pipelines.branches)).not.toContain("Rollcall");
+    expect(JSON.stringify(doc.pipelines.custom["mainfast-audit"])).not.toContain("Rollcall");
+  });
+
+  it("GitLab: Rollcall never runs on merge requests", () => {
+    const job = parseAllDocuments(files["gitlab/templates/rollcall.yml"]!)[1]!.toJS()["mainfast-rollcall"];
+    expect(JSON.stringify(job.rules)).not.toContain("merge_request_event");
+    expect(files["gitlab/templates/rollcall.yml"]).toContain("MAINFAST_GITLAB_ROLLCALL_TOKEN, a protected and masked variable");
   });
 
   it("pins the node image by digest", () => {

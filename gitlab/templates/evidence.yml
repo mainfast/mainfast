@@ -1,6 +1,6 @@
 # Mainfast Evidence: agent-written MRs without proof: tests not run or skipped on the head commit, deleted or weakened tests, unbacked claims; runs after your test jobs (.post).
-# Component: include: [{ component: gitlab.com/mainfast-ci/mainfast/evidence@0.4.0 }]
-# Or:        include: [{ remote: https://raw.githubusercontent.com/mainfast/mainfast/v0.4.0/gitlab/templates/evidence.yml }]
+# Include:   include: [{ remote: https://raw.githubusercontent.com/mainfast/mainfast/v0.4.0/gitlab/templates/evidence.yml }]
+# Or, from the GitLab CI/CD Catalog: include: [{ component: gitlab.com/mainfast-ci/mainfast/evidence@0.4.0 }]
 # Token: MAINFAST_GITLAB_TOKEN (masked CI/CD variable, a project access token with the api scope, Developer role) reads the MR (author, labels, description) and its jobs, and posts the mainfast/evidence status and note.
 #        Without it the job's exit code, its log and the Code Quality report still work.
 # Docs: https://github.com/mainfast/mainfast/blob/main/docs/gitlab.md

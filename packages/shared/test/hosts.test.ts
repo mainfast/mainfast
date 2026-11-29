@@ -1,7 +1,7 @@
 // Host adapters on fixtures: request shapes per the GitLab REST v4 and Bitbucket 2.0 docs, sticky
 // notes owned by the token's identity, the token sent to the API origin only.
 import { describe, expect, it } from "vitest";
-import { BitbucketHost, detectCi, GitHubHost, GitLabHost, hostFor, hostToken, markerFor, type CiContext } from "../src/hosts.ts";
+import { BitbucketHost, detectCi, GitHubHost, GitLabHost, hostFor, hostToken, latestGitLabStatuses, markerFor, type CiContext } from "../src/hosts.ts";
 import { mockFetch } from "../src/mockfetch.ts";
 
 const GL_ENV = {
@@ -119,10 +119,10 @@ describe("GitLabHost", () => {
       {
         "GET /projects/42/merge_requests": [{ iid: 9, title: "t", description: null, author: { username: "bot", bot: true }, labels: ["a"], source_branch: "x", target_branch: "main", sha: "f".repeat(40), source_project_id: 42, target_project_id: 42, state: "opened" }],
         [`GET /projects/42/repository/commits/${"f".repeat(40)}/statuses`]: [
-          { name: "test", status: "failed", stage: "test" },
-          { name: "test", status: "success", stage: "test" },
-          { name: "lint", status: "failed", allow_failure: true },
-          { name: "deploy", status: "manual" },
+          { id: 1, pipeline_id: 5, name: "test", status: "success", stage: "test" },
+          { id: 3, pipeline_id: 5, name: "test", status: "failed", stage: "test" },
+          { id: 2, pipeline_id: 5, name: "lint", status: "failed", allow_failure: true },
+          { id: 4, pipeline_id: 5, name: "deploy", status: "manual" },
         ],
       },
       { ...base, rawBodies: true },
@@ -131,7 +131,9 @@ describe("GitLabHost", () => {
     const [mr] = await h.listChanges({ state: "open", target: "main" });
     expect(mr).toMatchObject({ id: 9, authorIsBot: true, state: "open", fetchRef: "refs/merge-requests/9/head", sameRepo: true });
     expect(f.calls[0]!.path).toContain("target_branch=main");
-    expect(await h.commitStatuses("f".repeat(40))).toEqual([
+    const statuses = await h.commitStatuses("f".repeat(40));
+    expect(f.calls.at(-1)!.path).toContain("order_by=id&sort=desc");
+    expect(statuses).toEqual([
       { context: "test", state: "failure", description: undefined, url: undefined, kind: "test" },
       { context: "lint", state: "error", description: undefined, url: undefined, kind: undefined },
       { context: "deploy", state: "skipped", description: undefined, url: undefined, kind: undefined },
@@ -157,6 +159,25 @@ describe("GitLabHost", () => {
     expect(await h.groupExists("acme/sub")).toBe(true);
     expect(await h.groupExists("nope")).toBe(false);
     expect(await h.projectGroups()).toEqual(["acme", "acme/sub", "partners/devs"]);
+  });
+});
+
+describe("latestGitLabStatuses (fail closed)", () => {
+  it("a stale passing row never wins over a newer failing one, whatever the API order", () => {
+    const rows = [
+      { id: 10, pipeline_id: 7, name: "mainfast/migrations", status: "failed" },
+      { id: 9, pipeline_id: 7, name: "mainfast/migrations", status: "success" },
+    ];
+    expect(latestGitLabStatuses(rows)[0]!.state).toBe("failure");
+    expect(latestGitLabStatuses([...rows].reverse())[0]!.state).toBe("failure");
+  });
+  it("only the latest pipeline of the commit counts", () => {
+    const rows = [
+      { id: 20, pipeline_id: 8, name: "unit-tests", status: "failed" },
+      { id: 21, pipeline_id: 9, name: "unit-tests", status: "success" },
+      { id: 22, pipeline_id: 8, name: "lint", status: "success" },
+    ];
+    expect(latestGitLabStatuses(rows)).toEqual([expect.objectContaining({ context: "unit-tests", state: "success" })]);
   });
 });
 

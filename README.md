@@ -2,7 +2,7 @@
 
 Five checks that stop merges from silently breaking `main`, on GitHub, GitLab and Bitbucket. They
 share one config file (`.mainfast.yml`) and are free to use under [FSL-1.1-ALv2](#licence). Each
-check runs in your own CI with your own token: as a GitHub Action, a GitLab CI/CD component or a
+check runs in your own CI with your own token: as a GitHub Action, a GitLab CI job or a
 Bitbucket Pipelines step ([GitLab and Bitbucket](#gitlab-and-bitbucket)). Mainfast Enterprise runs
 the same checks as a hosted GitHub App ([how the App works](intact/docs/github-app.md)); the App is
 GitHub only.
@@ -85,9 +85,9 @@ report), a build status, one pull request comment and a Code Insights report on 
 reads CODEOWNERS with each host's own rules, GitLab's `[Section]` and `^[Optional]` sections
 included.
 
-- GitLab: [docs/gitlab.md](docs/gitlab.md). Components in the CI/CD Catalog
-  (`gitlab.com/mainfast-ci/mainfast/<check>`), or the same files as `include: remote:` from
-  [`gitlab/templates/`](gitlab/templates/).
+- GitLab: [docs/gitlab.md](docs/gitlab.md). The job files in [`gitlab/templates/`](gitlab/templates/),
+  included from the release tag with `include: remote:` and pinned by hash. They are also CI/CD
+  components, for the GitLab CI/CD Catalog.
 - Bitbucket Cloud: [docs/bitbucket.md](docs/bitbucket.md), with the full
   [`bitbucket-pipelines.yml`](bitbucket/bitbucket-pipelines.yml).
 - What each check means on each host, and what does not map one to one: [docs/platforms.md](docs/platforms.md).
@@ -168,7 +168,7 @@ evidence:
 There are two plans.
 
 **Free & source available**: all of the code, under [FSL-1.1-ALv2](#licence). The five GitHub
-Actions, the GitLab components and Bitbucket steps, the CLI and the MCP server run in your own CI and
+Actions, the GitLab jobs and Bitbucket steps, the CLI and the MCP server run in your own CI and
 on your own machine, for everyone, at
 any size. No key, no account, no plan check, and nothing about licensing ever changes a result.
 Org-wide shared config (`extends:`) is included.
@@ -209,7 +209,8 @@ intact/ migrations/ rollcall/ owners/ evidence/
   dist/index.cjs           the Action (committed, self-contained)
   dist/cli.cjs             the CLI
   dist/lib.cjs             the library
-gitlab/templates/          the GitLab CI/CD components (also usable as include: remote:)
+gitlab/templates/          the GitLab jobs (include: remote:, or as CI/CD Catalog components)
+gitlab/catalog/            README and release job of the GitLab CI/CD Catalog project
 bitbucket/                 the Bitbucket Pipelines steps, as a full bitbucket-pipelines.yml
 schema/                    .mainfast.yml JSON Schema + full example
 docs/config.md             .mainfast.yml reference

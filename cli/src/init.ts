@@ -43,16 +43,18 @@ export function platformSteps(platform: Exclude<HostPlatform, "github">, slugs: 
   const steps = [merge ?? "Review the new files, commit them and open a merge request. Nothing has been pushed."];
   if (platform === "gitlab") {
     steps.push("Add a masked CI/CD variable MAINFAST_GITLAB_TOKEN: a project access token with the api scope and the Developer role (Settings > Access tokens). Without it the jobs still run and fail on findings, but post no status or MR note.");
+    if (slugs.includes("rollcall")) steps.push("Rollcall reads its own MAINFAST_GITLAB_ROLLCALL_TOKEN: make it protected and masked, so merge request pipelines (which run branch code) never see it (read_api, or api with the Reporter role for its tracking issue).");
     steps.push('To block merges on findings: Settings > Merge requests > "Pipelines must succeed" on, and "Skipped pipelines are considered successful" off. The failing job (and its mainfast/<check> status) then blocks the merge.');
     if (slugs.includes("intact")) steps.push("Intact is report-only as installed: on a finding its status stays green. To block, include it with inputs: { fail_on: error }.");
     if (slugs.includes("rollcall") || slugs.includes("owners")) steps.push(`Rollcall${slugs.includes("owners") ? " and the full Owners audit" : ""} run on a schedule: Build > Pipeline schedules > New schedule (weekly) on the default branch.`);
     if (slugs.includes("evidence")) steps.push("Evidence runs in the .post stage, after your test jobs; it reads their results from the MR's head commit (job names matching test, spec, jest, pytest, …; set evidence.test_checks in .mainfast.yml for others).");
     if (slugs.includes("owners")) steps.push("Owners reads CODEOWNERS (root, docs/ or .gitlab/) with GitLab's rules: [Sections], ^[Optional] sections, default owners and !exclusions. Code owner approval itself needs GitLab Premium.");
   } else {
-    steps.push("Add a secured repository variable MAINFAST_BITBUCKET_TOKEN: a repository access token with repository read and pull requests write (repository admin for Rollcall). Without it the steps post build statuses and Code Insights reports through the Pipelines proxy, but no PR comment.");
+    steps.push("Add a secured repository variable MAINFAST_BITBUCKET_TOKEN: a repository access token with Repositories read and Pull requests read (Pull requests write for the PR comment; never more, pull request pipelines run the PR's code). Without it each step posts only its Code Insights report and fails on findings.");
+    if (slugs.includes("rollcall")) steps.push('Rollcall runs in the custom pipeline "mainfast-rollcall", in the deployment environment mainfast-rollcall: create it (Repository settings > Deployments), restrict it to the main branch (Premium) and put MAINFAST_BITBUCKET_ROLLCALL_TOKEN (Repository admin) there as its only variable. Without deployment permissions, keep the admin token out of Bitbucket and run "npx mainfast audit rollcall" yourself.');
     steps.push('To block merges on findings: Repository settings > Branch restrictions on your main branch: "Minimum number of successful builds" with no failed builds, and "Prevent a merge with unresolved merge checks" (Premium).');
     if (slugs.includes("intact")) steps.push("Intact is report-only as installed: add --fail-on error to its script line to block on findings.");
-    if (slugs.includes("rollcall") || slugs.includes("owners")) steps.push('Rollcall and the Owners audit are in the custom pipeline "mainfast-audit": Repository settings > Pipelines > Schedules, weekly.');
+    if (slugs.includes("rollcall") || slugs.includes("owners")) steps.push('Schedule the custom pipelines weekly (Repository settings > Pipelines > Schedules): "mainfast-audit" (the Owners audit) and "mainfast-rollcall".');
     if (slugs.includes("evidence")) steps.push("Evidence is the last step of the pull-requests pipeline: put your build and test steps before it.");
     if (slugs.includes("owners")) steps.push("Owners reads .bitbucket/CODEOWNERS with Bitbucket's rules, and .bitbucket/teams.yaml for @teams/ owners.");
   }
@@ -159,13 +161,13 @@ export function runInit(opts: InitOptions): Result {
     if (opts.include && !["component", "remote"].includes(opts.include)) throw new CliError("--include: expected component or remote");
     const rel = PIPELINE_FILE[platform];
     const missing = slugs.filter((s) => !installedInPipeline(root, platform, s).length);
-    const content = platform === "gitlab" ? gitlabInclude(slugs, (opts.include as "component" | "remote") ?? "component") : bitbucketPipelines(slugs, CLI_VERSION, defaultBranchOf(root));
+    const content = platform === "gitlab" ? gitlabInclude(slugs, (opts.include as "component" | "remote") ?? "remote") : bitbucketPipelines(slugs, CLI_VERSION, defaultBranchOf(root));
     const current = readRepoFile(root, rel);
     if (current === undefined || opts.force) place(rel, content);
     else if (!missing.length) unchanged.push(rel);
     else {
       // Never edit someone's pipeline: say exactly what to add.
-      const part = platform === "gitlab" ? gitlabInclude(missing, (opts.include as "component" | "remote") ?? "component").split("\n").filter((l) => l.startsWith("  - ")).join("\n") : bitbucketPipelines(missing, CLI_VERSION, defaultBranchOf(root));
+      const part = platform === "gitlab" ? gitlabInclude(missing, (opts.include as "component" | "remote") ?? "remote").split("\n").filter((l) => l.startsWith("  - ")).join("\n") : bitbucketPipelines(missing, CLI_VERSION, defaultBranchOf(root));
       skipped.push({ path: rel, reason: `exists; add the ${missing.join(", ")} check${missing.length === 1 ? "" : "s"} yourself (below)` });
       mergeNote = platform === "gitlab"
         ? `Add to the include: list of ${rel}:\n${part}`

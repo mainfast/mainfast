@@ -1,6 +1,6 @@
 # Mainfast Intact: merge commits in the merge request (or the push) that silently dropped main's changes or added unrelated ones.
-# Component: include: [{ component: gitlab.com/mainfast-ci/mainfast/intact@0.4.0 }]
-# Or:        include: [{ remote: https://raw.githubusercontent.com/mainfast/mainfast/v0.4.0/gitlab/templates/intact.yml }]
+# Include:   include: [{ remote: https://raw.githubusercontent.com/mainfast/mainfast/v0.4.0/gitlab/templates/intact.yml }]
+# Or, from the GitLab CI/CD Catalog: include: [{ component: gitlab.com/mainfast-ci/mainfast/intact@0.4.0 }]
 # Token: MAINFAST_GITLAB_TOKEN (masked CI/CD variable, a project access token with the api scope, Developer role) posts the mainfast/intact status and the MR note.
 #        Without it the job's exit code, its log and the Code Quality report still work.
 # Docs: https://github.com/mainfast/mainfast/blob/main/docs/gitlab.md

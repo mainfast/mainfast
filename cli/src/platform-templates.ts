@@ -3,6 +3,7 @@
 // never drift. Each job runs `npx mainfast@<version> ci <check>`, the version being this CLI's own:
 // a template at release X runs the X engines. `test/platform-templates.test.ts` keeps the
 // committed files equal to this output (`UPDATE_TEMPLATES=1 npx vitest run test/platform-templates.test.ts` rewrites them).
+import { createHash } from "node:crypto";
 import { product, PRODUCT_SLUGS, SUITE, type ProductSlug } from "@mainfast/shared/brand";
 import pkg from "../package.json" with { type: "json" };
 
@@ -70,7 +71,7 @@ const SPECS: Record<ProductSlug, Spec> = {
     failOn: "error",
     failOnHelp: "error (default), warning or off",
     about: "settings and recent merges that let a merge skip its checks: pipelines need not succeed, skipped pipelines pass, the branch is not protected, MRs merged with Mainfast failing or missing",
-    needsToken: "required: reads project settings and merged MRs, and keeps one tracking issue open while it finds problems",
+    needsToken: "is NOT used here: Rollcall reads MAINFAST_GITLAB_ROLLCALL_TOKEN, a protected and masked variable that merge request pipelines never see (read_api; api with the Reporter role for its tracking issue). It reads project settings and merged MRs and keeps one tracking issue open while it finds problems",
   },
 };
 
@@ -83,8 +84,8 @@ export function gitlabTemplate(slug: ProductSlug, version = CLI_VERSION): string
   const failOnArg = s.failOn || slug === "owners" ? `--fail-on "$[[ inputs.fail_on ]]"` : "";
   const lines = [
     `# ${p.productName}: ${s.about}.`,
-    `# Component: include: [{ component: ${GITLAB_COMPONENT_PROJECT}/${slug}@${version} }]`,
-    `# Or:        include: [{ remote: ${rawTemplateUrl(slug, version)} }]`,
+    `# Include:   include: [{ remote: ${rawTemplateUrl(slug, version)} }]`,
+    `# Or, from the GitLab CI/CD Catalog: include: [{ component: ${GITLAB_COMPONENT_PROJECT}/${slug}@${version} }]`,
     `# Token: MAINFAST_GITLAB_TOKEN (masked CI/CD variable, a project access token with the api scope, Developer role) ${s.needsToken}.`,
     `#        Without it the job's exit code, its log and the Code Quality report still work.`,
     `# Docs: ${SUITE.homepageUrl}/blob/main/docs/gitlab.md`,
@@ -127,6 +128,8 @@ export function bitbucketStep(slug: ProductSlug, version = CLI_VERSION): string[
   return [
     `    - step: &${SUITE.githubOrg}-${slug}`,
     `        name: ${p.checkName}`,
+    // Rollcall's admin token is a deployment variable of this environment only.
+    ...(slug === "rollcall" ? [`        deployment: ${SUITE.githubOrg}-rollcall`] : []),
     `        image: ${NODE_IMAGE}`,
     `        clone:`,
     `          depth: full`,
@@ -145,9 +148,15 @@ export function bitbucketPipelines(slugs: readonly ProductSlug[], version = CLI_
   const prSteps = (["intact", "migrations", "owners", "evidence"] as ProductSlug[]).filter(on);
   const lines = [
     `# Mainfast checks for Bitbucket Pipelines (mainfast ${version}). Docs: ${SUITE.homepageUrl}/blob/main/docs/bitbucket.md`,
-    `# Token: MAINFAST_BITBUCKET_TOKEN (secured repository variable: a repository access token with`,
-    `# repository read and pull requests write; repository admin for Rollcall). Without it, each step`,
-    `# posts only its Code Insights report (through the Pipelines proxy) and fails on findings.`,
+    `# Tokens (docs/bitbucket.md):`,
+    `# - MAINFAST_BITBUCKET_TOKEN, secured repository variable: a repository access token with`,
+    `#   Repositories read and Pull requests read (Pull requests write to comment). Pull request`,
+    `#   pipelines run the PR's code, so never give this token more. Without it, each step posts only`,
+    `#   its Code Insights report (through the Pipelines proxy) and fails on findings.`,
+    `# - MAINFAST_BITBUCKET_ROLLCALL_TOKEN (repository admin, for branch restrictions): a deployment`,
+    `#   variable of the "mainfast-rollcall" environment ONLY, restricted to the main branch (Premium).`,
+    `#   Without deployment permissions any branch's pipeline can use that environment: then keep the`,
+    `#   admin token out of Bitbucket and run "npx mainfast audit rollcall" yourself.`,
     `# To block merges on a failing check: a "passing builds" merge check, enforced (Premium).`,
     `definitions:`,
     `  steps:`,
@@ -163,26 +172,30 @@ export function bitbucketPipelines(slugs: readonly ProductSlug[], version = CLI_
     lines.push(`  branches:`, `    ${JSON.stringify(main)}:`);
     lines.push(...(["intact", "migrations"] as ProductSlug[]).filter(on).map(ref));
   }
-  if (on("rollcall") || on("owners")) {
-    lines.push(`  custom:`, `    # Run on a schedule: Repository settings > Pipelines > Schedules, pipeline "mainfast-audit".`, `    mainfast-audit:`);
-    lines.push(`      - variables:`, `          - name: MAINFAST_EVENT`, `            default: schedule`);
-    const audits = (["rollcall", "owners"] as ProductSlug[]).filter(on);
-    // In parallel, so one finding does not keep the other from running.
-    if (audits.length > 1) lines.push(`      - parallel:`, ...audits.map((s) => `    ${ref(s)}`));
-    else lines.push(...audits.map(ref));
-  }
+  const schedule = [`      - variables:`, `          - name: MAINFAST_EVENT`, `            default: schedule`];
+  if (on("rollcall") || on("owners")) lines.push(`  custom:`);
+  if (on("owners")) lines.push(`    # Run on a schedule: Repository settings > Pipelines > Schedules.`, `    mainfast-audit:`, ...schedule, ref("owners"));
+  if (on("rollcall"))
+    lines.push(`    # Its own pipeline and deployment environment, so the admin token reaches no other step.`, `    mainfast-rollcall:`, ...schedule, ref("rollcall"));
   lines.push("");
   return lines.join("\n");
 }
 
-/** `.gitlab-ci.yml` include lines for init. */
-export function gitlabInclude(slugs: readonly ProductSlug[], how: "component" | "remote" = "component", version = CLI_VERSION): string {
+/** GitLab's `integrity:` for a remote include (17.9+): the file at the tag must hash to this. */
+export const templateIntegrity = (slug: ProductSlug, version = CLI_VERSION) => `sha256-${createHash("sha256").update(gitlabTemplate(slug, version)).digest("base64")}`;
+
+/**
+ * `.gitlab-ci.yml` include lines for init. `remote` (default): the file from the release tag on
+ * GitHub, pinned by its hash. `component`: the same file from the GitLab CI/CD Catalog.
+ */
+export function gitlabInclude(slugs: readonly ProductSlug[], how: "component" | "remote" = "remote", version = CLI_VERSION): string {
   const lines = [
     `# Mainfast checks (mainfast ${version}). Docs: ${SUITE.homepageUrl}/blob/main/docs/gitlab.md`,
     `# Set MAINFAST_GITLAB_TOKEN (masked CI/CD variable) so the checks can post statuses and MR notes.`,
     `include:`,
   ];
-  for (const s of slugs) lines.push(how === "component" ? `  - component: ${GITLAB_COMPONENT_PROJECT}/${s}@${version}` : `  - remote: ${rawTemplateUrl(s, version)}`);
+  for (const s of slugs)
+    lines.push(...(how === "component" ? [`  - component: ${GITLAB_COMPONENT_PROJECT}/${s}@${version}`] : [`  - remote: ${rawTemplateUrl(s, version)}`, `    integrity: ${templateIntegrity(s, version)}`]));
   lines.push("");
   return lines.join("\n");
 }
