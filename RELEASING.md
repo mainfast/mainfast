@@ -11,7 +11,12 @@ The order:
 2. [Release the Actions](#release-the-actions) from that commit of `main`.
 3. [Pin](#pin-the-actions-in-init) their release commits in `cli/src/pins.json`, merge.
 4. [Tag](#release-the-npm-package) that merge commit: npm publishes the CLI.
-5. [Deploy the hosted App](#deploy-the-hosted-app) with the tagged engines.
+5. [Publish the GitLab components](#publish-the-gitlab-components) to the CI/CD Catalog.
+6. [Deploy the hosted App](#deploy-the-hosted-app) with the tagged engines.
+
+The GitLab job files and the Bitbucket steps run `npx mainfast@X.Y.Z ci <check>`, so they work as
+soon as npm has the version: `include: remote:` reads `gitlab/templates/` at the `vX.Y.Z` tag, and
+Bitbucket users copy the steps. Nothing is published for Bitbucket.
 
 ## One-time setup on npmjs.com
 
@@ -40,6 +45,11 @@ Each published version gets a provenance statement that links it to the workflow
    ```
 
    In [CHANGELOG.md](CHANGELOG.md), change `## X.Y.Z (unreleased)` to `## X.Y.Z (YYYY-MM-DD)`.
+   Then regenerate the GitLab and Bitbucket files, which carry the version and their hashes:
+
+   ```bash
+   UPDATE_TEMPLATES=1 npx vitest run --root . test/platform-templates.test.ts
+   ```
 2. Run `npm run all`, commit with the rebuilt `dist/` bundles, open a pull request and merge it
    once CI passes. `main` takes changes only through pull requests.
 3. Release the Actions and pin them (the two sections below), then tag the pin's merge commit on
@@ -102,6 +112,36 @@ for r in intact migrations rollcall owners evidence; do git ls-remote https://gi
 Run `npm run all` and merge. This changes only the CLI and the README, so a cut of the tag gives
 the action repositories the same files they already have (`sync-action-repos.sh` says
 "no change" for each).
+
+## Publish the GitLab components
+
+The CI/CD Catalog project is `gitlab.com/mainfast-ci/mainfast` (public): `templates/` is a copy of
+`gitlab/templates/`, with `gitlab/catalog/README.md` as its README, `gitlab/catalog/gitlab-ci.yml`
+as its `.gitlab-ci.yml` and the root `LICENSE`. Its `create-release` job turns an `X.Y.Z` tag (no
+`v`) into a release, which publishes that version to the Catalog.
+
+One-time setup by an owner, in the browser:
+
+1. Create the public group `mainfast-ci`, then the public project `mainfast` in it, with the
+   description "Checks that stop merges from silently breaking main".
+2. Settings > General > Visibility, project features, permissions: turn on **CI/CD Catalog
+   project**.
+
+Each release, from a checkout of the `vX.Y.Z` tag of this repository:
+
+```bash
+git clone https://gitlab.com/mainfast-ci/mainfast.git /tmp/mainfast-catalog
+rm -rf /tmp/mainfast-catalog/templates && cp -R gitlab/templates /tmp/mainfast-catalog/templates
+cp gitlab/catalog/README.md /tmp/mainfast-catalog/README.md
+cp gitlab/catalog/gitlab-ci.yml /tmp/mainfast-catalog/.gitlab-ci.yml
+cp LICENSE /tmp/mainfast-catalog/LICENSE
+cd /tmp/mainfast-catalog && git add -A && git commit -m "X.Y.Z" && git push
+git tag X.Y.Z && git push origin X.Y.Z
+```
+
+The tag's pipeline creates the release; the Catalog lists the version a minute later. Until the
+project exists, `init --platform gitlab` and the docs use the remote includes, which need nothing
+from GitLab.
 
 ## Deploy the hosted App
 

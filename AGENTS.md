@@ -6,10 +6,13 @@ are changing this repository.
 ## Setting Mainfast up in a repository
 
 Everything here is free, needs no key and no account, and runs on the user's machine or in their
-own GitHub Actions. Nothing calls a paid service.
+own CI (GitHub Actions, GitLab CI or Bitbucket Pipelines). Nothing calls a paid service.
 
 1. Say what you will change before you change it. Preview first:
    `npx mainfast init --dry-run --json` (add `--checks intact,owners` to pick checks).
+   On GitLab or Bitbucket, `init` takes the platform from the origin remote; name it with
+   `npx mainfast init --platform gitlab --dry-run --json` (or `bitbucket`). An existing
+   `.gitlab-ci.yml` or `bitbucket-pipelines.yml` is never edited: init prints the lines to add.
 2. After the user agrees: `npx mainfast init --json`. Never pass `--force` unless asked: it
    replaces files that differ. The workflows pin each Mainfast action to a release commit SHA;
    keep it unless the user wants `@v0`, which follows every v0 release.
@@ -20,9 +23,13 @@ Read-only commands: `npx mainfast doctor`, `npx mainfast check` (Intact on this 
 commits) and `npx mainfast audit <rollcall|owners|migrations|evidence>`. Every command takes
 `--json`. Exit codes: `0` nothing failed, `1` a finding that fails or something missing, `2` error.
 
-Tokens: only from `GITHUB_TOKEN` or `GH_TOKEN` in the environment, never printed. Never ask the
+Tokens: only from `GITHUB_TOKEN` or `GH_TOKEN` in the environment (on GitLab
+`MAINFAST_GITLAB_TOKEN`, on Bitbucket `MAINFAST_BITBUCKET_TOKEN`), never printed. Never ask the
 user to paste a token into the chat. Only `audit rollcall` on a private repository, the full
 `audit owners` and `audit evidence --pr <n>` need one.
+
+`mainfast ci <check>` is for pipelines only (GitLab CI, Bitbucket Pipelines): it posts statuses and
+notes, so do not run it on a user's machine. GitLab and Bitbucket: [docs/platforms.md](docs/platforms.md).
 
 As tools: `npx -y mainfast mcp` is an MCP server over stdio ([docs/mcp.md](docs/mcp.md)).
 Prompts that turn each command into a skill: [prompts/](prompts/).
@@ -35,6 +42,10 @@ merge. Do not install it for a user to try Mainfast: the Actions do the same che
 
 - npm workspaces: `packages/shared`, the five checks (`intact/`, `migrations/`, `rollcall/`,
   `owners/`, `evidence/`) and `cli/`. Node 20+.
+- Engines stay host-neutral. GitLab and Bitbucket go through the adapters in
+  `packages/shared/src/hosts.ts`; `cli/src/ci.ts` runs each check in a pipeline. The files in
+  `gitlab/` and `bitbucket/` are generated from `cli/src/platform-templates.ts`: run
+  `UPDATE_TEMPLATES=1 npx vitest run --root . test/platform-templates.test.ts` after changing it.
 - `npm ci`, then `npm run all` (brand check, typecheck, every test, build) before you finish.
   `npm run lint:actions` runs actionlint on the example workflows.
 - Commit the rebuilt `dist/` bundles with any source change; CI fails if they differ.

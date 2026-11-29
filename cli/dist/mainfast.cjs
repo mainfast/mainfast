@@ -9418,9 +9418,9 @@ var require_json_schema_traverse = __commonJS({
       cb = opts.cb || cb;
       var pre = typeof cb == "function" ? cb : cb.pre || function() {
       };
-      var post = cb.post || function() {
+      var post2 = cb.post || function() {
       };
-      _traverse(opts, pre, post, schema, "", schema);
+      _traverse(opts, pre, post2, schema, "", schema);
     };
     traverse.keywords = {
       additionalItems: true,
@@ -9466,7 +9466,7 @@ var require_json_schema_traverse = __commonJS({
       maxProperties: true,
       minProperties: true
     };
-    function _traverse(opts, pre, post, schema, jsonPtr, rootSchema, parentJsonPtr, parentKeyword, parentSchema, keyIndex) {
+    function _traverse(opts, pre, post2, schema, jsonPtr, rootSchema, parentJsonPtr, parentKeyword, parentSchema, keyIndex) {
       if (schema && typeof schema == "object" && !Array.isArray(schema)) {
         pre(schema, jsonPtr, rootSchema, parentJsonPtr, parentKeyword, parentSchema, keyIndex);
         for (var key2 in schema) {
@@ -9474,18 +9474,18 @@ var require_json_schema_traverse = __commonJS({
           if (Array.isArray(sch)) {
             if (key2 in traverse.arrayKeywords) {
               for (var i = 0; i < sch.length; i++)
-                _traverse(opts, pre, post, sch[i], jsonPtr + "/" + key2 + "/" + i, rootSchema, jsonPtr, key2, schema, i);
+                _traverse(opts, pre, post2, sch[i], jsonPtr + "/" + key2 + "/" + i, rootSchema, jsonPtr, key2, schema, i);
             }
           } else if (key2 in traverse.propsKeywords) {
             if (sch && typeof sch == "object") {
               for (var prop in sch)
-                _traverse(opts, pre, post, sch[prop], jsonPtr + "/" + key2 + "/" + escapeJsonPtr(prop), rootSchema, jsonPtr, key2, schema, prop);
+                _traverse(opts, pre, post2, sch[prop], jsonPtr + "/" + key2 + "/" + escapeJsonPtr(prop), rootSchema, jsonPtr, key2, schema, prop);
             }
           } else if (key2 in traverse.keywords || opts.allKeys && !(key2 in traverse.skipKeywords)) {
-            _traverse(opts, pre, post, sch, jsonPtr + "/" + key2, rootSchema, jsonPtr, key2, schema);
+            _traverse(opts, pre, post2, sch, jsonPtr + "/" + key2, rootSchema, jsonPtr, key2, schema);
           }
         }
-        post(schema, jsonPtr, rootSchema, parentJsonPtr, parentKeyword, parentSchema, keyIndex);
+        post2(schema, jsonPtr, rootSchema, parentJsonPtr, parentKeyword, parentSchema, keyIndex);
       }
     }
     function escapeJsonPtr(str2) {
@@ -12178,11 +12178,11 @@ var require_core = __commonJS({
     }
     function addRule(keyword, definition, dataType) {
       var _a3;
-      const post = definition === null || definition === void 0 ? void 0 : definition.post;
-      if (dataType && post)
+      const post2 = definition === null || definition === void 0 ? void 0 : definition.post;
+      if (dataType && post2)
         throw new Error('keyword with "post" flag cannot have "type"');
       const { RULES } = this;
-      let ruleGroup = post ? RULES.post : RULES.rules.find(({ type: t }) => t === dataType);
+      let ruleGroup = post2 ? RULES.post : RULES.rules.find(({ type: t }) => t === dataType);
       if (!ruleGroup) {
         ruleGroup = { type: dataType, rules: [] };
         RULES.rules.push(ruleGroup);
@@ -14589,13 +14589,884 @@ var require_dist2 = __commonJS({
 // src/main.ts
 var import_node_util5 = require("node:util");
 
+// ../packages/shared/src/hosts.ts
+var import_node_http = require("node:http");
+
+// ../packages/shared/src/github.ts
+var DEFAULT_API_URL = "https://api.github.com";
+var GITHUB_API_VERSION = "2022-11-28";
+var GitHubError = class extends Error {
+  method;
+  path;
+  status;
+  body;
+  constructor(method, path, status2, body) {
+    super(`GitHub ${method} ${path} -> ${status2}: ${errorText(body)}`);
+    this.method = method;
+    this.path = path;
+    this.status = status2;
+    this.body = body;
+  }
+};
+function errorText(body) {
+  try {
+    const m = JSON.parse(body).message;
+    if (typeof m === "string" && m) return m;
+  } catch {
+  }
+  return body.slice(0, 300);
+}
+var enc = encodeURIComponent;
+var encPath = (p) => p.split("/").map(enc).join("/");
+var GitHub = class {
+  apiUrl;
+  opts;
+  fetchImpl;
+  maxPages;
+  constructor(opts) {
+    this.opts = opts;
+    this.apiUrl = (opts.apiUrl || DEFAULT_API_URL).replace(/\/+$/, "");
+    this.fetchImpl = opts.fetch ?? ((url, init) => fetch(url, init));
+    this.maxPages = opts.maxPages ?? 10;
+  }
+  /** True when requests carry a token. */
+  get hasToken() {
+    return Boolean(this.opts.token);
+  }
+  async request(method, path, body, extraHeaders = {}) {
+    const url = path.startsWith("http") ? path : `${this.apiUrl}${path}`;
+    const headers = {
+      accept: "application/vnd.github+json",
+      "x-github-api-version": GITHUB_API_VERSION,
+      "user-agent": this.opts.userAgent
+    };
+    if (this.opts.token) headers.authorization = `Bearer ${this.opts.token}`;
+    if (body !== void 0) headers["content-type"] = "application/json";
+    Object.assign(headers, extraHeaders);
+    const res = await this.fetchImpl(url, {
+      method,
+      headers,
+      body: body === void 0 ? void 0 : JSON.stringify(body)
+    });
+    const text = await res.text();
+    const shortPath = url.startsWith(this.apiUrl) ? url.slice(this.apiUrl.length) : path;
+    if (!res.ok) throw new GitHubError(method, shortPath, res.status, text);
+    const data = text ? JSON.parse(text) : void 0;
+    return { status: res.status, data, headers: res.headers };
+  }
+  async get(path) {
+    return (await this.request("GET", path)).data;
+  }
+  /** GET that maps 404 to undefined instead of throwing. */
+  async getOptional(path) {
+    try {
+      return await this.get(path);
+    } catch (e) {
+      if (e instanceof GitHubError && e.status === 404) return void 0;
+      throw e;
+    }
+  }
+  /** True on 2xx (including 204), false on 404; anything else throws. */
+  async exists(path) {
+    try {
+      await this.request("GET", path);
+      return true;
+    } catch (e) {
+      if (e instanceof GitHubError && e.status === 404) return false;
+      throw e;
+    }
+  }
+  /**
+   * Follows `Link: rel="next"` headers. `key` picks the array out of wrapped
+   * responses such as `{ total_count, check_runs: [...] }`.
+   */
+  async paginate(path, key2) {
+    const out = [];
+    let next = path;
+    for (let page = 0; next && page < this.maxPages; page++) {
+      const res = await this.request("GET", next);
+      const items = key2 ? res.data[key2] : res.data;
+      if (Array.isArray(items)) out.push(...items);
+      next = parseNextLink(res.headers.get("link"));
+    }
+    return out;
+  }
+  /**
+   * A text file from the contents API at `ref` (default branch when omitted), or undefined
+   * when the file, the ref or the repository does not exist (404).
+   */
+  async getFileText(owner, repo, path, ref) {
+    const q = ref ? `?ref=${enc(ref)}` : "";
+    const d = await this.getOptional(
+      `/repos/${enc(owner)}/${enc(repo)}/contents/${encPath(path)}${q}`
+    );
+    if (!d || d.type !== "file" || typeof d.content !== "string") return void 0;
+    return d.encoding === "base64" ? Buffer.from(d.content, "base64").toString("utf8") : d.content;
+  }
+};
+function parseNextLink(link) {
+  if (!link) return void 0;
+  for (const part of link.split(",")) {
+    const m = part.match(/<([^>]+)>\s*;\s*rel="next"/);
+    if (m) return m[1];
+  }
+  return void 0;
+}
+function splitRepo(full) {
+  const [owner, repo] = full.split("/");
+  if (!owner || !repo) throw new Error(`expected owner/repo, got "${full}"`);
+  return { owner, repo };
+}
+var DEFAULT_COMMENT_AUTHOR = "github-actions[bot]";
+function findSticky(comments, marker, author) {
+  const me = author.toLowerCase();
+  return comments.find((c) => c.user?.login?.toLowerCase() === me && typeof c.body === "string" && c.body.startsWith(marker));
+}
+async function resolveCommentAuthor(gh, override) {
+  if (override?.trim()) return override.trim();
+  try {
+    const login = (await gh.get("/user"))?.login;
+    if (typeof login === "string" && login) return login;
+  } catch {
+  }
+  return DEFAULT_COMMENT_AUTHOR;
+}
+async function findOwnComment(gh, owner, repo, issue2, marker, author) {
+  const comments = await gh.paginate(`/repos/${enc(owner)}/${enc(repo)}/issues/${issue2}/comments?per_page=100`);
+  return findSticky(comments, marker, author);
+}
+async function upsertSticky(gh, owner, repo, issue2, marker, body, author) {
+  const full = `${marker}
+${body}`;
+  const mine = await findOwnComment(gh, owner, repo, issue2, marker, author);
+  if (mine) {
+    if (mine.body === full) return "unchanged";
+    await gh.request("PATCH", `/repos/${enc(owner)}/${enc(repo)}/issues/comments/${mine.id}`, { body: full });
+    return "updated";
+  }
+  await gh.request("POST", `/repos/${enc(owner)}/${enc(repo)}/issues/${issue2}/comments`, { body: full });
+  return "created";
+}
+
+// ../packages/shared/src/hosts.ts
+var PLATFORM_NAMES = { github: "GitHub", gitlab: "GitLab", bitbucket: "Bitbucket" };
+var CHANGE_NOUN = { github: "pull request", gitlab: "merge request", bitbucket: "pull request" };
+var CHANGE_PREFIX = { github: "#", gitlab: "!", bitbucket: "#" };
+var ZERO = /^0+$/;
+var nonEmpty = (v) => v && v.trim() ? v.trim() : void 0;
+function detectCi(env = process.env) {
+  if (env.GITLAB_CI === "true") return gitlabContext(env);
+  if (env.BITBUCKET_BUILD_NUMBER) return bitbucketContext(env);
+  if (env.GITHUB_ACTIONS === "true") return githubContext(env);
+  return void 0;
+}
+function gitlabContext(env) {
+  const server = (nonEmpty(env.CI_SERVER_URL) ?? "https://gitlab.com").replace(/\/+$/, "");
+  const iid = Number(env.CI_MERGE_REQUEST_IID);
+  const source = env.CI_PIPELINE_SOURCE ?? "";
+  const headSha = nonEmpty(env.CI_MERGE_REQUEST_SOURCE_BRANCH_SHA) ?? env.CI_COMMIT_SHA ?? "";
+  const change = Number.isInteger(iid) && iid > 0 ? {
+    id: iid,
+    sourceBranch: env.CI_MERGE_REQUEST_SOURCE_BRANCH_NAME ?? "",
+    targetBranch: env.CI_MERGE_REQUEST_TARGET_BRANCH_NAME ?? "",
+    headSha,
+    title: env.CI_MERGE_REQUEST_TITLE,
+    sameRepo: !env.CI_MERGE_REQUEST_SOURCE_PROJECT_ID || env.CI_MERGE_REQUEST_SOURCE_PROJECT_ID === (env.CI_MERGE_REQUEST_PROJECT_ID ?? env.CI_PROJECT_ID)
+  } : void 0;
+  const before = nonEmpty(env.CI_COMMIT_BEFORE_SHA);
+  return {
+    platform: "gitlab",
+    repo: env.CI_PROJECT_PATH ?? "",
+    projectId: nonEmpty(env.CI_PROJECT_ID),
+    apiUrl: (nonEmpty(env.CI_API_V4_URL) ?? `${server}/api/v4`).replace(/\/+$/, ""),
+    webUrl: server,
+    sha: change ? headSha : env.CI_COMMIT_SHA ?? "",
+    beforeSha: before && !ZERO.test(before) ? before : void 0,
+    branch: nonEmpty(env.CI_COMMIT_BRANCH),
+    defaultBranch: nonEmpty(env.CI_DEFAULT_BRANCH),
+    change,
+    event: change ? "change" : source === "push" ? "push" : source === "schedule" ? "schedule" : ["web", "api", "trigger", "pipeline"].includes(source) ? "manual" : "other",
+    pipelineId: nonEmpty(env.CI_PIPELINE_ID),
+    pipelineUrl: nonEmpty(env.CI_PIPELINE_URL)
+  };
+}
+function bitbucketContext(env) {
+  const repo = env.BITBUCKET_REPO_FULL_NAME ?? `${env.BITBUCKET_WORKSPACE ?? ""}/${env.BITBUCKET_REPO_SLUG ?? ""}`;
+  const id = Number(env.BITBUCKET_PR_ID);
+  const sha = env.BITBUCKET_COMMIT ?? "";
+  const change = Number.isInteger(id) && id > 0 ? { id, sourceBranch: env.BITBUCKET_BRANCH ?? "", targetBranch: env.BITBUCKET_PR_DESTINATION_BRANCH ?? "", headSha: sha, sameRepo: true } : void 0;
+  return {
+    platform: "bitbucket",
+    repo,
+    apiUrl: "https://api.bitbucket.org/2.0",
+    webUrl: "https://bitbucket.org",
+    sha,
+    branch: nonEmpty(env.BITBUCKET_BRANCH),
+    change,
+    // Bitbucket says nothing about why a pipeline started: a custom pipeline is how schedules run.
+    event: change ? "change" : env.MAINFAST_EVENT === "schedule" ? "schedule" : env.BITBUCKET_BRANCH ? "push" : "other",
+    pipelineId: nonEmpty(env.BITBUCKET_PIPELINE_UUID),
+    pipelineUrl: env.BITBUCKET_BUILD_NUMBER ? `https://bitbucket.org/${repo}/pipelines/results/${env.BITBUCKET_BUILD_NUMBER}` : void 0
+  };
+}
+function githubContext(env) {
+  const server = env.GITHUB_SERVER_URL ?? "https://github.com";
+  const repo = env.GITHUB_REPOSITORY ?? "";
+  const m = /^refs\/pull\/(\d+)\//.exec(env.GITHUB_REF ?? "");
+  const id = m ? Number(m[1]) : void 0;
+  return {
+    platform: "github",
+    repo,
+    apiUrl: env.GITHUB_API_URL ?? "https://api.github.com",
+    webUrl: server,
+    sha: env.GITHUB_SHA ?? "",
+    branch: env.GITHUB_REF?.startsWith("refs/heads/") ? env.GITHUB_REF.slice(11) : void 0,
+    change: id ? { id, sourceBranch: env.GITHUB_HEAD_REF ?? "", targetBranch: env.GITHUB_BASE_REF ?? "", headSha: env.GITHUB_SHA ?? "", sameRepo: true } : void 0,
+    event: id ? "change" : env.GITHUB_EVENT_NAME === "push" ? "push" : env.GITHUB_EVENT_NAME === "schedule" ? "schedule" : env.GITHUB_EVENT_NAME === "workflow_dispatch" ? "manual" : "other",
+    pipelineId: env.GITHUB_RUN_ID,
+    pipelineUrl: env.GITHUB_RUN_ID ? `${server}/${repo}/actions/runs/${env.GITHUB_RUN_ID}` : void 0
+  };
+}
+var HostError = class extends Error {
+  platform;
+  method;
+  path;
+  status;
+  body;
+  constructor(platform, method, path, status2, body) {
+    super(`${PLATFORM_NAMES[platform]} ${method} ${path} -> ${status2}: ${errorText2(body)}`);
+    this.platform = platform;
+    this.method = method;
+    this.path = path;
+    this.status = status2;
+    this.body = body;
+  }
+};
+function errorText2(body) {
+  try {
+    const d = JSON.parse(body);
+    const m = typeof d.message === "string" ? d.message : typeof d.error === "string" ? d.error : typeof d.error?.message === "string" ? d.error.message : JSON.stringify(d.message ?? "");
+    if (m && m !== '""') return m.slice(0, 300);
+  } catch {
+  }
+  return body.slice(0, 300);
+}
+var Rest = class {
+  apiUrl;
+  origin;
+  fetchImpl;
+  maxPages;
+  o;
+  constructor(o) {
+    this.o = o;
+    this.apiUrl = o.apiUrl.replace(/\/+$/, "");
+    this.origin = new URL(this.apiUrl).origin;
+    this.fetchImpl = o.fetch ?? ((url, init) => fetch(url, { ...init, redirect: "manual" }));
+    this.maxPages = o.maxPages ?? 20;
+  }
+  get hasAuth() {
+    return Boolean(this.o.auth && Object.keys(this.o.auth).length);
+  }
+  async raw(method, path, body) {
+    const url = path.startsWith("http") ? path : `${this.apiUrl}${path}`;
+    const headers = { accept: "application/json", "user-agent": this.o.userAgent };
+    if (this.o.auth && new URL(url).origin === this.origin) Object.assign(headers, this.o.auth);
+    if (body !== void 0) headers["content-type"] = "application/json";
+    const res = await this.fetchImpl(url, { method, headers, body: body === void 0 ? void 0 : JSON.stringify(body) });
+    const text = await res.text();
+    const short3 = url.startsWith(this.apiUrl) ? url.slice(this.apiUrl.length) : url;
+    if (res.status >= 300 && res.status < 400) throw new HostError(this.o.platform, method, short3, res.status, "redirect not followed");
+    if (!res.ok) throw new HostError(this.o.platform, method, short3, res.status, text);
+    let data;
+    try {
+      data = text ? JSON.parse(text) : void 0;
+    } catch {
+      data = text;
+    }
+    return { data, headers: res.headers, status: res.status };
+  }
+  async get(path) {
+    return (await this.raw("GET", path)).data;
+  }
+  async getOptional(path) {
+    try {
+      return await this.get(path);
+    } catch (e) {
+      if (e instanceof HostError && e.status === 404) return void 0;
+      throw e;
+    }
+  }
+  send(method, path, body) {
+    return this.raw(method, path, body).then((r) => r.data);
+  }
+  /** GitLab: `Link: rel="next"`. */
+  async pagesByLink(path) {
+    const out = [];
+    let next = path;
+    for (let i = 0; next && i < this.maxPages; i++) {
+      const r = await this.raw("GET", next);
+      if (Array.isArray(r.data)) out.push(...r.data);
+      next = linkNext(r.headers.get("link"));
+    }
+    return out;
+  }
+  /** Bitbucket: `{ values, next }`. */
+  async pagesByNext(path) {
+    const out = [];
+    let next = path;
+    for (let i = 0; next && i < this.maxPages; i++) {
+      const d = await this.get(next);
+      out.push(...d.values ?? []);
+      next = d.next;
+    }
+    return out;
+  }
+};
+function linkNext(link) {
+  if (!link) return void 0;
+  for (const part of link.split(",")) {
+    const m = part.match(/<([^>]+)>\s*;\s*rel="next"/);
+    if (m) return m[1];
+  }
+  return void 0;
+}
+function bitbucketProxyFetch(proxy = "http://localhost:29418") {
+  const p = new URL(proxy);
+  return (url, init) => new Promise((resolve4, reject) => {
+    const target = new URL(url.replace(/^https:/, "http:"));
+    if (target.hostname !== "api.bitbucket.org") return reject(new Error(`the Pipelines proxy is only used for api.bitbucket.org, not ${target.hostname}`));
+    const req = (0, import_node_http.request)(
+      { host: p.hostname, port: Number(p.port || 80), method: init.method, path: target.toString(), headers: { ...init.headers, host: target.host } },
+      (res) => {
+        const chunks = [];
+        res.on("data", (c) => chunks.push(c));
+        res.on("end", () => {
+          const text = Buffer.concat(chunks).toString("utf8");
+          const status2 = res.statusCode ?? 0;
+          resolve4({
+            status: status2,
+            ok: status2 >= 200 && status2 < 300,
+            headers: { get: (n2) => {
+              const v = res.headers[n2.toLowerCase()];
+              return v === void 0 ? null : Array.isArray(v) ? v.join(", ") : String(v);
+            } },
+            text: async () => text
+          });
+        });
+      }
+    );
+    req.on("error", reject);
+    req.setTimeout(3e4, () => req.destroy(new Error("Pipelines proxy timed out")));
+    if (init.body) req.write(init.body);
+    req.end();
+  });
+}
+function markerFor(platform, marker) {
+  if (platform !== "bitbucket") return marker;
+  const m = /<!--\s*([\w:.-]+)\s*-->/.exec(marker);
+  return `[//]: # (${m ? m[1] : marker.replace(/[()\s]/g, "")})`;
+}
+function latestGitLabStatuses(rows) {
+  const pipelines = rows.map((r) => r.pipeline_id ?? 0);
+  const newest = pipelines.length ? Math.max(...pipelines) : 0;
+  const best = /* @__PURE__ */ new Map();
+  for (const r of rows) {
+    if ((r.pipeline_id ?? 0) !== newest) continue;
+    const cur = best.get(r.name);
+    if (!cur || (r.id ?? -1) > (cur.id ?? -1)) best.set(r.name, r);
+  }
+  return [...best.values()].map((r) => {
+    const st = r.status;
+    return {
+      context: r.name,
+      state: st === "success" ? "success" : st === "failed" ? r.allow_failure ? "error" : "failure" : st === "skipped" || st === "manual" ? "skipped" : st === "canceled" ? "canceled" : "pending",
+      description: r.description ?? void 0,
+      url: r.target_url ?? void 0,
+      kind: r.stage
+    };
+  });
+}
+var GL_STATE = { pending: "running", success: "success", failure: "failed" };
+var GitLabHost = class {
+  platform = "gitlab";
+  rest;
+  me;
+  ctx;
+  constructor(ctx, token, opts = {}) {
+    this.ctx = ctx;
+    this.rest = new Rest({ platform: "gitlab", apiUrl: ctx.apiUrl, auth: token ? { "private-token": token } : void 0, userAgent: opts.userAgent ?? "mainfast", fetch: opts.fetch });
+  }
+  get canWrite() {
+    return this.rest.hasAuth;
+  }
+  canReport = false;
+  get project() {
+    return `/projects/${encodeURIComponent(this.ctx.projectId ?? this.ctx.repo)}`;
+  }
+  async defaultBranch() {
+    if (this.ctx.defaultBranch) return this.ctx.defaultBranch;
+    return (await this.rest.get(this.project)).default_branch;
+  }
+  async setStatus(sha, s) {
+    const body = { state: GL_STATE[s.state], name: s.key, description: s.description.slice(0, 255), target_url: s.url };
+    if (this.ctx.pipelineId && sha === this.ctx.sha) body.pipeline_id = Number(this.ctx.pipelineId);
+    else if (s.ref) body.ref = s.ref;
+    try {
+      await this.rest.send("POST", `${this.project}/statuses/${sha}`, body);
+    } catch (e) {
+      if (e instanceof HostError && e.status === 400 && /transition/i.test(e.body)) return;
+      throw e;
+    }
+  }
+  whoami() {
+    this.me ??= this.rest.get("/user").then((u) => u?.username, () => void 0);
+    return this.me;
+  }
+  async findNote(change, marker) {
+    const me = (await this.whoami())?.toLowerCase();
+    const notes = await this.rest.pagesByLink(`${this.project}/merge_requests/${change}/notes?per_page=100&sort=asc&order_by=created_at`);
+    const n2 = notes.find((x) => !x.system && x.body.startsWith(marker) && (!me || x.author?.username?.toLowerCase() === me));
+    return n2 ? { id: String(n2.id), body: n2.body } : void 0;
+  }
+  async upsertNote(change, marker, body) {
+    const full = `${marker}
+${body}`;
+    const mine = await this.findNote(change, marker);
+    if (mine?.body === full) return "unchanged";
+    if (mine) {
+      try {
+        await this.rest.send("PUT", `${this.project}/merge_requests/${change}/notes/${mine.id}`, { body: full });
+        return "updated";
+      } catch (e) {
+        if (!(e instanceof HostError && e.status === 403)) throw e;
+      }
+    }
+    await this.rest.send("POST", `${this.project}/merge_requests/${change}/notes`, { body: full });
+    return "created";
+  }
+  mapMr(m) {
+    return {
+      id: m.iid,
+      title: m.title ?? "",
+      body: m.description ?? "",
+      author: m.author?.username ?? "",
+      authorIsBot: Boolean(m.author?.bot),
+      labels: m.labels ?? [],
+      sourceBranch: m.source_branch,
+      targetBranch: m.target_branch,
+      headSha: m.sha,
+      sameRepo: !m.source_project_id || m.source_project_id === m.target_project_id,
+      state: m.state === "merged" ? "merged" : m.state === "opened" ? "open" : "closed",
+      url: m.web_url,
+      mergedAt: m.merged_at ?? void 0,
+      fetchRef: `refs/merge-requests/${m.iid}/head`
+    };
+  }
+  async getChange(id) {
+    return this.mapMr(await this.rest.get(`${this.project}/merge_requests/${id}`));
+  }
+  async listChanges(o) {
+    const q = new URLSearchParams({ state: o.state === "open" ? "opened" : "merged", per_page: "100", order_by: "updated_at", sort: "desc" });
+    if (o.target) q.set("target_branch", o.target);
+    const max = o.max ?? 50;
+    const all = [];
+    let next = `${this.project}/merge_requests?${q}`;
+    for (let i = 0; next && all.length < max && i < this.rest.maxPages; i++) {
+      const r = await this.rest.raw("GET", next);
+      all.push(...r.data ?? []);
+      next = linkNext(r.headers.get("link"));
+    }
+    return all.slice(0, max).map((m) => this.mapMr(m));
+  }
+  async commitStatuses(sha) {
+    const rows = await this.rest.pagesByLink(`${this.project}/repository/commits/${sha}/statuses?per_page=100&all=true&order_by=id&sort=desc`);
+    return latestGitLabStatuses(rows);
+  }
+  async publishReport() {
+    return false;
+  }
+  // Owners: the questions GitLab code owners raise. Each returns undefined when the token cannot tell.
+  async userId(username) {
+    try {
+      const rows = await this.rest.get(`/users?username=${encodeURIComponent(username)}`);
+      const u = rows.find((r) => r.username.toLowerCase() === username.toLowerCase());
+      return u && u.state !== "blocked" && u.state !== "banned" ? u.id : null;
+    } catch {
+      return void 0;
+    }
+  }
+  /** Access level through the project (direct, inherited from groups, invited groups); 0 when none. */
+  async memberLevel(userId) {
+    try {
+      const m = await this.rest.getOptional(`${this.project}/members/all/${userId}`);
+      return m && m.state !== "awaiting" ? m.access_level ?? 0 : 0;
+    } catch {
+      return void 0;
+    }
+  }
+  async groupExists(path) {
+    try {
+      return await this.rest.getOptional(`/groups/${encodeURIComponent(path)}?with_projects=false`) !== void 0;
+    } catch {
+      return void 0;
+    }
+  }
+  /** Groups that can own code here: the project's own namespace and its ancestors, and groups it is shared with. */
+  async projectGroups() {
+    try {
+      const p = await this.rest.get(this.project);
+      const out = [];
+      if (p.namespace?.kind === "group" && p.namespace.full_path) {
+        const parts = p.namespace.full_path.split("/");
+        for (let i = 1; i <= parts.length; i++) out.push(parts.slice(0, i).join("/"));
+      }
+      for (const g of p.shared_with_groups ?? []) if (g.group_full_path) out.push(g.group_full_path);
+      return out.map((s) => s.toLowerCase());
+    } catch {
+      return void 0;
+    }
+  }
+};
+var BB_STATE = { pending: "INPROGRESS", success: "SUCCESSFUL", failure: "FAILED" };
+var BitbucketHost = class {
+  platform = "bitbucket";
+  rest;
+  viaProxy;
+  me;
+  fullShas = /* @__PURE__ */ new Map();
+  ctx;
+  constructor(ctx, token, opts = {}) {
+    this.ctx = ctx;
+    this.viaProxy = !token && Boolean(opts.proxy);
+    const auth = token ? { authorization: opts.email ? `Basic ${Buffer.from(`${opts.email}:${token}`).toString("base64")}` : `Bearer ${token}` } : void 0;
+    this.rest = new Rest({
+      platform: "bitbucket",
+      apiUrl: this.viaProxy ? "http://api.bitbucket.org/2.0" : ctx.apiUrl,
+      auth,
+      userAgent: opts.userAgent ?? "mainfast",
+      fetch: opts.fetch ?? (this.viaProxy ? bitbucketProxyFetch() : void 0)
+    });
+  }
+  /** Statuses, comments and reads need the token: the Pipelines proxy answers only the reports API (502 to the rest, seen on bitbucket.org). */
+  get canWrite() {
+    return this.rest.hasAuth;
+  }
+  get canReport() {
+    return this.rest.hasAuth || this.viaProxy;
+  }
+  get repoPath() {
+    return `/repositories/${this.ctx.repo.split("/").map(encodeURIComponent).join("/")}`;
+  }
+  async defaultBranch() {
+    if (this.ctx.defaultBranch) return this.ctx.defaultBranch;
+    return (await this.rest.get(this.repoPath)).mainbranch?.name ?? "main";
+  }
+  async setStatus(sha, s) {
+    await this.rest.send("POST", `${this.repoPath}/commit/${sha}/statuses/build`, {
+      key: s.key.replace(/[^\w.-]/g, "-"),
+      name: s.name,
+      state: BB_STATE[s.state],
+      description: s.description.slice(0, 255),
+      // Bitbucket requires a url on every build status.
+      url: s.url ?? this.ctx.pipelineUrl ?? `${this.ctx.webUrl}/${this.ctx.repo}`
+    });
+  }
+  whoami() {
+    this.me ??= this.rest.get("/user").then((u) => u?.uuid, () => void 0);
+    return this.me;
+  }
+  async findNote(change, marker) {
+    const me = await this.whoami();
+    const rows = await this.rest.pagesByNext(`${this.repoPath}/pullrequests/${change}/comments?pagelen=100`);
+    const c = rows.find((x) => !x.deleted && !x.inline && (x.content?.raw ?? "").startsWith(marker) && (!me || x.user?.uuid === me));
+    return c ? { id: String(c.id), body: c.content?.raw ?? "" } : void 0;
+  }
+  async upsertNote(change, marker, body) {
+    const full = `${marker}
+${body}`;
+    const mine = await this.findNote(change, marker);
+    if (mine?.body === full) return "unchanged";
+    if (mine) {
+      try {
+        await this.rest.send("PUT", `${this.repoPath}/pullrequests/${change}/comments/${mine.id}`, { content: { raw: full } });
+        return "updated";
+      } catch (e) {
+        if (!(e instanceof HostError && (e.status === 403 || e.status === 404))) throw e;
+      }
+    }
+    await this.rest.send("POST", `${this.repoPath}/pullrequests/${change}/comments`, { content: { raw: full } });
+    return "created";
+  }
+  mapPr(p) {
+    const sameRepo = !p.source.repository?.full_name || p.source.repository.full_name === p.destination.repository?.full_name;
+    return {
+      id: p.id,
+      title: p.title ?? "",
+      body: p.description ?? "",
+      author: p.author?.nickname ?? p.author?.display_name ?? "",
+      authorIsBot: p.author?.type === "app_user" || p.author?.type === "team",
+      labels: [],
+      sourceBranch: p.source.branch.name,
+      targetBranch: p.destination.branch.name,
+      headSha: p.source.commit.hash,
+      sameRepo,
+      state: p.state === "MERGED" ? "merged" : p.state === "OPEN" ? "open" : "closed",
+      url: p.links?.html?.href,
+      mergedAt: p.state === "MERGED" ? p.updated_on : void 0,
+      fetchRef: `refs/heads/${p.source.branch.name}`
+    };
+  }
+  async getChange(id) {
+    return this.mapPr(await this.rest.get(`${this.repoPath}/pullrequests/${id}`));
+  }
+  async listChanges(o) {
+    const q = [`state = "${o.state === "open" ? "OPEN" : "MERGED"}"`];
+    if (o.target) q.push(`destination.branch.name = "${o.target.replace(/"/g, "")}"`);
+    const max = o.max ?? 50;
+    const out = [];
+    let next = `${this.repoPath}/pullrequests?pagelen=50&sort=-updated_on&q=${encodeURIComponent(q.join(" AND "))}`;
+    for (let i = 0; next && out.length < max && i < this.rest.maxPages; i++) {
+      const d = await this.rest.get(next);
+      out.push(...d.values ?? []);
+      next = d.next;
+    }
+    return out.slice(0, max).map((p) => this.mapPr(p));
+  }
+  /** Bitbucket PR payloads carry 12-character hashes; statuses and reports need the full one. */
+  async fullSha(sha) {
+    if (/^[0-9a-f]{40}$/.test(sha)) return sha;
+    const known = this.fullShas.get(sha);
+    if (known) return known;
+    const c = await this.rest.get(`${this.repoPath}/commit/${sha}`);
+    this.fullShas.set(sha, c.hash);
+    return c.hash;
+  }
+  async commitStatuses(sha) {
+    const rows = await this.rest.pagesByNext(`${this.repoPath}/commit/${sha}/statuses?pagelen=100`);
+    const out = rows.map((r) => ({
+      context: r.name || r.key,
+      key: r.key,
+      state: r.state === "SUCCESSFUL" ? "success" : r.state === "FAILED" ? "failure" : r.state === "STOPPED" ? "canceled" : "pending",
+      description: r.description,
+      url: r.url,
+      kind: "status"
+    }));
+    if (this.ctx.pipelineId && sha === this.ctx.sha) {
+      try {
+        const steps = await this.rest.pagesByNext(
+          `${this.repoPath}/pipelines/${encodeURIComponent(this.ctx.pipelineId)}/steps/?pagelen=100`
+        );
+        for (const s of steps) {
+          if (!s.name) continue;
+          const st = s.state?.name;
+          const res = s.state?.result?.name;
+          out.push({
+            context: s.name,
+            state: st === "COMPLETED" ? res === "SUCCESSFUL" ? "success" : res === "STOPPED" ? "canceled" : "failure" : st === "NOT_RUN" || res === "NOT_RUN" ? "skipped" : "pending",
+            kind: "step"
+          });
+        }
+      } catch {
+      }
+    }
+    return out;
+  }
+  async publishReport(sha, r) {
+    const base = `${this.repoPath}/commit/${sha}/reports/${encodeURIComponent(r.id)}`;
+    await this.rest.send("PUT", base, {
+      title: r.title,
+      details: r.details.slice(0, 2e3),
+      report_type: "BUG",
+      reporter: "Mainfast",
+      result: r.result,
+      link: r.url,
+      data: r.data
+    });
+    for (let i = 0; i < r.annotations.length && i < 1e3; i += 100) {
+      const batch = r.annotations.slice(i, i + 100).map((a, j) => ({
+        external_id: `${r.id}-${i + j + 1}`,
+        annotation_type: "BUG",
+        summary: a.summary.slice(0, 450),
+        details: a.details?.slice(0, 2e3),
+        path: a.path,
+        line: a.line && a.line > 0 ? a.line : void 0,
+        severity: a.severity,
+        result: "FAILED"
+      }));
+      if (batch.length) await this.rest.send("POST", `${base}/annotations`, batch);
+    }
+    return true;
+  }
+  /** Branch restrictions on `branch` (merge checks, push and force rules). */
+  async branchRestrictions() {
+    return this.rest.pagesByNext(`${this.repoPath}/branch-restrictions?pagelen=100`);
+  }
+};
+var GitHubHost = class {
+  platform = "github";
+  gh;
+  me;
+  ctx;
+  constructor(ctx, token, opts = {}) {
+    this.ctx = ctx;
+    this.gh = new GitHub({ token, apiUrl: ctx.apiUrl, userAgent: opts.userAgent ?? "mainfast", fetch: opts.fetch });
+  }
+  get canWrite() {
+    return this.gh.hasToken;
+  }
+  canReport = false;
+  get base() {
+    return `/repos/${this.ctx.repo}`;
+  }
+  async defaultBranch() {
+    return this.ctx.defaultBranch ?? (await this.gh.get(this.base)).default_branch;
+  }
+  async setStatus(sha, s) {
+    await this.gh.request("POST", `${this.base}/statuses/${sha}`, { state: s.state, context: s.key, description: s.description.slice(0, 140), target_url: s.url });
+  }
+  whoami() {
+    this.me ??= this.gh.get("/user").then((u) => u?.login ?? "github-actions[bot]", () => "github-actions[bot]");
+    return this.me;
+  }
+  async findNote(change, marker) {
+    const me = (await this.whoami()).toLowerCase();
+    const rows = await this.gh.paginate(`${this.base}/issues/${change}/comments?per_page=100`);
+    const c = rows.find((x) => (x.body ?? "").startsWith(marker) && x.user?.login?.toLowerCase() === me);
+    return c ? { id: String(c.id), body: c.body ?? "" } : void 0;
+  }
+  async upsertNote(change, marker, body) {
+    const full = `${marker}
+${body}`;
+    const mine = await this.findNote(change, marker);
+    if (mine?.body === full) return "unchanged";
+    if (mine) {
+      await this.gh.request("PATCH", `${this.base}/issues/comments/${mine.id}`, { body: full });
+      return "updated";
+    }
+    await this.gh.request("POST", `${this.base}/issues/${change}/comments`, { body: full });
+    return "created";
+  }
+  map(p) {
+    return {
+      id: p.number,
+      title: p.title ?? "",
+      body: p.body ?? "",
+      author: p.user?.login ?? "",
+      authorIsBot: p.user?.type === "Bot",
+      labels: (p.labels ?? []).map((l) => l.name),
+      sourceBranch: p.head?.ref ?? "",
+      targetBranch: p.base?.ref ?? "",
+      headSha: p.head?.sha ?? "",
+      sameRepo: p.head?.repo?.full_name === p.base?.repo?.full_name,
+      state: p.merged_at ? "merged" : p.state === "open" ? "open" : "closed",
+      url: p.html_url,
+      mergedAt: p.merged_at ?? void 0,
+      fetchRef: `refs/pull/${p.number}/head`
+    };
+  }
+  async getChange(id) {
+    return this.map(await this.gh.get(`${this.base}/pulls/${id}`));
+  }
+  async listChanges(o) {
+    const q = new URLSearchParams({ state: o.state === "open" ? "open" : "closed", per_page: "100", sort: "updated", direction: "desc" });
+    if (o.target) q.set("base", o.target);
+    const rows = await this.gh.paginate(`${this.base}/pulls?${q}`);
+    return rows.map((p) => this.map(p)).filter((c) => o.state === "merged" ? c.state === "merged" : true).slice(0, o.max ?? 50);
+  }
+  async commitStatuses(sha) {
+    const out = [];
+    try {
+      const runs = await this.gh.paginate(`${this.base}/commits/${sha}/check-runs?per_page=100`, "check_runs");
+      for (const r of runs)
+        out.push({
+          context: r.name,
+          state: r.status !== "completed" ? "pending" : r.conclusion === "success" || r.conclusion === "neutral" ? "success" : r.conclusion === "skipped" ? "skipped" : r.conclusion === "cancelled" ? "canceled" : "failure",
+          url: r.html_url,
+          kind: "check-run"
+        });
+    } catch (e) {
+      if (!(e instanceof GitHubError)) throw e;
+    }
+    const st = await this.gh.get(`${this.base}/commits/${sha}/status`).catch(() => ({ statuses: [] }));
+    for (const s of st.statuses ?? []) out.push({ context: s.context, state: s.state === "success" ? "success" : s.state === "pending" ? "pending" : s.state === "error" ? "error" : "failure", description: s.description, url: s.target_url, kind: "status" });
+    return out;
+  }
+  async publishReport() {
+    return false;
+  }
+};
+function hostToken(platform, env = process.env) {
+  const names = {
+    github: ["GITHUB_TOKEN", "GH_TOKEN"],
+    gitlab: ["MAINFAST_GITLAB_TOKEN", "GITLAB_TOKEN", "GL_TOKEN"],
+    bitbucket: ["MAINFAST_BITBUCKET_TOKEN", "BITBUCKET_TOKEN"]
+  };
+  for (const name of names[platform]) {
+    const value = env[name];
+    if (value && value.trim()) return { name, value: value.trim() };
+  }
+  return void 0;
+}
+function hostFor(ctx, env = process.env, opts = {}) {
+  const token = hostToken(ctx.platform, env)?.value;
+  switch (ctx.platform) {
+    case "gitlab":
+      return new GitLabHost(ctx, token, opts);
+    case "bitbucket":
+      return new BitbucketHost(ctx, token, { ...opts, email: nonEmpty(env.MAINFAST_BITBUCKET_EMAIL), proxy: Boolean(env.BITBUCKET_BUILD_NUMBER) && env.MAINFAST_BITBUCKET_PROXY !== "off" });
+    case "github":
+      return new GitHubHost(ctx, token, opts);
+  }
+}
+
+// ../packages/shared/src/repo-file.ts
+var import_node_fs = require("node:fs");
+var import_node_path = require("node:path");
+var MAX_REPO_FILE_BYTES = 1024 * 1024;
+var UnsafeRepoPathError = class extends Error {
+};
+function lstatOrUndefined(path) {
+  try {
+    return (0, import_node_fs.lstatSync)(path);
+  } catch (e) {
+    if (e.code === "ENOENT" || e.code === "ENOTDIR") return void 0;
+    throw e;
+  }
+}
+function repoPathKind(root, rel) {
+  const clean = (0, import_node_path.normalize)(rel);
+  if ((0, import_node_path.isAbsolute)(rel) || clean === ".." || clean.startsWith(`..${import_node_path.sep}`)) throw new UnsafeRepoPathError(`refusing a path outside the repository: ${rel}`);
+  let cur = root;
+  let kind = "directory";
+  for (const part of clean.split(import_node_path.sep).filter((p) => p && p !== ".")) {
+    cur = (0, import_node_path.join)(cur, part);
+    const st = lstatOrUndefined(cur);
+    if (!st) return void 0;
+    if (st.isSymbolicLink()) throw new UnsafeRepoPathError(`refusing to follow a symlink: ${rel}`);
+    kind = st.isFile() ? "file" : st.isDirectory() ? "directory" : "other";
+  }
+  return kind;
+}
+function readRepoFile(root, rel, maxBytes = MAX_REPO_FILE_BYTES) {
+  const kind = repoPathKind(root, rel);
+  if (kind === void 0) return void 0;
+  if (kind !== "file") throw new UnsafeRepoPathError(`not a regular file: ${rel}`);
+  const fd = (0, import_node_fs.openSync)((0, import_node_path.join)(root, rel), import_node_fs.constants.O_RDONLY | import_node_fs.constants.O_NOFOLLOW);
+  try {
+    if ((0, import_node_fs.fstatSync)(fd).size > maxBytes) throw new UnsafeRepoPathError(`too large to read (over ${maxBytes} bytes): ${rel}`);
+    return (0, import_node_fs.readFileSync)(fd, "utf8");
+  } finally {
+    (0, import_node_fs.closeSync)(fd);
+  }
+}
+
 // src/common.ts
 var import_node_child_process = require("node:child_process");
 
 // package.json
 var package_default = {
   name: "mainfast",
-  version: "0.3.1",
+  version: "0.4.0",
   description: "Set up and run Mainfast, GitHub checks that stop merges from silently breaking main. CLI and MCP server.",
   keywords: [
     "github-actions",
@@ -14670,6 +15541,43 @@ function githubRepo(root) {
   const m = url && /github\.com[:/]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(url);
   return m ? `${m[1]}/${m[2]}` : void 0;
 }
+var HOST_PLATFORMS = ["github", "gitlab", "bitbucket"];
+function originHost(root, env = process.env) {
+  const url = git(root, ["remote", "get-url", "origin"]);
+  if (!url) return void 0;
+  const m = /^(?:https?:\/\/(?:[^@/]+@)?|ssh:\/\/(?:[^@/]+@)?|[^@/]+@)([^/:]+)(?::\d+)?[:/](.+?)(?:\.git)?\/?$/.exec(url);
+  if (!m) return void 0;
+  const host = m[1].toLowerCase();
+  const repo = m[2].replace(/^\/+/, "");
+  if (host === "github.com") return { platform: "github", repo, server: "https://github.com" };
+  if (host === "bitbucket.org") return { platform: "bitbucket", repo, server: "https://bitbucket.org" };
+  if (host === "gitlab.com") return { platform: "gitlab", repo, server: "https://gitlab.com" };
+  const configured = env.MAINFAST_GITLAB_URL?.trim();
+  if (configured) {
+    let u;
+    try {
+      u = new URL(configured);
+    } catch {
+      throw new CliError(`MAINFAST_GITLAB_URL is not a URL: ${configured}`);
+    }
+    if (u.protocol !== "https:") throw new CliError("MAINFAST_GITLAB_URL must be https");
+    const port = /^(?:https?:\/\/[^/]*?|ssh:\/\/[^/]*?):(\d+)\//.exec(url)?.[1];
+    const sameHost = u.hostname.toLowerCase() === host && (!/^https?:/.test(url) || (port ?? "") === u.port);
+    if (sameHost) return { platform: "gitlab", repo, server: u.origin };
+  }
+  return void 0;
+}
+function platformFor(root, given) {
+  if (given) {
+    if (!HOST_PLATFORMS.includes(given)) throw new CliError(`--platform: expected github, gitlab or bitbucket, got ${given}`);
+    return given;
+  }
+  const o = originHost(root);
+  if (o) return o.platform;
+  if (git(root, ["ls-files", ".gitlab-ci.yml"])) return "gitlab";
+  if (git(root, ["ls-files", "bitbucket-pipelines.yml"])) return "bitbucket";
+  return "github";
+}
 function safeRef(name, value) {
   if (!/^[\w./~^@{}+-]+$/.test(value) || value.startsWith("-")) throw new CliError(`${name}: not a valid git ref: ${value}`);
   return value;
@@ -14690,20 +15598,226 @@ function githubToken(env = process.env) {
 }
 function redact(text, env = process.env) {
   let out = text;
-  for (const name of ["GITHUB_TOKEN", "GH_TOKEN"]) {
+  for (const name of ["GITHUB_TOKEN", "GH_TOKEN", "MAINFAST_GITLAB_TOKEN", "GITLAB_TOKEN", "GL_TOKEN", "MAINFAST_BITBUCKET_TOKEN", "BITBUCKET_TOKEN", "CI_JOB_TOKEN"]) {
     const value = env[name];
-    if (value) out = out.split(value).join("[token]");
+    if (value && value.length >= 8) out = out.split(value).join("[token]");
   }
   return out;
 }
 
-// src/products.ts
-var import_node_child_process6 = require("node:child_process");
-
-// ../evidence/src/cli.ts
-var import_node_fs3 = require("node:fs");
-var import_node_path3 = require("node:path");
-var import_node_util = require("node:util");
+// ../owners/src/codeowners.ts
+var DIALECTS = ["github", "gitlab", "bitbucket"];
+var HOST_NAME = { github: "GitHub", gitlab: "GitLab", bitbucket: "Bitbucket" };
+var LOCATIONS = {
+  github: [".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"],
+  gitlab: ["CODEOWNERS", "docs/CODEOWNERS", ".gitlab/CODEOWNERS"],
+  bitbucket: [".bitbucket/CODEOWNERS"]
+};
+var CODEOWNERS_LOCATIONS = LOCATIONS.github;
+var MAX_CODEOWNERS_BYTES = 3 * 1024 * 1024;
+var escapeRe = (s) => s.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+function patternToRegExp(pattern, dialect = "github") {
+  let p = pattern;
+  const trailingSlash = p.endsWith("/");
+  if (trailingSlash) p = p.slice(0, -1);
+  const anchored = dialect === "gitlab" ? p.startsWith("/") : p.startsWith("/") || p.includes("/");
+  if (p.startsWith("/")) p = p.slice(1);
+  const oneLevel = dialect === "gitlab" && /(^|\/)\*\*$/.test(p);
+  if (oneLevel) p = p.slice(0, -2) + "*";
+  const directOnly = /(^|\/)\*$/.test(p) && !p.endsWith("**");
+  let re = "";
+  for (let i = 0; i < p.length; i++) {
+    const c = p[i];
+    if (c === "*" && p[i + 1] === "*") {
+      if (p[i + 2] === "/") {
+        re += "(?:.*/)?";
+        i += 2;
+      } else {
+        re += ".*";
+        i += 1;
+      }
+    } else if (c === "*") re += "[^/]*";
+    else if (c === "?") re += "[^/]";
+    else if (c === "[" && dialect === "gitlab" && p.indexOf("]", i + 2) > i) {
+      const end = p.indexOf("]", i + 2);
+      const body = p.slice(i + 1, end);
+      re += `[${body.startsWith("!") ? "^" + body.slice(1).replace(/[\\\]]/g, "\\$&") : body.replace(/[\\\]]/g, "\\$&")}]`;
+      i = end;
+    } else if (c === "\\" && p[i + 1] && dialect !== "bitbucket") re += escapeRe(p[++i]);
+    else re += escapeRe(c);
+  }
+  const prefix = anchored ? "^" : "^(?:.*/)?";
+  const suffix = directOnly ? "" : trailingSlash ? "/.*" : "(?:/.*)?";
+  return new RegExp(`${prefix}${re}${suffix}$`);
+}
+var GITLAB_ROLES = /* @__PURE__ */ new Set(["developer", "developers", "maintainer", "maintainers", "owner", "owners"]);
+var BB_STRATEGY = /:(all|random(\(\d+\))?|least_busy(\(\d+\))?)$/;
+function parseOwner(raw, dialect = "github") {
+  if (dialect === "gitlab") {
+    const role = raw.match(/^@@([A-Za-z]+)$/);
+    if (role) return GITLAB_ROLES.has(role[1].toLowerCase()) ? { kind: "role", raw, role: role[1].toLowerCase().replace(/s$/, "") } : void 0;
+    const group = raw.match(/^@([A-Za-z0-9_.][A-Za-z0-9_.-]*(?:\/[A-Za-z0-9_.][A-Za-z0-9_.-]*)+)$/);
+    if (group) return { kind: "group", raw, path: group[1] };
+    const user = raw.match(/^@([A-Za-z0-9_.][A-Za-z0-9_.-]*)$/);
+    if (user) return { kind: "user", raw, login: user[1] };
+  } else if (dialect === "bitbucket") {
+    const bare = raw.replace(BB_STRATEGY, "");
+    const team = bare.match(/^@([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/);
+    if (team) return { kind: "team", raw, org: team[1], slug: team[2].toLowerCase() };
+    const user = bare.match(/^@([A-Za-z0-9_.-]+)$/);
+    if (user && bare === raw) return { kind: "user", raw, login: user[1] };
+    if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(bare) && bare === raw) return { kind: "email", raw, email: raw };
+    return void 0;
+  } else {
+    const team = raw.match(/^@([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)$/);
+    if (team) return { kind: "team", raw, org: team[1], slug: team[2].toLowerCase() };
+    const user = raw.match(/^@([A-Za-z0-9][A-Za-z0-9-]*(?:\[bot\])?)$/);
+    if (user) return { kind: "user", raw, login: user[1] };
+  }
+  if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(raw)) return { kind: "email", raw, email: raw };
+  return void 0;
+}
+var OWNER_FORMS = {
+  github: "@user, @org/team or an email",
+  gitlab: "@user, @group, @group/subgroup, @@developer, @@maintainer, @@owner or an email",
+  bitbucket: "@user, @workspace/group, @teams/name (each optionally with :all, :random(n) or :least_busy(n)) or an email"
+};
+function tokens(line, escapes) {
+  const out = [];
+  let cur = "";
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (escapes && c === "\\" && i + 1 < line.length) {
+      cur += c + line[++i];
+      continue;
+    }
+    if (c === "#" && (cur === "" || /\s/.test(line[i - 1] ?? " "))) {
+      if (cur) out.push(cur);
+      return { toks: out, comment: line.slice(i + 1) };
+    }
+    if (/\s/.test(c)) {
+      if (cur) out.push(cur);
+      cur = "";
+    } else cur += c;
+  }
+  if (cur) out.push(cur);
+  return { toks: out };
+}
+var SECTION = /^(\^)?\[([^\]]+)\](?:\[(\d+)\])?(.*)$/;
+function parseCodeowners(text, path, dialect = "github") {
+  const file = path ?? LOCATIONS[dialect][0];
+  const rules = [];
+  const problems = [];
+  const sections = [];
+  const byName = /* @__PURE__ */ new Map();
+  let section;
+  const host = HOST_NAME[dialect];
+  text.split(/\r?\n/).forEach((source, i) => {
+    const line = i + 1;
+    const trimmed = source.trim();
+    if (!trimmed || trimmed.startsWith("#")) return;
+    const head = dialect === "gitlab" ? SECTION.exec(trimmed) : void 0;
+    if (head) {
+      const name = head[2].trim();
+      const key2 = name.toLowerCase();
+      const defaults = [];
+      for (const raw of tokens(head[4] ?? "", true).toks) {
+        const o = parseOwner(raw, dialect);
+        if (o) defaults.push(o);
+        else problems.push({ line, source, message: `\`${raw}\` is not a valid owner (${OWNER_FORMS[dialect]})` });
+      }
+      const existing = byName.get(key2);
+      if (existing) {
+        existing.optional &&= !head[1];
+        if (head[3]) existing.approvals = Number(head[3]);
+        if (defaults.length) existing.defaults = defaults;
+        section = existing;
+      } else {
+        section = { name, optional: Boolean(head[1]), approvals: head[3] ? Number(head[3]) : void 0, defaults, line };
+        byName.set(key2, section);
+        sections.push(section);
+      }
+      return;
+    }
+    const { toks, comment } = tokens(source, dialect !== "bitbucket");
+    if (!toks.length) return;
+    let [pattern, ...ownerToks] = toks;
+    if (dialect !== "gitlab" && (/^\[[^\]]+\]/.test(pattern) || /^\^\[/.test(pattern))) {
+      problems.push({ line, source, message: `GitLab-style [Section] headers are not supported by ${host}; the line is ignored` });
+      return;
+    }
+    let exclude = false;
+    if (pattern.startsWith("!")) {
+      if (dialect !== "gitlab") {
+        problems.push({ line, source, message: `negation (!) is not supported in CODEOWNERS; ${host} skips this line` });
+        return;
+      }
+      exclude = true;
+      pattern = pattern.slice(1);
+    }
+    if (dialect !== "gitlab" && /(^|[^\\])\[/.test(pattern)) {
+      problems.push({ line, source, message: `character ranges ([ ]) are not supported in CODEOWNERS; ${host} skips this line` });
+      return;
+    }
+    if (dialect === "gitlab" && comment !== void 0) {
+      const inComment = tokens(comment, true).toks.filter((t) => parseOwner(t, dialect));
+      if (inComment.length) {
+        problems.push({ line, source, message: `GitLab has no inline comments: ${inComment.map((t) => `\`${t}\``).join(", ")} after \`#\` still count as owners` });
+        ownerToks = [...ownerToks, ...inComment];
+      }
+    }
+    const owners2 = [];
+    for (const raw of ownerToks) {
+      const o = parseOwner(raw, dialect);
+      if (o) owners2.push(o);
+      else problems.push({ line, source, message: `\`${raw}\` is not a valid owner (${OWNER_FORMS[dialect]})` });
+    }
+    if (dialect === "gitlab" && !exclude && !owners2.length && !ownerToks.length) {
+      if (section?.defaults.length) owners2.push(...section.defaults);
+      else {
+        problems.push({ line, source, message: `\`${pattern}\` has no owners${section ? ` and section [${section.name}] has no default owners` : ""}; GitLab needs at least one owner per entry` });
+        return;
+      }
+    }
+    rules.push({ line, source: source.trim(), pattern, owners: exclude ? [] : owners2, regex: patternToRegExp(pattern, dialect), section: dialect === "gitlab" ? section : void 0, exclude: exclude || void 0 });
+  });
+  return { path: file, dialect, rules, problems, sections };
+}
+function rulesFor(co, file) {
+  if (co.dialect !== "gitlab") {
+    for (let i = co.rules.length - 1; i >= 0; i--) if (co.rules[i].regex.test(file)) return [co.rules[i]];
+    return [];
+  }
+  const bySection = /* @__PURE__ */ new Map();
+  for (const r of co.rules) if (r.regex.test(file)) bySection.set(r.section, [...bySection.get(r.section) ?? [], r]);
+  const out = [];
+  for (const matches of bySection.values()) {
+    if (matches.some((r) => r.exclude)) continue;
+    out.push(matches[matches.length - 1]);
+  }
+  return out;
+}
+function matchesFor(co, file) {
+  const matched = co.rules.filter((r) => r.regex.test(file));
+  if (co.dialect !== "gitlab") return { matched, deciding: matched.length ? [matched[matched.length - 1]] : [] };
+  const bySection = /* @__PURE__ */ new Map();
+  for (const r of matched) bySection.set(r.section, [...bySection.get(r.section) ?? [], r]);
+  const deciding = [];
+  for (const rs of bySection.values()) {
+    const ex = rs.find((r) => r.exclude);
+    deciding.push(ex ?? rs[rs.length - 1]);
+  }
+  return { matched, deciding };
+}
+function teamsYamlNames(text) {
+  if (text === void 0) return void 0;
+  const names = /* @__PURE__ */ new Set();
+  for (const l of text.split(/\r?\n/)) {
+    const m = /^([A-Za-z0-9_.-]+)\s*:/.exec(l);
+    if (m) names.add(m[1].toLowerCase());
+  }
+  return names;
+}
 
 // ../packages/shared/src/config.ts
 var import_yaml = __toESM(require_dist(), 1);
@@ -14918,167 +16032,1144 @@ async function resolveConfig(text, fetcher, source = SUITE.configFile) {
   return { doc: mergeConfigDocs(parent, doc), extendedFrom: ref.raw };
 }
 
-// ../evidence/src/config.ts
-var import_yaml2 = __toESM(require_dist(), 1);
+// ../owners/package.json
+var package_default2 = {
+  name: "@mainfast/owners",
+  version: "0.1.0",
+  private: true,
+  description: "Mainfast Owners: CODEOWNERS drift check.",
+  license: "FSL-1.1-ALv2",
+  author: "Mainfast authors",
+  type: "module",
+  engines: {
+    node: ">=20"
+  },
+  bin: {
+    "mainfast-owners": "dist/cli.cjs"
+  },
+  main: "dist/lib.cjs",
+  files: [
+    "dist",
+    "action.yml",
+    "README.md",
+    "LICENSE"
+  ],
+  scripts: {
+    typecheck: "tsc --noEmit -p .",
+    test: "vitest run",
+    build: "node build.mjs",
+    all: "npm run typecheck && npm test && npm run build"
+  },
+  dependencies: {
+    "@mainfast/shared": "0.1.0",
+    yaml: "^2.9.1"
+  },
+  homepage: "https://github.com/mainfast/mainfast/tree/main/owners#readme",
+  bugs: {
+    url: "https://github.com/mainfast/mainfast/issues"
+  },
+  repository: {
+    type: "git",
+    url: "git+https://github.com/mainfast/mainfast.git",
+    directory: "owners"
+  }
+};
 
-// ../packages/shared/src/github.ts
-var DEFAULT_API_URL = "https://api.github.com";
-var GITHUB_API_VERSION = "2022-11-28";
-var GitHubError = class extends Error {
-  method;
-  path;
-  status;
-  body;
-  constructor(method, path, status, body) {
-    super(`GitHub ${method} ${path} -> ${status}: ${errorText(body)}`);
-    this.method = method;
-    this.path = path;
-    this.status = status;
-    this.body = body;
-  }
+// ../owners/src/brand.ts
+var P = product("owners");
+var BRAND = SUITE.name;
+var PRODUCT = P.productName;
+var TOOL_ID = P.slug;
+var CLI_NAME = P.cliName;
+var VERSION2 = package_default2.version;
+var GITHUB_ORG = SUITE.githubOrg;
+var GITHUB_REPO = SUITE.githubRepo;
+var HOMEPAGE_URL = SUITE.homepageUrl;
+var DOCS_URL = P.docsUrl;
+var ACTION_REF = P.actionRef;
+var CONFIG_FILE = SUITE.configFile;
+var CONFIG_FILE_ALT = SUITE.configFileAlt;
+var CONFIG_SECTION = P.configSection;
+var COMMENT_MARKER = P.commentMarker;
+var USER_AGENT = `${P.cliName}/${VERSION2}`;
+
+// ../owners/src/config.ts
+var KNOWN_KEYS = ["enabled", "dormantDays", "maxSearches", "ignore", "skipOwners", "requireOwners", "expandTeams", "failOn"];
+var DEFAULT_CONFIG = {
+  dormantDays: 180,
+  maxSearches: 100,
+  ignore: [],
+  skipOwners: [],
+  requireOwners: true,
+  expandTeams: false,
+  failOn: "error"
 };
-function errorText(body) {
-  try {
-    const m = JSON.parse(body).message;
-    if (typeof m === "string" && m) return m;
-  } catch {
-  }
-  return body.slice(0, 300);
+function level(key2, v) {
+  const s = String(v);
+  if (!["error", "warning", "never"].includes(s)) throw new Error(`${key2}: expected error, warning or never`);
+  return s;
 }
-var enc = encodeURIComponent;
-var encPath = (p) => p.split("/").map(enc).join("/");
-var GitHub = class {
-  apiUrl;
-  opts;
-  fetchImpl;
-  maxPages;
-  constructor(opts) {
-    this.opts = opts;
-    this.apiUrl = (opts.apiUrl || DEFAULT_API_URL).replace(/\/+$/, "");
-    this.fetchImpl = opts.fetch ?? ((url, init) => fetch(url, init));
-    this.maxPages = opts.maxPages ?? 10;
+function wholeNumber(key2, v, min, max) {
+  const n2 = Number(v);
+  if (v === "" || v === null || typeof v === "boolean" || !Number.isInteger(n2) || n2 < min || n2 > max) throw new Error(`${key2}: expected a whole number ${min}..${max}`);
+  return n2;
+}
+function fromSection(raw) {
+  const cfg = { ...DEFAULT_CONFIG };
+  const strs = (k) => {
+    const v = raw[k];
+    if (v === void 0) return void 0;
+    if (!Array.isArray(v)) throw new Error(`${CONFIG_SECTION}.${k}: expected a list`);
+    return v.map(String);
+  };
+  const bool = (k) => {
+    const v = raw[k];
+    if (v === void 0) return void 0;
+    if (typeof v !== "boolean") throw new Error(`${CONFIG_SECTION}.${k}: expected true or false`);
+    return v;
+  };
+  if (raw.dormantDays !== void 0) cfg.dormantDays = wholeNumber(`${CONFIG_SECTION}.dormantDays`, raw.dormantDays, 0, 3650);
+  if (raw.maxSearches !== void 0) cfg.maxSearches = wholeNumber(`${CONFIG_SECTION}.maxSearches`, raw.maxSearches, 1, 1e3);
+  cfg.ignore = strs("ignore") ?? cfg.ignore;
+  cfg.skipOwners = strs("skipOwners") ?? cfg.skipOwners;
+  cfg.requireOwners = bool("requireOwners") ?? cfg.requireOwners;
+  cfg.expandTeams = bool("expandTeams") ?? cfg.expandTeams;
+  if (raw.failOn !== void 0) cfg.failOn = level(`${CONFIG_SECTION}.failOn`, raw.failOn);
+  return cfg;
+}
+function parseConfig(text) {
+  if (!text) return { ...DEFAULT_CONFIG };
+  return fromSection(loadSection(text, CONFIG_SECTION, { known: KNOWN_KEYS }));
+}
+function configFromDoc(doc) {
+  return fromSection(getSection(doc, CONFIG_SECTION, { known: KNOWN_KEYS }));
+}
+function reaches(findings, lvl) {
+  if (lvl === "never") return false;
+  return lvl === "warning" ? findings.length > 0 : findings.some((f) => f.severity === "error");
+}
+
+// ../packages/shared/src/glob.ts
+var cache = /* @__PURE__ */ new Map();
+function escapeRe2(s) {
+  return s.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+}
+function globToRegExp(pattern) {
+  const hit = cache.get(pattern);
+  if (hit) return hit;
+  let p = pattern.trim();
+  let anchored = false;
+  if (p.startsWith("/")) {
+    anchored = true;
+    p = p.slice(1);
   }
-  /** True when requests carry a token. */
-  get hasToken() {
-    return Boolean(this.opts.token);
+  if (p.endsWith("/")) p += "**";
+  if (!anchored && !p.includes("/")) p = "**/" + p;
+  let re = "";
+  for (let i = 0; i < p.length; i++) {
+    const c = p[i];
+    if (c === "*") {
+      if (p[i + 1] === "*") {
+        const slashAfter = p[i + 2] === "/";
+        re += slashAfter ? "(?:.*/)?" : ".*";
+        i += slashAfter ? 2 : 1;
+      } else re += "[^/]*";
+    } else if (c === "?") re += "[^/]";
+    else if (c === "{") {
+      const end = p.indexOf("}", i);
+      if (end > i) {
+        re += "(?:" + p.slice(i + 1, end).split(",").map(escapeRe2).join("|") + ")";
+        i = end;
+      } else re += "\\{";
+    } else re += escapeRe2(c);
   }
-  async request(method, path, body, extraHeaders = {}) {
-    const url = path.startsWith("http") ? path : `${this.apiUrl}${path}`;
-    const headers = {
-      accept: "application/vnd.github+json",
-      "x-github-api-version": GITHUB_API_VERSION,
-      "user-agent": this.opts.userAgent
-    };
-    if (this.opts.token) headers.authorization = `Bearer ${this.opts.token}`;
-    if (body !== void 0) headers["content-type"] = "application/json";
-    Object.assign(headers, extraHeaders);
-    const res = await this.fetchImpl(url, {
-      method,
-      headers,
-      body: body === void 0 ? void 0 : JSON.stringify(body)
-    });
-    const text = await res.text();
-    const shortPath = url.startsWith(this.apiUrl) ? url.slice(this.apiUrl.length) : path;
-    if (!res.ok) throw new GitHubError(method, shortPath, res.status, text);
-    const data = text ? JSON.parse(text) : void 0;
-    return { status: res.status, data, headers: res.headers };
-  }
-  async get(path) {
-    return (await this.request("GET", path)).data;
-  }
-  /** GET that maps 404 to undefined instead of throwing. */
-  async getOptional(path) {
-    try {
-      return await this.get(path);
-    } catch (e) {
-      if (e instanceof GitHubError && e.status === 404) return void 0;
-      throw e;
-    }
-  }
-  /** True on 2xx (including 204), false on 404; anything else throws. */
-  async exists(path) {
-    try {
-      await this.request("GET", path);
-      return true;
-    } catch (e) {
-      if (e instanceof GitHubError && e.status === 404) return false;
-      throw e;
-    }
-  }
-  /**
-   * Follows `Link: rel="next"` headers. `key` picks the array out of wrapped
-   * responses such as `{ total_count, check_runs: [...] }`.
-   */
-  async paginate(path, key2) {
-    const out = [];
-    let next = path;
-    for (let page = 0; next && page < this.maxPages; page++) {
-      const res = await this.request("GET", next);
-      const items = key2 ? res.data[key2] : res.data;
-      if (Array.isArray(items)) out.push(...items);
-      next = parseNextLink(res.headers.get("link"));
-    }
-    return out;
-  }
-  /**
-   * A text file from the contents API at `ref` (default branch when omitted), or undefined
-   * when the file, the ref or the repository does not exist (404).
-   */
-  async getFileText(owner, repo, path, ref) {
-    const q = ref ? `?ref=${enc(ref)}` : "";
-    const d = await this.getOptional(
-      `/repos/${enc(owner)}/${enc(repo)}/contents/${encPath(path)}${q}`
-    );
-    if (!d || d.type !== "file" || typeof d.content !== "string") return void 0;
-    return d.encoding === "base64" ? Buffer.from(d.content, "base64").toString("utf8") : d.content;
-  }
+  const rx = new RegExp(`^${re}(?:/.*)?$`);
+  cache.set(pattern, rx);
+  return rx;
+}
+function matchesAny(path, globs) {
+  return globs.some((g) => globToRegExp(g).test(path));
+}
+
+// ../owners/src/audit.ts
+var plural = (n2, noun) => `${n2} ${noun}${n2 === 1 ? "" : "s"}`;
+var FIXES = {
+  "unowned-files": "Add a CODEOWNERS line for these paths (see the suggested lines), or list them under `owners.ignore`.",
+  "owned-after-merge": "Nothing to do: the CODEOWNERS line in this PR covers these paths once merged. Until then GitHub requests no code owner review for them.",
+  "unknown-user": "The account was deleted or renamed: put the current login or a team in its place.",
+  "owner-left-org": "Remove the owner or replace them with a current member or team.",
+  "owner-no-write": "Give the owner write access (directly or through a team), or replace them; GitHub skips owners without write.",
+  "team-not-found": "Fix the slug (as in the team URL, `@org/team-slug`) or create the team.",
+  "team-no-write": "Give the team Write on this repository (Settings \u2192 Collaborators and teams), or use another team.",
+  "team-wrong-org": "Use a team of the organization that owns this repository.",
+  "rule-without-valid-owner": "Add at least one owner with write access to the line, or delete the line if the paths should be unowned.",
+  "github-error": "Fix the line as GitHub suggests; the CODEOWNERS file view on GitHub shows the same error.",
+  "invalid-line": "Rewrite the line without `!`, `[ ]` or `[Section]`; owners are @user, @org/team or an email.",
+  "too-large": "Shrink the file below 3 MB (broader patterns, fewer lines).",
+  "no-codeowners": "Add `.github/CODEOWNERS` with a catch-all line such as `* @org/maintainers`.",
+  "pattern-matches-nothing": "The path was moved or deleted: update the pattern or delete the line.",
+  "shadowed-rule": "The last matching line wins: move the broad line above the specific ones, or delete it.",
+  "dormant-owner": "Confirm they still own this code, or hand the paths to an active owner.",
+  "dormant-team": "Confirm the team still owns this code, or hand the paths to an active team.",
+  "email-owner": "Use the @login instead; an email only works when it is a verified email of an account with write access."
 };
-function parseNextLink(link) {
-  if (!link) return void 0;
-  for (const part of link.split(",")) {
-    const m = part.match(/<([^>]+)>\s*;\s*rel="next"/);
-    if (m) return m[1];
+var WRITE = ["admin", "maintain", "write"];
+var DAY = 864e5;
+var key = (o) => (typeof o === "string" ? o : o.raw).toLowerCase();
+function dirsOf(paths, depth = 2) {
+  const m = /* @__PURE__ */ new Map();
+  for (const p of paths) {
+    const parts = p.split("/");
+    const k = parts.length > depth ? `${parts.slice(0, depth).join("/")}/` : parts.length > 1 ? `${parts.slice(0, -1).join("/")}/` : p;
+    m.set(k, (m.get(k) ?? 0) + 1);
+  }
+  return [...m].sort((a, b) => b[1] - a[1]);
+}
+var OwnerChecker = class {
+  constructor(api, skip, publicMode = false) {
+    this.api = api;
+    this.skip = skip;
+    this.publicMode = publicMode;
+  }
+  api;
+  skip;
+  publicMode;
+  statuses = /* @__PURE__ */ new Map();
+  usersUnchecked = 0;
+  teamsUnchecked = 0;
+  permUnknown = 0;
+  publicOnly = 0;
+  async checkAll(owners2) {
+    for (const o of owners2) if (!this.skip.has(key(o)) && !this.statuses.has(key(o))) this.statuses.set(key(o), await this.check(o));
+  }
+  async check(o) {
+    const api = this.api;
+    const st = { owner: o.raw, kind: o.kind, valid: true, verified: true, problems: [] };
+    const bad2 = (code, p) => {
+      st.valid = false;
+      st.code = code;
+      st.problems.push(p);
+    };
+    if (o.kind === "email") {
+      st.verified = false;
+      st.code = "email-owner";
+      st.problems.push("email owners cannot be checked through the API");
+      return st;
+    }
+    if (this.publicMode) {
+      if (o.kind === "user" && !await api.userExists(o.login)) {
+        bad2("unknown-user", "account does not exist (deleted or renamed)");
+        return st;
+      }
+      if (o.kind === "team" && o.org.toLowerCase() !== api.owner.toLowerCase()) {
+        bad2("team-wrong-org", `team belongs to ${o.org}, but code-owner teams must be in ${api.owner}`);
+        return st;
+      }
+      this.publicOnly++;
+      st.verified = false;
+      return st;
+    }
+    const org = await api.orgChecks();
+    if (o.kind === "user") {
+      if (!await api.userExists(o.login)) {
+        bad2("unknown-user", "account does not exist (deleted or renamed)");
+        return st;
+      }
+      const perm2 = await api.userPermission(o.login);
+      if (perm2 === "unknown") {
+        this.permUnknown++;
+        st.verified = false;
+        return st;
+      }
+      const member = org === "enabled" ? await api.isOrgMember(o.login) : void 0;
+      if (org === "needs-token" || org === "refused") this.usersUnchecked++;
+      if (!WRITE.includes(perm2)) {
+        if (member === false) bad2("owner-left-org", `no longer in the ${api.owner} org and has ${perm2} access`);
+        else if (perm2 === "none") bad2("owner-no-write", `has no access to ${api.owner}/${api.repo}${org === "enabled" ? "" : " (removed, or left the org)"}; code owners need write`);
+        else bad2("owner-no-write", `has ${perm2} access; code owners need write`);
+      } else if (member === false) st.problems.push(`not an ${api.owner} org member (outside collaborator with ${perm2})`);
+      return st;
+    }
+    if (o.kind !== "team") {
+      st.verified = false;
+      return st;
+    }
+    if (org === "not-org" || o.org.toLowerCase() !== api.owner.toLowerCase()) {
+      bad2("team-wrong-org", `team belongs to ${o.org}, but code-owner teams must be in ${api.owner}${org === "not-org" ? " (and this repository is not owned by an organization)" : ""}`);
+      return st;
+    }
+    if (org !== "enabled") {
+      this.teamsUnchecked++;
+      st.verified = false;
+      return st;
+    }
+    if (!await api.teamExists(o.slug)) {
+      bad2("team-not-found", "team does not exist");
+      return st;
+    }
+    const perm = await api.teamPermission(o.slug);
+    if (!WRITE.includes(perm)) bad2("team-no-write", `team has ${perm} access to ${api.owner}/${api.repo}; code-owner teams need write`);
+    return st;
+  }
+  effective = (o) => this.skip.has(key(o)) || this.statuses.get(key(o))?.valid !== false;
+};
+function ownerFindings(co, statuses, scope) {
+  const out = [];
+  for (const st of statuses) {
+    const lines = co.rules.filter((r) => r.owners.some((o) => key(o) === key(st.owner))).map((r) => r.line);
+    if (!lines.length) continue;
+    const where = `${co.path} line${lines.length > 1 ? "s" : ""} ${lines.join(", ")}`;
+    if (!st.valid || st.code === "email-owner")
+      out.push({
+        code: st.code,
+        severity: st.valid ? "warning" : "error",
+        scope,
+        owner: st.owner,
+        line: lines[0],
+        message: `\`${st.owner}\` (${where}): ${st.problems.join("; ")}`
+      });
+  }
+  return out;
+}
+function syntaxFindings(co, file, scope) {
+  const out = [];
+  if (co.dialect === "github" && (file.size ?? Buffer.byteLength(file.text)) > MAX_CODEOWNERS_BYTES)
+    out.push({ code: "too-large", severity: "error", scope, message: `\`${co.path}\` is over 3 MB; GitHub ignores it entirely` });
+  for (const p of co.problems) out.push({ code: "invalid-line", severity: "error", scope, line: p.line, message: `\`${co.path}\` line ${p.line}: ${p.message}` });
+  return out;
+}
+async function githubErrorFindings(api, ref, scope, notes) {
+  const errors2 = await api.codeownersErrors(ref);
+  if (!errors2) {
+    notes.push(`GitHub's own CODEOWNERS check (GET /codeowners/errors) was refused (403); its findings are missing.`);
+    return [];
+  }
+  return errors2.map((e) => ({
+    code: "github-error",
+    severity: "error",
+    scope,
+    line: e.line,
+    message: `GitHub: \`${e.path}\` line ${e.line}: ${e.kind}${e.source ? ` in \`${e.source.trim()}\`` : ""}`,
+    hint: e.suggestion ? `GitHub suggests: ${e.suggestion}` : void 0
+  }));
+}
+function ruleWithoutOwnerFindings(co, rules, checker, scope) {
+  return rules.filter((r) => r.owners.length && !r.owners.some(checker.effective)).map((r) => ({
+    code: "rule-without-valid-owner",
+    severity: "error",
+    scope,
+    line: r.line,
+    message: `\`${co.path}\` line ${r.line} \`${r.pattern}\`: none of ${r.owners.map((o) => `\`${o.raw}\``).join(", ")} can review, so these paths are effectively unowned`
+  }));
+}
+function hygieneFindings(co, files, scope) {
+  const out = [];
+  const winners = /* @__PURE__ */ new Set();
+  const matched = /* @__PURE__ */ new Set();
+  for (const f of files) {
+    const m = matchesFor(co, f);
+    for (const r of m.matched) matched.add(r);
+    for (const r of m.deciding) winners.add(r);
+  }
+  for (const r of co.rules) {
+    if (!matched.has(r))
+      out.push({ code: "pattern-matches-nothing", severity: "warning", scope, line: r.line, message: `\`${co.path}\` line ${r.line} \`${r.pattern}\` matches no file in the repository` });
+    else if (!winners.has(r)) {
+      const dup = co.rules.find((x) => x !== r && x.line > r.line && x.pattern === r.pattern && x.section === r.section);
+      out.push({
+        code: "shadowed-rule",
+        severity: "warning",
+        scope,
+        line: r.line,
+        message: `\`${co.path}\` line ${r.line} \`${r.pattern}\` never applies: every file it matches is claimed by a later line${co.dialect === "gitlab" ? r.section ? ` in section [${r.section.name}]` : " before the first section" : ""}${dup ? ` (the same pattern repeats on line ${dup.line})` : ""}`
+      });
+    }
+  }
+  return out;
+}
+var ownersIn = (rules) => rules.flatMap((r) => r.owners);
+function orgNote(org, checker, api) {
+  const { usersUnchecked: u, teamsUnchecked: t } = checker;
+  if (!u && !t) return void 0;
+  const what = [t ? `${plural(t, "team owner")} (existence and write access)` : "", u ? `org membership of ${plural(u, "user owner")}` : ""].filter(Boolean).join(" and ");
+  const why = org === "refused" ? `the \`org-token\` was refused (${api.orgRefusal ?? "error"}); it needs Organization \u2192 Members: read for ${api.owner}` : "this needs a token with Organization \u2192 Members: read, which GITHUB_TOKEN cannot have; pass one as `org-token`";
+  return `Not checked: ${what}: ${why}. Unchecked teams count as valid owners; user owners were still checked for existence and write access.`;
+}
+async function dormancy(statuses, api, cfg, days, now, org) {
+  if (days <= 0) return;
+  const since = new Date(now.getTime() - days * DAY).toISOString().slice(0, 10);
+  const candidates = statuses.filter((s) => s.valid && s.verified && (s.kind === "user" || s.kind === "team" && cfg.expandTeams && org === "enabled"));
+  const week = Math.floor(now.getTime() / (7 * DAY));
+  const start = candidates.length ? week % candidates.length : 0;
+  const order = [...candidates.slice(start), ...candidates.slice(0, start)];
+  for (const st of order) {
+    if (st.kind === "user") {
+      st.reviews = await api.reviewsSince(st.owner.slice(1), since);
+      if (st.reviews === 0) st.authored = await api.authoredSince(st.owner.slice(1), since);
+    } else {
+      const members2 = await api.teamMembers(st.owner.split("/")[1].toLowerCase());
+      let total2 = 0;
+      let complete = true;
+      for (const m of members2) {
+        const n2 = await api.reviewsSince(m, since);
+        if (n2 === void 0) complete = false;
+        else total2 += n2;
+        if (total2 > 0) break;
+      }
+      st.reviews = total2 > 0 || complete ? total2 : void 0;
+    }
+  }
+}
+function dormantFindings(co, statuses, days) {
+  const out = [];
+  for (const st of statuses) {
+    if (st.reviews !== 0 || (st.authored ?? 0) > 0) continue;
+    const lines = co.rules.filter((r) => r.owners.some((o) => key(o) === key(st.owner))).map((r) => r.line);
+    out.push({
+      code: st.kind === "team" ? "dormant-team" : "dormant-owner",
+      severity: "warning",
+      scope: "current",
+      owner: st.owner,
+      line: lines[0],
+      message: `\`${st.owner}\` (${co.path} line${lines.length > 1 ? "s" : ""} ${lines.join(", ")}) has not ${st.kind === "user" ? "reviewed or opened" : "reviewed"} a PR in this repository in ${days} days`
+    });
+  }
+  return out;
+}
+var ownersOfRules = (rules) => rules.flatMap((r) => r.owners);
+var VerifierChecker = class {
+  constructor(verify, skip, publicMode) {
+    this.verify = verify;
+    this.skip = skip;
+    this.publicMode = publicMode;
+  }
+  verify;
+  skip;
+  publicMode;
+  statuses = /* @__PURE__ */ new Map();
+  unknown = 0;
+  async checkAll(owners2) {
+    for (const o of owners2) {
+      if (this.skip.has(key(o)) || this.statuses.has(key(o))) continue;
+      if (this.publicMode && o.kind !== "email") {
+        this.statuses.set(key(o), { owner: o.raw, kind: o.kind, valid: true, verified: false, problems: [] });
+        this.unknown++;
+        continue;
+      }
+      const st = await this.verify.check(o);
+      if (!st.verified && st.valid && st.code !== "email-owner") this.unknown++;
+      this.statuses.set(key(o), st);
+    }
+  }
+  effective = (o) => this.skip.has(key(o)) || this.statuses.get(key(o))?.valid !== false;
+};
+function teamsYamlFindings(co, rules, teams, scope) {
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const r of rules)
+    for (const o of r.owners) {
+      if (o.kind !== "team" || o.org.toLowerCase() !== "teams" || seen.has(o.slug)) continue;
+      seen.add(o.slug);
+      if (teams?.has(o.slug)) continue;
+      out.push({
+        code: "team-not-found",
+        severity: "error",
+        scope,
+        owner: o.raw,
+        line: r.line,
+        message: `\`${o.raw}\` (${co.path} line ${r.line}): ${teams ? `\`.bitbucket/teams.yaml\` defines no team \`${o.slug}\`` : "there is no `.bitbucket/teams.yaml`, so Bitbucket cannot resolve `@teams/` owners"}`
+      });
+    }
+  return out;
+}
+async function auditOwners(input) {
+  const cfg = input.config ?? DEFAULT_CONFIG;
+  const dialect = input.dialect ?? "github";
+  const host = HOST_NAME[dialect];
+  const locations = LOCATIONS[dialect];
+  const now = input.now ?? /* @__PURE__ */ new Date();
+  const mode = input.pr ? "pr" : "audit";
+  const days = mode === "pr" ? 0 : cfg.dormantDays;
+  const api = input.api;
+  const findings = [];
+  const notes = [...input.notes ?? []];
+  const report = {
+    repository: input.repository,
+    mode,
+    pr: input.pr?.number,
+    ref: input.ref,
+    codeownersPath: input.codeowners?.path,
+    ok: true,
+    findings,
+    unowned: [],
+    ownedAfterMerge: [],
+    checkedFiles: 0,
+    owners: [],
+    orgChecks: "offline",
+    dormancy: { days, searches: 0, skipped: 0, capped: false },
+    notes
+  };
+  if (dialect !== "github") report.dialect = dialect;
+  const skip = new Set(cfg.skipOwners.map(key));
+  const untrusted = mode === "pr" && input.pr.trusted !== true;
+  const checker = api ? new OwnerChecker(api, skip, untrusted) : void 0;
+  const hostChecker = !api && input.verify ? new VerifierChecker(input.verify, skip, untrusted) : void 0;
+  const effective = (o) => checker ? checker.effective(o) : hostChecker ? hostChecker.effective(o) : true;
+  const teams = dialect === "bitbucket" ? teamsYamlNames(input.teamsYaml) : void 0;
+  const targetFiles = input.pr ? input.pr.files.map((f) => f.filename) : input.files.filter((f) => !locations.includes(f));
+  const needOwners = targetFiles.filter((f) => !matchesAny(f, cfg.ignore));
+  report.checkedFiles = needOwners.length;
+  const proposedIn = input.pr?.proposed;
+  const co = input.codeowners ? parseCodeowners(input.codeowners.text, input.codeowners.path, dialect) : void 0;
+  if (!co) {
+    report.unowned = needOwners;
+    const addsFirst = Boolean(proposedIn?.codeowners);
+    findings.push({
+      code: "no-codeowners",
+      severity: mode === "pr" && cfg.requireOwners && !addsFirst ? "error" : "warning",
+      scope: "current",
+      message: `no CODEOWNERS file${input.ref ? ` on \`${input.ref}\`` : ""} (looked in ${locations.map((l) => `\`${l}\``).join(", ")})${addsFirst ? `; this PR adds \`${proposedIn.codeowners.path}\`, which takes effect once merged` : ""}`
+    });
+  } else {
+    if (mode === "audit") {
+      findings.push(...syntaxFindings(co, input.codeowners, "current"));
+      if (api) findings.push(...await githubErrorFindings(api, input.ref, "current", notes));
+    }
+    const relevant = mode === "audit" ? co.rules : [...new Set(needOwners.flatMap((f) => rulesFor(co, f)))];
+    if (dialect === "bitbucket") findings.push(...teamsYamlFindings(co, relevant, teams, "current"));
+    if (hostChecker) {
+      await hostChecker.checkAll(ownersIn(relevant));
+      const sts = [...new Set(ownersIn(relevant).map(key))].map((k) => hostChecker.statuses.get(k)).filter((s) => !!s);
+      findings.push(...ownerFindings(co, sts, "current"));
+      findings.push(...ruleWithoutOwnerFindings(co, relevant, hostChecker, "current"));
+    }
+    if (checker) {
+      await checker.checkAll(ownersIn(relevant));
+      const sts = [...new Set(ownersIn(relevant).map(key))].map((k) => checker.statuses.get(k)).filter((s) => !!s);
+      findings.push(...ownerFindings(co, sts, "current"));
+      findings.push(...ruleWithoutOwnerFindings(co, relevant, checker, "current"));
+    }
+    const unowned = needOwners.filter((f) => !ownersOfRules(rulesFor(co, f)).some(effective));
+    report.unowned = unowned;
+    if (unowned.length)
+      findings.push(
+        mode === "pr" ? {
+          code: "unowned-files",
+          severity: cfg.requireOwners ? "error" : "warning",
+          scope: "current",
+          message: `${plural(unowned.length, "changed file")} ${unowned.length === 1 ? "has" : "have"} no code owner in \`${co.path}\` on \`${input.ref ?? "the base branch"}\` (the file ${host} uses to request reviews)`,
+          paths: unowned
+        } : {
+          code: "unowned-files",
+          severity: "warning",
+          scope: "current",
+          message: `${unowned.length} of ${needOwners.length} tracked files have no code owner; largest gaps: ${dirsOf(unowned).slice(0, 5).map(([d, n2]) => `\`${d}\` (${n2})`).join(", ")}`,
+          paths: unowned.slice(0, 200)
+        }
+      );
+    if (mode === "audit") {
+      if (input.truncated) notes.push("The git tree listing was truncated by the API: dead and shadowed patterns were not checked.");
+      else if (input.files.length) findings.push(...hygieneFindings(co, input.files, "current"));
+    }
+  }
+  if (proposedIn) {
+    report.proposed = { path: proposedIn.codeowners?.path, ref: proposedIn.ref };
+    const pf = proposedIn.codeowners;
+    if (!pf) {
+      if (co)
+        findings.push({
+          code: "no-codeowners",
+          severity: "error",
+          scope: "proposed",
+          message: `this PR removes \`${co.path}\`: once merged, no file has a code owner and no review is requested`
+        });
+    } else {
+      const pco = parseCodeowners(pf.text, pf.path, dialect);
+      if (co && pco.path !== co.path) notes.push(`This PR makes \`${pco.path}\` the CODEOWNERS file ${host} uses (was \`${co.path}\`).`);
+      const baseLines = new Set(co ? [...co.rules.map((r) => r.source), ...co.problems.map((p) => p.source.trim())] : []);
+      const baseOwners = new Set(co ? ownersIn(co.rules).map(key) : []);
+      const sourceAt = new Map([...pco.rules.map((r) => [r.line, r.source]), ...pco.problems.map((p) => [p.line, p.source.trim()])]);
+      const pFindings = [...syntaxFindings(pco, pf, "proposed")];
+      if (api && !untrusted) pFindings.push(...await githubErrorFindings(api, proposedIn.ref, "proposed", notes));
+      if (dialect === "bitbucket") pFindings.push(...teamsYamlFindings(pco, pco.rules, teamsYamlNames(proposedIn.teamsYaml ?? input.teamsYaml), "proposed"));
+      if (hostChecker) {
+        await hostChecker.checkAll(ownersIn(pco.rules));
+        const sts = [...new Set(ownersIn(pco.rules).map(key))].map((k) => hostChecker.statuses.get(k)).filter((s) => !!s);
+        pFindings.push(...ownerFindings(pco, sts, "proposed"));
+        pFindings.push(...ruleWithoutOwnerFindings(pco, pco.rules, hostChecker, "proposed"));
+      }
+      if (checker) {
+        await checker.checkAll(ownersIn(pco.rules));
+        const sts = [...new Set(ownersIn(pco.rules).map(key))].map((k) => checker.statuses.get(k)).filter((s) => !!s);
+        pFindings.push(...ownerFindings(pco, sts, "proposed"));
+        pFindings.push(...ruleWithoutOwnerFindings(pco, pco.rules, checker, "proposed"));
+      }
+      if (proposedIn.truncated) notes.push("The PR head's git tree listing was truncated by the API: dead and shadowed patterns in the PR's CODEOWNERS were not checked.");
+      else pFindings.push(...hygieneFindings(pco, proposedIn.files, "proposed"));
+      for (const f of pFindings) {
+        const pre = f.owner ? baseOwners.has(key(f.owner)) : f.line !== void 0 ? baseLines.has(sourceAt.get(f.line) ?? "\0") : false;
+        if (pre && co) {
+          f.preexisting = true;
+          f.severity = "warning";
+        }
+      }
+      findings.push(...pFindings);
+      report.ownedAfterMerge = report.unowned.filter((f) => ownersOfRules(rulesFor(pco, f)).some(effective));
+      const unownedFinding = findings.find((f) => f.code === "unowned-files" && f.scope === "current");
+      if (unownedFinding && unownedFinding.severity === "error" && report.ownedAfterMerge.length) {
+        const after = new Set(report.ownedAfterMerge);
+        const still = report.unowned.filter((f) => !after.has(f));
+        const ownedLater = report.unowned.filter((f) => after.has(f));
+        findings.splice(findings.indexOf(unownedFinding), 1);
+        if (still.length) findings.push({ ...unownedFinding, message: unownedFinding.message.replace(/^\d+ changed files? (has|have)/, `${plural(still.length, "changed file")} ${still.length === 1 ? "has" : "have"}`), paths: still });
+        findings.push({
+          code: "owned-after-merge",
+          severity: "warning",
+          scope: "current",
+          message: `${plural(ownedLater.length, "changed file")} ${ownedLater.length === 1 ? "has" : "have"} no code owner on \`${input.ref ?? "the base branch"}\` yet, but this PR's \`${pco.path}\` owns ${ownedLater.length === 1 ? "it" : "them"} once merged (${host} requests no code owner review for ${ownedLater.length === 1 ? "it" : "them"} on this PR)`,
+          paths: ownedLater
+        });
+      }
+    }
+  }
+  if (hostChecker) {
+    report.owners = [...hostChecker.statuses.values()];
+    const n2 = input.verify.note?.();
+    if (n2) notes.push(n2);
+    else if (hostChecker.unknown) notes.push(`${plural(hostChecker.unknown, "owner")} could not be checked against ${host} (the token cannot read them); they count as valid.`);
+  }
+  if (checker && api && untrusted) {
+    report.orgChecks = "untrusted-pr";
+    if (checker.publicOnly)
+      notes.push(
+        `This PR comes from a fork, so owners were checked for public account existence only: team, org membership and repository access checks (and GitHub's own CODEOWNERS errors) would show private org data to the PR author. ${plural(checker.publicOnly, "owner")} count as valid here; the scheduled audit checks them in full.`
+      );
+    report.owners = [...checker.statuses.values()];
+  } else if (checker && api) {
+    report.orgChecks = await api.orgChecks();
+    const note = orgNote(report.orgChecks, checker, api);
+    if (note) notes.push(note);
+    if (checker.permUnknown) notes.push(`Repository permission of ${plural(checker.permUnknown, "user owner")} could not be read (403); they count as valid.`);
+    if (co && days > 0) {
+      const sts = [...new Set(ownersIn(co.rules).map(key))].map((k) => checker.statuses.get(k)).filter((s) => !!s);
+      await dormancy(sts, api, cfg, days, now, report.orgChecks);
+      findings.push(...dormantFindings(co, sts, days));
+      report.dormancy = api.dormancyInfo(days);
+      if (report.dormancy.capped) {
+        const total2 = sts.filter((s) => s.reviews !== void 0).length;
+        notes.push(
+          `Dormancy checked for ${total2} of ${plural(total2 + report.dormancy.skipped, "owner")}: stopped after ${plural(report.dormancy.searches, "search request")} (${api.searchStop ?? `owners.maxSearches is ${cfg.maxSearches}`}). The order rotates weekly, so the next runs cover the rest.`
+        );
+      }
+      if (cfg.expandTeams && report.orgChecks !== "enabled" && sts.some((s) => s.kind === "team"))
+        notes.push("Team dormancy (`owners.expandTeams`) needs `org-token` to list team members; teams were not checked for dormancy.");
+    }
+    report.owners = [...checker.statuses.values()];
+  }
+  for (const f of findings) f.hint ??= FIXES[f.code];
+  report.ok = !findings.some((f) => f.severity === "error");
+  return report;
+}
+
+// ../owners/src/load.ts
+var import_node_child_process2 = require("node:child_process");
+function localFiles(repoDir) {
+  return (0, import_node_child_process2.execFileSync)("git", ["ls-files", "-z"], { cwd: repoDir, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 }).split("\0").filter(Boolean);
+}
+function localCodeowners(repoDir, dialect = "github") {
+  for (const p of LOCATIONS[dialect]) {
+    const text = readRepoFile(repoDir, p);
+    if (text !== void 0) return { path: p, text, size: Buffer.byteLength(text) };
   }
   return void 0;
 }
-function splitRepo(full) {
-  const [owner, repo] = full.split("/");
-  if (!owner || !repo) throw new Error(`expected owner/repo, got "${full}"`);
-  return { owner, repo };
-}
-var DEFAULT_COMMENT_AUTHOR = "github-actions[bot]";
-function findSticky(comments, marker, author) {
-  const me = author.toLowerCase();
-  return comments.find((c) => c.user?.login?.toLowerCase() === me && typeof c.body === "string" && c.body.startsWith(marker));
-}
-async function resolveCommentAuthor(gh, override) {
-  if (override?.trim()) return override.trim();
-  try {
-    const login = (await gh.get("/user"))?.login;
-    if (typeof login === "string" && login) return login;
-  } catch {
+async function codeownersAt(api, ref) {
+  for (const p of CODEOWNERS_LOCATIONS) {
+    const f = await api.codeownersFile(p, ref);
+    if (f) return f;
   }
-  return DEFAULT_COMMENT_AUTHOR;
+  return void 0;
 }
-async function findOwnComment(gh, owner, repo, issue2, marker, author) {
-  const comments = await gh.paginate(`/repos/${enc(owner)}/${enc(repo)}/issues/${issue2}/comments?per_page=100`);
-  return findSticky(comments, marker, author);
+async function loadAudit(api, ref) {
+  const tree = await api.treePaths(ref);
+  return { ref, files: tree.paths, truncated: tree.truncated, codeowners: await codeownersAt(api, ref), notes: [] };
 }
-async function upsertSticky(gh, owner, repo, issue2, marker, body, author) {
-  const full = `${marker}
-${body}`;
-  const mine = await findOwnComment(gh, owner, repo, issue2, marker, author);
-  if (mine) {
-    if (mine.body === full) return "unchanged";
-    await gh.request("PATCH", `/repos/${enc(owner)}/${enc(repo)}/issues/comments/${mine.id}`, { body: full });
-    return "updated";
+var touchesCodeowners = (files) => files.some((f) => CODEOWNERS_LOCATIONS.includes(f.filename) || f.previous_filename !== void 0 && CODEOWNERS_LOCATIONS.includes(f.previous_filename));
+function isTrustedPr(pr) {
+  const head = pr?.head?.repo?.full_name;
+  const base = pr?.base?.repo?.full_name;
+  return Boolean(head && base && head.toLowerCase() === base.toLowerCase());
+}
+async function loadPr(api, pr) {
+  const files = await api.prFiles(pr.number);
+  const codeowners = await codeownersAt(api, pr.baseRef);
+  const notes = [];
+  if (files.length >= 3e3) notes.push("GitHub lists at most 3000 changed files per PR; files beyond that were not checked.");
+  let proposed;
+  if (touchesCodeowners(files)) {
+    const tree = await api.treePaths(pr.headSha);
+    proposed = { ref: pr.headSha, codeowners: await codeownersAt(api, pr.headSha), files: tree.paths, truncated: tree.truncated };
   }
-  await gh.request("POST", `/repos/${enc(owner)}/${enc(repo)}/issues/${issue2}/comments`, { body: full });
-  return "created";
+  return { ref: pr.baseRef, files: [], codeowners, pr: { number: pr.number, files, proposed, trusted: pr.trusted }, notes };
+}
+async function loadConfigFromRepo(gh, owner, repo, ref) {
+  let file = CONFIG_FILE;
+  let text = await gh.getFileText(owner, repo, CONFIG_FILE, ref);
+  if (text === void 0) {
+    file = CONFIG_FILE_ALT;
+    text = await gh.getFileText(owner, repo, CONFIG_FILE_ALT, ref);
+  }
+  if (text === void 0) return { cfg: parseConfig(void 0), source: `defaults (no ${CONFIG_FILE} on ${ref})` };
+  const resolved = await resolveConfig(text, {
+    repoFile: (o, r, path, at) => gh.getFileText(o, r, path, at),
+    localFile: (path) => gh.getFileText(owner, repo, path, ref)
+  });
+  return { cfg: configFromDoc(resolved.doc), source: `${file} on ${ref}${resolved.extendedFrom ? ` (extends ${resolved.extendedFrom})` : ""}` };
 }
 
+// ../owners/src/hosts.ts
+var DEVELOPER = 30;
+function status(o) {
+  return { owner: o.raw, kind: o.kind, valid: true, verified: true, problems: [] };
+}
+function bad(st, code, p) {
+  st.valid = false;
+  st.code = code;
+  st.problems.push(p);
+  return st;
+}
+function unverified(st, why) {
+  st.verified = false;
+  if (why) st.problems.push(why);
+  return st;
+}
+function gitlabVerifier(host) {
+  let groups;
+  const projectGroups = () => groups ??= host.projectGroups();
+  const groupOwner = async (st, path) => {
+    const exists = await host.groupExists(path);
+    if (exists === void 0) return unverified(st);
+    if (!exists) return bad(st, "team-not-found", "no such group or subgroup (or the token cannot see it)");
+    const mine = await projectGroups();
+    if (mine === void 0) return unverified(st);
+    if (!mine.includes(path.toLowerCase())) return bad(st, "team-no-write", `group is not this project's group, an ancestor of it or invited to it, so GitLab cannot use its members as approvers`);
+    return st;
+  };
+  return {
+    async check(o) {
+      const st = status(o);
+      switch (o.kind) {
+        case "email":
+          st.code = "email-owner";
+          return unverified(st, "email owners count only when GitLab can match a user by that address; not checked");
+        case "role":
+          return st;
+        case "group":
+          return groupOwner(st, o.path);
+        case "team":
+          return groupOwner(st, `${o.org}/${o.slug}`);
+        case "user": {
+          const id = await host.userId(o.login);
+          if (id === void 0) return unverified(st);
+          if (id === null) {
+            const asGroup = await host.groupExists(o.login);
+            if (asGroup) return groupOwner(st, o.login);
+            return bad(st, "unknown-user", "no such user or group (deleted, renamed or blocked)");
+          }
+          const level3 = await host.memberLevel(id);
+          if (level3 === void 0) return unverified(st);
+          if (level3 < DEVELOPER)
+            return bad(st, "owner-no-write", level3 === 0 ? "not a member of this project (directly, through its groups or an invited group); GitLab only counts members" : "has a role below Developer in this project; GitLab only counts Developer, Maintainer and Owner as code owner approvers");
+          return st;
+        }
+      }
+    }
+  };
+}
+function bitbucketVerifier(host) {
+  const workspace = host.ctx.repo.split("/")[0].toLowerCase();
+  let members2;
+  let unresolved = 0;
+  const load = () => members2 ??= host.rest.pagesByNext(`/workspaces/${encodeURIComponent(workspace)}/members?pagelen=100`).then((rows) => new Set(rows.map((r) => (r.user?.nickname ?? "").toLowerCase()).filter(Boolean))).catch(() => void 0);
+  return {
+    async check(o) {
+      const st = status(o);
+      if (o.kind === "email") {
+        st.code = "email-owner";
+        return unverified(st, "email owners are matched to Atlassian accounts by Bitbucket; not checked");
+      }
+      if (o.kind === "team") {
+        if (o.org.toLowerCase() === "teams") return st;
+        if (o.org.toLowerCase() !== workspace) return bad(st, "team-wrong-org", `group belongs to workspace ${o.org}, but this repository is in ${workspace}`);
+        return unverified(st);
+      }
+      if (o.kind !== "user") return unverified(st);
+      const set = await load();
+      if (set?.has(o.login.toLowerCase())) return st;
+      unresolved++;
+      return unverified(st);
+    },
+    note: () => unresolved ? `${unresolved === 1 ? "1 user owner was" : `${unresolved} user owners were`} not checked: Bitbucket's API does not look accounts up by username.` : void 0
+  };
+}
+
+// ../packages/shared/src/markdown.ts
+var MAX_INLINE = 500;
+var NEWLINES = /\r\n|[\r\n\u2028\u2029\u0085]/g;
+var CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g;
+function cap(s, max) {
+  const cps = Array.from(s);
+  return cps.length <= max ? s : `${cps.slice(0, Math.max(0, max - 1)).join("")}\u2026`;
+}
+function oneLine(s) {
+  return s.replace(NEWLINES, " ").replace(/\t/g, " ").replace(CONTROL, "");
+}
+var MD_SPECIAL = /[&<>\\`*_[\]()!#|~]/g;
+var HTML = { "&": "&amp;", "<": "&lt;", ">": "&gt;" };
+function noMentions(s) {
+  return s.replace(/@(?=[A-Za-z0-9])/g, "@\u200B");
+}
+function mdText(s, max = MAX_INLINE) {
+  return noMentions(cap(oneLine(s), max).replace(MD_SPECIAL, (ch) => HTML[ch] ?? `\\${ch}`));
+}
+function mdCode(s, max = MAX_INLINE) {
+  const body = cap(oneLine(s), max);
+  if (!body.trim()) return mdText(body);
+  const longest = Math.max(0, ...(body.match(/`+/g) ?? []).map((r) => r.length));
+  const fence = "`".repeat(longest + 1);
+  const pad = /^[` ]|[` ]$/.test(body) ? " " : "";
+  return `${fence}${pad}${body}${pad}${fence}`;
+}
+function mdInline(s, max = MAX_INLINE) {
+  const t = cap(oneLine(s), max);
+  let out = "";
+  let last = 0;
+  for (const m of t.matchAll(/`([^`]+)`/g)) {
+    out += mdText(t.slice(last, m.index), Infinity) + mdCode(m[1], Infinity);
+    last = m.index + m[0].length;
+  }
+  return out + mdText(t.slice(last), Infinity);
+}
+function plainText(s, max, singleLine = false) {
+  const t = singleLine ? oneLine(s) : s.replace(/\r\n?/g, "\n").replace(CONTROL, "");
+  return cap(t, max);
+}
+function safeUrl(u) {
+  return u && /^https:\/\/[^\s()<>\\`"']+$/.test(u) ? u : void 0;
+}
+function mdCell(s, max = MAX_INLINE) {
+  const t = cap(oneLine(s), max);
+  let out = "";
+  let last = 0;
+  for (const m of t.matchAll(/`([^`]+)`/g)) {
+    out += mdText(t.slice(last, m.index), Infinity) + mdCode(m[1], Infinity).replace(/\|/g, "\\|");
+    last = m.index + m[0].length;
+  }
+  return out + mdText(t.slice(last), Infinity);
+}
+
+// ../owners/src/report.ts
+var plural2 = (n2, noun) => `${n2} ${noun}${n2 === 1 ? "" : "s"}`;
+var MAX_PATHS = 50;
+var MAX_ROWS = 100;
+var MAX_MD = 65e3;
+function dirOf(p) {
+  const i = p.lastIndexOf("/");
+  return i < 0 ? `/${p}` : `/${p.slice(0, i)}/`;
+}
+function codeownersPattern(p) {
+  return oneLine(p).replace(/[\\ ]/g, (c) => `\\${c}`).replace(/^#/, "\\#");
+}
+function codeBlock(text, lang = "") {
+  const longest = Math.max(2, ...(text.match(/`+/g) ?? []).map((x) => x.length));
+  const fence = "`".repeat(longest + 1);
+  return `${fence}${lang}
+${text}
+${fence}`;
+}
+var errors = (fs) => fs.filter((f) => f.severity === "error").length;
+var short = (ref) => ref && /^[0-9a-f]{40}$/.test(ref) ? ref.slice(0, 7) : ref;
+function headline(r) {
+  const current = r.findings.filter((f) => f.scope === "current");
+  const proposed = r.findings.filter((f) => f.scope === "proposed");
+  if (r.mode === "pr") {
+    const files = r.unowned.length ? `${r.unowned.length} of ${plural2(r.checkedFiles, "changed file")} ${r.unowned.length === 1 ? "has" : "have"} no code owner` : "every changed file has a code owner";
+    const pe = errors(proposed);
+    const pw = proposed.length - pe;
+    const pr = r.dialect === "gitlab" ? "MR" : "PR";
+    const p = r.proposed ? proposed.length ? `; this ${pr}'s CODEOWNERS: ${plural2(pe, "error")}, ${plural2(pw, "warning")}` : `; this ${pr}'s CODEOWNERS looks right` : "";
+    return plainText(`${files}${p}`, 255, true);
+  }
+  const e = errors(current);
+  return plainText(
+    current.length ? `${plural2(e, "error")}, ${plural2(current.length - e, "warning")} in ${r.codeownersPath ?? "CODEOWNERS"}` : `${r.codeownersPath ?? "CODEOWNERS"} is healthy`,
+    255,
+    true
+  );
+}
+function table(fs) {
+  const out = ["| | Finding | Detail | Fix |", "|---|---|---|---|"];
+  for (const f of fs.slice(0, MAX_ROWS))
+    out.push(`| ${f.severity} | \`${f.code}\` | ${mdCell(f.message, 1500)}${f.preexisting ? " (already on the base branch)" : ""} | ${mdCell(f.hint ?? "", 800)} |`);
+  if (fs.length > MAX_ROWS) out.push(`| | | \u2026and ${fs.length - MAX_ROWS} more (see the \`report\` output) | |`);
+  return out;
+}
+function toMarkdown(r, o = {}) {
+  const host = r.dialect === "gitlab" ? "GitLab" : r.dialect === "bitbucket" ? "Bitbucket" : "GitHub";
+  const out = [`### ${PRODUCT}`, "", `**${headline(r)}**${r.pr ? ` (${r.dialect === "gitlab" ? "!" : "#"}${r.pr})` : ""}.`, ""];
+  if (r.mode === "pr" && r.unowned.length) {
+    const after = new Set(r.ownedAfterMerge);
+    out.push(`Judged with ${mdCode(r.codeownersPath ?? "CODEOWNERS")} on ${mdCode(r.ref ?? "the base branch")}, the file ${host} uses to request reviews. Unowned paths:`, "");
+    for (const p of r.unowned.slice(0, MAX_PATHS)) out.push(`- ${mdCode(p)}${after.has(p) ? ` (this ${r.dialect === "gitlab" ? "MR" : "PR"}'s CODEOWNERS owns it once merged)` : ""}`);
+    if (r.unowned.length > MAX_PATHS) out.push(`- \u2026and ${r.unowned.length - MAX_PATHS} more (see the \`unowned\` output)`);
+    const dirs = [...new Set(r.unowned.filter((p) => !after.has(p)).map(dirOf))].slice(0, 10);
+    if (dirs.length)
+      out.push(
+        "",
+        `<details><summary>Suggested ${mdText(r.codeownersPath ?? ".github/CODEOWNERS")} lines</summary>`,
+        "",
+        codeBlock(dirs.map((d) => `${codeownersPattern(d)} @OWNER`).join("\n")),
+        "",
+        "</details>"
+      );
+    out.push("");
+  }
+  const current = r.findings.filter((f) => f.scope === "current" && !(r.mode === "pr" && (f.code === "unowned-files" || f.code === "owned-after-merge")));
+  if (current.length) out.push(...table(current), "");
+  if (r.proposed) {
+    const proposed = r.findings.filter((f) => f.scope === "proposed");
+    const where = r.proposed.path ? `${mdCode(r.proposed.path)} at ${mdCode(short(r.proposed.ref) ?? "the PR head")}` : "removed";
+    out.push(`#### This PR's CODEOWNERS (${where})`, "");
+    out.push(...proposed.length ? table(proposed) : ["No problems found: valid syntax, every owner can review, no dead or shadowed lines."], "");
+  }
+  if (r.notes.length) out.push("**Notes**", "", ...r.notes.map((n2) => `- ${mdCell(n2, 1e3)}`), "");
+  const run = safeUrl(o.runUrl);
+  out.push(`${run ? `[run](${run}) \xB7 ` : ""}[docs](${DOCS_URL})`);
+  const md = out.join("\n");
+  return md.length > MAX_MD ? `${md.slice(0, MAX_MD)}
+
+\u2026truncated; see the \`report\` output.` : md;
+}
+function toText(r) {
+  const t = (s) => plainText(s, 2e3, true);
+  const out = [t(`${PRODUCT}: ${r.repository}${r.pr ? ` #${r.pr}` : ""} \u2014 ${headline(r)}`)];
+  for (const f of r.findings) {
+    out.push(t(`${f.severity.toUpperCase()} [${f.code}]${f.scope === "proposed" ? " (this PR)" : ""} ${f.message}${f.preexisting ? " (already on the base branch)" : ""}`));
+    if ((f.code === "unowned-files" || f.code === "owned-after-merge") && f.paths) for (const p of f.paths.slice(0, MAX_PATHS)) out.push(`  ${t(p)}`);
+    if (f.hint) out.push(t(`  fix: ${f.hint}`));
+  }
+  for (const n2 of r.notes) out.push(t(`note: ${n2}`));
+  out.push(r.ok ? "ok" : "FAILED");
+  return out.join("\n");
+}
+
+// ../rollcall/package.json
+var package_default3 = {
+  name: "@mainfast/rollcall",
+  version: "0.1.0",
+  private: true,
+  description: "Mainfast Rollcall: required-check integrity audit.",
+  license: "FSL-1.1-ALv2",
+  author: "Mainfast authors",
+  type: "module",
+  engines: {
+    node: ">=20"
+  },
+  bin: {
+    "mainfast-rollcall": "dist/cli.cjs"
+  },
+  main: "dist/lib.cjs",
+  files: [
+    "dist",
+    "action.yml",
+    "README.md",
+    "LICENSE"
+  ],
+  scripts: {
+    typecheck: "tsc --noEmit -p .",
+    test: "vitest run",
+    build: "node build.mjs",
+    all: "npm run typecheck && npm test && npm run build"
+  },
+  dependencies: {
+    "@mainfast/shared": "0.1.0",
+    yaml: "^2.9.1"
+  },
+  homepage: "https://github.com/mainfast/mainfast/tree/main/rollcall#readme",
+  bugs: {
+    url: "https://github.com/mainfast/mainfast/issues"
+  },
+  repository: {
+    type: "git",
+    url: "git+https://github.com/mainfast/mainfast.git",
+    directory: "rollcall"
+  }
+};
+
+// ../rollcall/src/brand.ts
+var P2 = product("rollcall");
+var BRAND2 = SUITE.name;
+var PRODUCT2 = P2.productName;
+var TOOL_ID2 = P2.slug;
+var CLI_NAME2 = P2.cliName;
+var VERSION3 = package_default3.version;
+var GITHUB_ORG2 = SUITE.githubOrg;
+var GITHUB_REPO2 = SUITE.githubRepo;
+var HOMEPAGE_URL2 = SUITE.homepageUrl;
+var DOCS_URL2 = P2.docsUrl;
+var ACTION_REF2 = P2.actionRef;
+var CONFIG_FILE2 = SUITE.configFile;
+var CONFIG_FILE_ALT2 = SUITE.configFileAlt;
+var CONFIG_SECTION2 = P2.configSection;
+var CHECK_NAME = P2.checkName;
+var USER_AGENT2 = `${P2.cliName}/${VERSION3}`;
+var ISSUE_MARKER = P2.commentMarker;
+
+// ../rollcall/src/hosts.ts
+var isMainfast = (s) => /^mainfast[/-]/i.test(s.key ?? s.context) || /^mainfast[/-]/i.test(s.context);
+var keyOf = (s) => (s.key ?? s.context).replace(/^mainfast-/, "mainfast/");
+async function sampleMerged(host, branch, n2, notes) {
+  const merged = await host.listChanges({ state: "merged", target: branch, max: n2 });
+  const out = [];
+  for (const c of merged) {
+    try {
+      out.push({ c, statuses: await host.commitStatuses(c.headSha) });
+    } catch (e) {
+      notes.push(`statuses of ${c.id} could not be read: ${e instanceof Error ? e.message : e}`);
+    }
+  }
+  return out;
+}
+function mergedFindings(prefix, rows, expected) {
+  const out = [];
+  for (const key2 of expected) {
+    const missing = [];
+    const failing = [];
+    const pending = [];
+    for (const { c, statuses } of rows) {
+      const s = statuses.find((x) => isMainfast(x) && keyOf(x) === key2);
+      if (!s) missing.push(c.id);
+      else if (s.state === "failure" || s.state === "error") failing.push(c.id);
+      else if (s.state === "pending") pending.push(c.id);
+    }
+    const refs = (ns) => ns.map((n2) => `${prefix}${n2}`).join(", ");
+    if (missing.length === rows.length && rows.length)
+      out.push({ code: "never-ran", severity: "error", message: `${mdCode(key2)} never reported on the last ${rows.length} merged changes`, hint: "Check that the Mainfast job runs on merge request / pull request pipelines (rules, path filters, `only:`), and that it has a token to post its status.", changes: missing });
+    else if (missing.length)
+      out.push({ code: "missing-on-merge", severity: "warning", message: `${mdCode(key2)} did not report on ${missing.length} of ${rows.length} merged changes (${refs(missing)}): those merged without it`, hint: "A path filter or a rule skipped the job, or the pipeline did not run. Run Mainfast on every change.", changes: missing });
+    if (failing.length)
+      out.push({ code: "merged-while-failing", severity: "error", message: `${refs(failing)} merged with ${mdCode(key2)} failing`, hint: "Nothing made the failure block the merge: require a passing pipeline (GitLab) or passing builds with enforced merge checks (Bitbucket).", changes: failing });
+    if (pending.length)
+      out.push({ code: "merged-while-pending", severity: "warning", message: `${refs(pending)} merged while ${mdCode(key2)} was still running`, hint: "The merge did not wait for the result.", changes: pending });
+  }
+  return out;
+}
+function expectedKeys(rows, given) {
+  if (given?.length) return given;
+  return [...new Set(rows.flatMap((r) => r.statuses.filter(isMainfast).map(keyOf)))].sort();
+}
+async function auditGitLab(host, o = {}) {
+  const findings = [];
+  const notes = [];
+  const project = await host.rest.get(host.project);
+  const branch = project.default_branch ?? await host.defaultBranch();
+  if (!project.only_allow_merge_if_pipeline_succeeds)
+    findings.push({
+      code: "pipeline-not-required",
+      severity: "error",
+      message: '"Pipelines must succeed" is off: a failing Mainfast job (or any failing job) does not block a merge',
+      hint: 'Settings > Merge requests > Merge checks: turn on "Pipelines must succeed".'
+    });
+  if (project.allow_merge_on_skipped_pipeline)
+    findings.push({
+      code: "skipped-counts-as-passing",
+      severity: "error",
+      message: '"Skipped pipelines are considered successful" is on: a pipeline whose jobs were all skipped (for example by `rules: changes`) lets a merge through with nothing checked',
+      hint: 'Settings > Merge requests > Merge checks: turn off "Skipped pipelines are considered successful".'
+    });
+  const pb = await host.rest.getOptional(`${host.project}/protected_branches/${encodeURIComponent(branch)}`);
+  if (!pb)
+    findings.push({ code: "branch-unprotected", severity: "error", message: `${mdCode(branch)} is not a protected branch: anyone with Developer can push to it directly, past every merge request check`, hint: `Settings > Repository > Protected branches: protect ${branch} with "Allowed to push and merge: No one" (or Maintainers).` });
+  else {
+    if (pb.allow_force_push) findings.push({ code: "force-push-allowed", severity: "warning", message: `force push is allowed on ${mdCode(branch)}: a checked history can be replaced`, hint: 'Protected branches: turn off "Allowed to force push".' });
+    if ((pb.push_access_levels ?? []).some((l) => l.access_level === 30))
+      findings.push({ code: "developers-can-push", severity: "warning", message: `Developers may push to ${mdCode(branch)} directly, so changes can skip merge requests and every Mainfast check on them`, hint: 'Protected branches: set "Allowed to push and merge" to "No one" or Maintainers.' });
+    if (pb.code_owner_approval_required === false) notes.push(`Code owner approval is not required on ${branch} (Premium): CODEOWNERS only suggests approvers.`);
+  }
+  const rows = await sampleMerged(host, branch, o.sample ?? 20, notes);
+  const expected = expectedKeys(rows, o.expect);
+  if (!expected.length && rows.length) notes.push(`No Mainfast status on the last ${rows.length} merged merge requests: nothing to audit there yet.`);
+  findings.push(...mergedFindings("!", rows, expected));
+  const red = rows.filter((r) => r.statuses.some((s) => s.state === "failure" && !isMainfast(s))).map((r) => r.c.id);
+  if (red.length) findings.push({ code: "merged-with-failed-jobs", severity: "warning", message: `${red.map((n2) => `!${n2}`).join(", ")} merged with failed jobs on their head commit`, hint: 'Turn on "Pipelines must succeed"; mark jobs that may fail with `allow_failure: true` instead.', changes: red });
+  return finish("gitlab", host.ctx.repo || project.path_with_namespace || "", branch, expected, rows, findings, notes);
+}
+async function auditBitbucket(host, o = {}) {
+  const findings = [];
+  const notes = [];
+  const branch = await host.defaultBranch();
+  let restrictions = [];
+  try {
+    restrictions = await host.branchRestrictions();
+  } catch (e) {
+    notes.push(`Branch restrictions could not be read (${e instanceof Error ? e.message : e}); the token needs repository admin to see them.`);
+  }
+  const applies = (r) => r.branch_match_kind === "branching_model" ? r.branch_type === "production" || r.branch_type === "development" : globMatch(r.pattern ?? "", branch);
+  const on = (kind) => restrictions.filter((r) => r.kind === kind && applies(r));
+  if (!notes.length) {
+    if (!on("require_passing_builds_to_merge").length)
+      findings.push({ code: "builds-not-required", severity: "error", message: `no "require passing builds" merge check on ${mdCode(branch)}: a failing Mainfast build status does not stop a merge`, hint: `Repository settings > Branch restrictions (or Merge checks): add "Minimum number of successful builds for the last commit with no failed builds and no in progress builds" for ${branch}.` });
+    if (!on("enforce_merge_checks").length)
+      findings.push({ code: "merge-checks-not-enforced", severity: "error", message: `merge checks are not enforced on ${mdCode(branch)}: without "Prevent a merge with unresolved merge checks" (Premium), a failing check is only a warning on the merge button`, hint: 'Branch restrictions: turn on "Prevent a merge with unresolved merge checks" (needs the Premium plan).' });
+    if (!on("force").length) findings.push({ code: "force-push-allowed", severity: "warning", message: `nothing prevents rewriting history on ${mdCode(branch)}`, hint: 'Branch restrictions: add "Prevent rewriting history".' });
+    if (!on("push").length) findings.push({ code: "direct-push-allowed", severity: "warning", message: `anyone with write access can push to ${mdCode(branch)} directly, past every pull request check`, hint: 'Branch restrictions: limit "Write access" to the people or groups who merge.' });
+  }
+  const rows = await sampleMerged(host, branch, o.sample ?? 20, notes);
+  const expected = expectedKeys(rows, o.expect);
+  if (!expected.length && rows.length) notes.push(`No Mainfast build status on the last ${rows.length} merged pull requests: nothing to audit there yet.`);
+  findings.push(...mergedFindings("#", rows, expected));
+  return finish("bitbucket", host.ctx.repo, branch, expected, rows, findings, notes);
+}
+function finish(platform, repository, branch, expected, rows, findings, notes) {
+  return { platform, repository, branch, expected, sampled: rows.map((r) => r.c.id), findings, notes, ok: !findings.some((f) => f.severity === "error") };
+}
+function globMatch(pattern, name) {
+  const re = new RegExp(`^${pattern.split("*").map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`);
+  return re.test(name);
+}
+function hostAuditMarkdown(r, o = {}) {
+  const noun = r.platform === "gitlab" ? "merge requests" : "pull requests";
+  const e = r.findings.filter((f) => f.severity === "error").length;
+  const lines = [
+    `### ${PRODUCT2}`,
+    "",
+    r.findings.length ? `${e} error${e === 1 ? "" : "s"}, ${r.findings.length - e} warning${r.findings.length - e === 1 ? "" : "s"} on ${mdCode(r.branch)} of ${mdText(r.repository, 200)}.` : `Nothing lets a merge into ${mdCode(r.branch)} skip its checks.`,
+    ""
+  ];
+  if (r.findings.length) {
+    lines.push("| | Finding | Fix |", "|---|---|---|");
+    for (const f of r.findings) lines.push(`| ${f.severity} | ${f.message.replace(/\|/g, "\\|")} | ${f.hint.replace(/\|/g, "\\|")} |`);
+    lines.push("");
+  }
+  lines.push(`Checked: the settings of ${mdCode(r.branch)} and the last ${r.sampled.length} merged ${noun}${r.expected.length ? ` for ${r.expected.map((k) => mdCode(k)).join(", ")}` : ""}.`);
+  for (const n2 of r.notes) lines.push("", `- ${mdText(n2, 500)}`);
+  if (o.runUrl) lines.push("", `[Pipeline](${o.runUrl})`);
+  return lines.join("\n");
+}
+
+// src/products.ts
+var import_node_child_process6 = require("node:child_process");
+
+// ../evidence/src/cli.ts
+var import_node_fs3 = require("node:fs");
+var import_node_path3 = require("node:path");
+var import_node_util = require("node:util");
+
+// ../evidence/src/config.ts
+var import_yaml2 = __toESM(require_dist(), 1);
+
 // ../evidence/package.json
-var package_default2 = {
+var package_default4 = {
   name: "@mainfast/evidence",
   version: "0.1.0",
   private: true,
@@ -15121,23 +17212,23 @@ var package_default2 = {
 };
 
 // ../evidence/src/constants.ts
-var P = product("evidence");
+var P3 = product("evidence");
 var SUITE_NAME = SUITE.name;
-var PRODUCT_NAME = P.productName;
-var PRODUCT_SLUG = P.slug;
-var CLI_NAME = P.cliName;
-var VERSION2 = package_default2.version;
-var CONFIG_FILE = SUITE.configFile;
-var CONFIG_SECTION = P.configSection;
-var CHECK_NAME = P.checkName;
-var COMMENT_MARKER = P.commentMarker;
-var GITHUB_ORG = SUITE.githubOrg;
-var GITHUB_REPO = SUITE.githubRepo;
-var HOMEPAGE_URL = SUITE.homepageUrl;
-var DOCS_URL = P.docsUrl;
-var ACTION_REF = P.actionRef;
-var ENV_PREFIX = `${SUITE.envPrefix}_${P.slug.toUpperCase()}`;
-var USER_AGENT = `${P.cliName}/${VERSION2}`;
+var PRODUCT_NAME = P3.productName;
+var PRODUCT_SLUG = P3.slug;
+var CLI_NAME3 = P3.cliName;
+var VERSION4 = package_default4.version;
+var CONFIG_FILE3 = SUITE.configFile;
+var CONFIG_SECTION3 = P3.configSection;
+var CHECK_NAME2 = P3.checkName;
+var COMMENT_MARKER2 = P3.commentMarker;
+var GITHUB_ORG3 = SUITE.githubOrg;
+var GITHUB_REPO3 = SUITE.githubRepo;
+var HOMEPAGE_URL3 = SUITE.homepageUrl;
+var DOCS_URL3 = P3.docsUrl;
+var ACTION_REF3 = P3.actionRef;
+var ENV_PREFIX = `${SUITE.envPrefix}_${P3.slug.toUpperCase()}`;
+var USER_AGENT3 = `${P3.cliName}/${VERSION4}`;
 
 // ../evidence/src/types.ts
 var FLAG_IDS = [
@@ -15253,7 +17344,7 @@ var DEFAULT_PATHS = {
     "codecov.yml",
     ".codecov.yml"
   ],
-  policy: [`/${CONFIG_FILE}`, "/.mainfast.yaml"]
+  policy: [`/${CONFIG_FILE3}`, "/.mainfast.yaml"]
 };
 var DEFAULT_TEST_CHECKS = [
   "/(^|[^a-z])(tests?|specs?|jest|vitest|pytest|mocha|unit|integration|e2e|rspec|go-test|gotest)([^a-z]|$)/i"
@@ -15300,18 +17391,18 @@ function parsePolicy(yamlText) {
   try {
     doc = (0, import_yaml2.parse)(yamlText);
   } catch (err) {
-    warnings.push(`${CONFIG_FILE}: YAML parse error, using defaults (${err.message.split("\n")[0]})`);
+    warnings.push(`${CONFIG_FILE3}: YAML parse error, using defaults (${err.message.split("\n")[0]})`);
     return { policy, warnings };
   }
-  warnings.push(...topLevelProblems(doc, CONFIG_FILE));
+  warnings.push(...topLevelProblems(doc, CONFIG_FILE3));
   if (!isObj(doc)) return { policy, warnings };
-  const raw = doc[CONFIG_SECTION];
+  const raw = doc[CONFIG_SECTION3];
   if (raw === void 0 || raw === null) return { policy, warnings };
   if (!isObj(raw)) {
-    warnings.push(`${CONFIG_SECTION}: expected a mapping`);
+    warnings.push(`${CONFIG_SECTION3}: expected a mapping`);
     return { policy, warnings };
   }
-  const p = `${CONFIG_SECTION}.`;
+  const p = `${CONFIG_SECTION3}.`;
   unknownKeys(
     raw,
     ["enabled", "apply_to", "agents", "flags", "test_checks", "required_checks", "ignore_checks", "coverage", "diff", "paths", "secrets", "warn_conclusion"],
@@ -15536,8 +17627,8 @@ async function fetchRequiredSources(gh, owner, repo, branch, opts = {}) {
   return { classic, branchRules, rulesets, headSha: typeof info?.commit?.sha === "string" ? info.commit.sha : void 0, headCommittedAt: typeof committedAt === "string" ? committedAt : void 0, notes };
 }
 var STATE_ORDER = ["failure", "timed_out", "cancelled", "action_required", "stale", "pending", "skipped", "neutral", "success"];
-function checkRunState(status, conclusion) {
-  if (status !== "completed") return "pending";
+function checkRunState(status2, conclusion) {
+  if (status2 !== "completed") return "pending";
   switch (conclusion) {
     case "success":
     case "failure":
@@ -15596,19 +17687,19 @@ function latestRuns(c) {
 var latestStatuses = (c) => latestBy(c.statuses, (s) => s.context, (s) => s.updatedAt ?? "");
 function classifyRequired(context, c, sources = []) {
   const run = latestRuns(c).find((r) => r.name === context);
-  const status = latestStatuses(c).find((s) => s.context === context);
+  const status2 = latestStatuses(c).find((s) => s.context === context);
   const states = [];
   if (run) states.push(checkRunState(run.status, run.conclusion));
-  if (status) states.push(commitStatusState(status.state));
+  if (status2) states.push(commitStatusState(status2.state));
   const state = worstState(states);
   return { context, state, outcome: outcomeOf(state), run, appSatisfied: !run || appSatisfies(sources, run.appId) };
 }
 
 // ../evidence/src/analyze/checks.ts
-var plural = (n2, noun) => `${n2} ${noun}${n2 === 1 ? "" : "s"}`;
+var plural3 = (n2, noun) => `${n2} ${noun}${n2 === 1 ? "" : "s"}`;
 function keeper(policy) {
   const ignored = policy.ignoreChecks.map(nameMatcher);
-  return (name) => name !== CHECK_NAME && !ignored.some((m) => m(name));
+  return (name) => name !== CHECK_NAME2 && !ignored.some((m) => m(name));
 }
 function viewsFor(snap, policy) {
   const keep = keeper(policy);
@@ -15681,11 +17772,11 @@ function evaluateChecks(snap, policy) {
       detail: staleTestsOn ? `Tests ran on earlier commit ${staleTestsOn.sha.slice(0, 7)} (${staleTestsOn.tests.map((t) => `${t.name}: ${t.state}`).join(", ")}) but not on head ${short3}. Evidence from an earlier commit does not cover the code being merged.` : `No check run or status on ${short3} matches the \`test_checks\` patterns (${policy.testChecks.join(", ")}).`
     });
   } else if (testsState === "failed") {
-    const bad = tests.filter((t) => t.state !== "success");
+    const bad2 = tests.filter((t) => t.state !== "success");
     findings.push({
       id: "tests_failed",
       title: "Test checks did not pass on the head commit",
-      detail: bad.map((t) => `${t.name}: ${t.state}`).join(", ")
+      detail: bad2.map((t) => `${t.name}: ${t.state}`).join(", ")
     });
   } else if (testsState === "skipped") {
     const skipped2 = tests.filter((t) => t.state === "skipped");
@@ -15693,7 +17784,7 @@ function evaluateChecks(snap, policy) {
     findings.push({
       id: "tests_skipped",
       title: ran ? "Some test checks were skipped on the head commit" : "Every test check was skipped on the head commit",
-      detail: `${skipped2.map((t) => `${t.name}: skipped`).join(", ")} \u2014 ${ran ? `${plural(ran, "other test check")} passed, ` : "nothing was tested on this commit; "}a skipped job (an \`if:\` or path filter) verifies nothing.`
+      detail: `${skipped2.map((t) => `${t.name}: skipped`).join(", ")} \u2014 ${ran ? `${plural3(ran, "other test check")} passed, ` : "nothing was tested on this commit; "}a skipped job (an \`if:\` or path filter) verifies nothing.`
     });
   } else if (testsState === "empty") {
     findings.push({
@@ -15702,7 +17793,7 @@ function evaluateChecks(snap, policy) {
       detail: tests.map((t) => `${t.name}: "${t.summary}"`).join("; ")
     });
   }
-  const contexts = [.../* @__PURE__ */ new Set([...snap.required?.contexts ?? [], ...policy.requiredChecks])].filter((c) => c !== CHECK_NAME);
+  const contexts = [.../* @__PURE__ */ new Set([...snap.required?.contexts ?? [], ...policy.requiredChecks])].filter((c) => c !== CHECK_NAME2);
   const requiredSources = [...snap.required?.sources ?? [], ...policy.requiredChecks.length ? [".mainfast.yml required_checks"] : []];
   const keep = keeper(policy);
   const commit = {
@@ -15741,7 +17832,7 @@ function evaluateChecks(snap, policy) {
 }
 
 // ../evidence/src/analyze/claims.ts
-var plural2 = (n2, noun) => `${n2} ${noun}${n2 === 1 ? "" : "s"}`;
+var plural4 = (n2, noun) => `${n2} ${noun}${n2 === 1 ? "" : "s"}`;
 var NEGATION = /\b(no|not|n't|without|never|skip(?:ped)?|none)\b[^.\n]{0,25}$/i;
 var PATTERNS = {
   tests_added: [
@@ -15783,7 +17874,7 @@ function evaluateClaims(title2, body, tamper, checks) {
 ${body}`)) {
     if (c.kind === "tests_added") {
       const n2 = tamper.addedTestCases;
-      if (n2 > 0) claims.push({ ...c, verdict: "backed", why: `${plural2(n2, "test case")} added` });
+      if (n2 > 0) claims.push({ ...c, verdict: "backed", why: `${plural4(n2, "test case")} added` });
       else {
         const why = tamper.testStats.length === 0 ? "the diff changes no test files" : `test files changed but no new test case was added (net assertions ${tamper.net.assertions >= 0 ? "+" : ""}${tamper.net.assertions})`;
         claims.push({ ...c, verdict: "unbacked", why });
@@ -15805,48 +17896,6 @@ ${body}`)) {
     }
   }
   return { claims, findings };
-}
-
-// ../packages/shared/src/glob.ts
-var cache = /* @__PURE__ */ new Map();
-function escapeRe(s) {
-  return s.replace(/[.+^${}()|[\]\\]/g, "\\$&");
-}
-function globToRegExp(pattern) {
-  const hit = cache.get(pattern);
-  if (hit) return hit;
-  let p = pattern.trim();
-  let anchored = false;
-  if (p.startsWith("/")) {
-    anchored = true;
-    p = p.slice(1);
-  }
-  if (p.endsWith("/")) p += "**";
-  if (!anchored && !p.includes("/")) p = "**/" + p;
-  let re = "";
-  for (let i = 0; i < p.length; i++) {
-    const c = p[i];
-    if (c === "*") {
-      if (p[i + 1] === "*") {
-        const slashAfter = p[i + 2] === "/";
-        re += slashAfter ? "(?:.*/)?" : ".*";
-        i += slashAfter ? 2 : 1;
-      } else re += "[^/]*";
-    } else if (c === "?") re += "[^/]";
-    else if (c === "{") {
-      const end = p.indexOf("}", i);
-      if (end > i) {
-        re += "(?:" + p.slice(i + 1, end).split(",").map(escapeRe).join("|") + ")";
-        i = end;
-      } else re += "\\{";
-    } else re += escapeRe(c);
-  }
-  const rx = new RegExp(`^${re}(?:/.*)?$`);
-  cache.set(pattern, rx);
-  return rx;
-}
-function matchesAny(path, globs) {
-  return globs.some((g) => globToRegExp(g).test(path));
 }
 
 // ../evidence/src/diff/patch.ts
@@ -15891,7 +17940,7 @@ function parseGitDiff(text) {
   for (const chunk of chunks) {
     const lines = chunk.split("\n");
     const header = lines[0];
-    let status = "modified";
+    let status2 = "modified";
     let oldPath;
     let newPath;
     let binary = false;
@@ -15899,15 +17948,15 @@ function parseGitDiff(text) {
     for (; i < lines.length; i++) {
       const l = lines[i];
       if (l.startsWith("@@")) break;
-      if (l.startsWith("new file mode")) status = "added";
-      else if (l.startsWith("deleted file mode")) status = "removed";
+      if (l.startsWith("new file mode")) status2 = "added";
+      else if (l.startsWith("deleted file mode")) status2 = "removed";
       else if (l.startsWith("rename from ")) {
         oldPath = unquote(l.slice(12));
-        status = "renamed";
+        status2 = "renamed";
       } else if (l.startsWith("rename to ")) newPath = unquote(l.slice(10));
       else if (l.startsWith("copy from ")) {
         oldPath = unquote(l.slice(10));
-        status = "copied";
+        status2 = "copied";
       } else if (l.startsWith("copy to ")) newPath = unquote(l.slice(8));
       else if (l.startsWith("--- ")) {
         const p = unquote(l.slice(4));
@@ -15924,13 +17973,13 @@ function parseGitDiff(text) {
         newPath ??= m[2];
       }
     }
-    const path = status === "removed" ? oldPath ?? newPath ?? "" : newPath ?? oldPath ?? "";
+    const path = status2 === "removed" ? oldPath ?? newPath ?? "" : newPath ?? oldPath ?? "";
     const patch = binary ? void 0 : lines.slice(i).join("\n").replace(/\n$/, "") || void 0;
     const parsed = parseHunks(patch);
     files.push({
       path,
-      previousPath: status === "renamed" || status === "copied" ? oldPath : void 0,
-      status,
+      previousPath: status2 === "renamed" || status2 === "copied" ? oldPath : void 0,
+      status: status2,
       additions: parsed.filter((d) => d.kind === "add").length,
       deletions: parsed.filter((d) => d.kind === "del").length,
       patch: binary ? void 0 : patch ?? ""
@@ -16074,7 +18123,7 @@ function compress(lines) {
 }
 
 // ../evidence/src/analyze/provenance.ts
-var plural3 = (n2, noun) => `${n2} ${noun}${n2 === 1 ? "" : "s"}`;
+var plural5 = (n2, noun) => `${n2} ${noun}${n2 === 1 ? "" : "s"}`;
 var AGENT_CATALOG = [
   {
     // Verified: claude[bot] and the claude/ prefix are the defaults of anthropics/claude-code-action
@@ -16307,7 +18356,7 @@ function detectProvenance(snap, m) {
           add({
             agent: GIT_AI_TOOL_TO_AGENT[lc(t.tool)] ?? t.tool,
             source: "git_ai",
-            detail: `${short3}: git-ai note, ${plural3(s.aiLines, "AI line")}${"model" in t && t.model ? `, ${t.model}` : ""}`
+            detail: `${short3}: git-ai note, ${plural5(s.aiLines, "AI line")}${"model" in t && t.model ? `, ${t.model}` : ""}`
           });
         }
       }
@@ -16407,7 +18456,7 @@ function evaluateSize(files, policy) {
 }
 
 // ../evidence/src/analyze/tamper.ts
-var plural4 = (n2, noun) => `${n2} ${noun}${n2 === 1 ? "" : "s"}`;
+var plural6 = (n2, noun) => `${n2} ${noun}${n2 === 1 ? "" : "s"}`;
 var LANG_RULES = {
   js: {
     testCase: /(?:^|[\s;(,])[xf]?(?:it|test)(?:\.[a-zA-Z]+)*\s*(?:\(|`)/,
@@ -16526,13 +18575,13 @@ function evaluateTamper(files, policy) {
     findings.push({
       id: "tests_removed",
       title: "Fewer test cases than before",
-      detail: `Net ${plural4(net.cases, "test case")} across the diff. Per file: ${perFile((s) => s.casesAdded - s.casesRemoved)}.`
+      detail: `Net ${plural6(net.cases, "test case")} across the diff. Per file: ${perFile((s) => s.casesAdded - s.casesRemoved)}.`
     });
   if (net.assertions < 0)
     findings.push({
       id: "assertions_dropped",
       title: "Assertion count dropped",
-      detail: `Net ${plural4(net.assertions, "assertion")} across test files. Per file: ${perFile((s) => s.assertionsAdded - s.assertionsRemoved)}.`
+      detail: `Net ${plural6(net.assertions, "assertion")} across test files. Per file: ${perFile((s) => s.assertionsAdded - s.assertionsRemoved)}.`
     });
   const loc = (kind, pick2) => testStats.flatMap((s) => pick2(s).map((l) => ({ path: s.path, line: l.line, message: `${kind}: ${l.text.trim().slice(0, 160)}` })));
   const lineFinding = (id, title2, kind, pick2) => {
@@ -16634,7 +18683,7 @@ var RestClient = class {
   /** The shared transport, for callers that need plain REST. */
   gh;
   constructor(token, opts = {}) {
-    this.gh = new GitHub({ token, apiUrl: opts.baseUrl ?? DEFAULT_API_URL, userAgent: USER_AGENT, fetch: opts.fetch });
+    this.gh = new GitHub({ token, apiUrl: opts.baseUrl ?? DEFAULT_API_URL, userAgent: USER_AGENT3, fetch: opts.fetch });
   }
   async raw(method, pathOrUrl, body) {
     const res = await this.gh.request(method, pathOrUrl, body);
@@ -16790,7 +18839,7 @@ async function fetchRequired(api, owner, repo, branch) {
   return { contexts: requiredContexts(set), sources, checks: set.required, notes: snap.notes };
 }
 async function fetchPolicyText(api, owner, repo, baseSha) {
-  return await api.getFileContent(owner, repo, CONFIG_FILE, baseSha) ?? await api.getFileContent(owner, repo, ".mainfast.yaml", baseSha);
+  return await api.getFileContent(owner, repo, CONFIG_FILE3, baseSha) ?? await api.getFileContent(owner, repo, ".mainfast.yaml", baseSha);
 }
 async function collectSnapshot(api, repoFull, prNumber, policy, opts = {}) {
   const [owner, repo] = repoFull.split("/");
@@ -16847,11 +18896,11 @@ function mockFetch(routes, opts = {}) {
     } else {
       reply = { status: 404, body: { message: "Not Found" } };
     }
-    const status = reply.status ?? 200;
+    const status2 = reply.status ?? 200;
     const headers = { ...reply.headers };
     if (reply.link) headers.link = reply.link;
     const text = reply.body === void 0 ? "" : JSON.stringify(reply.body);
-    return new Response(status === 204 || status === 304 ? null : text, { status, headers });
+    return new Response(status2 === 204 || status2 === 304 ? null : text, { status: status2, headers });
   });
   fn.calls = calls;
   fn.fetch = fn;
@@ -16863,63 +18912,8 @@ function mockFetch2(routes, opts = {}) {
   return mockFetch(routes, { rawBodies: true, echoWrites: true, baseUrl: opts.baseUrl ?? "https://api.github.com" });
 }
 
-// ../packages/shared/src/markdown.ts
-var MAX_INLINE = 500;
-var NEWLINES = /\r\n|[\r\n\u2028\u2029\u0085]/g;
-var CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g;
-function cap(s, max) {
-  const cps = Array.from(s);
-  return cps.length <= max ? s : `${cps.slice(0, Math.max(0, max - 1)).join("")}\u2026`;
-}
-function oneLine(s) {
-  return s.replace(NEWLINES, " ").replace(/\t/g, " ").replace(CONTROL, "");
-}
-var MD_SPECIAL = /[&<>\\`*_[\]()!#|~]/g;
-var HTML = { "&": "&amp;", "<": "&lt;", ">": "&gt;" };
-function noMentions(s) {
-  return s.replace(/@(?=[A-Za-z0-9])/g, "@\u200B");
-}
-function mdText(s, max = MAX_INLINE) {
-  return noMentions(cap(oneLine(s), max).replace(MD_SPECIAL, (ch) => HTML[ch] ?? `\\${ch}`));
-}
-function mdCode(s, max = MAX_INLINE) {
-  const body = cap(oneLine(s), max);
-  if (!body.trim()) return mdText(body);
-  const longest = Math.max(0, ...(body.match(/`+/g) ?? []).map((r) => r.length));
-  const fence = "`".repeat(longest + 1);
-  const pad = /^[` ]|[` ]$/.test(body) ? " " : "";
-  return `${fence}${pad}${body}${pad}${fence}`;
-}
-function mdInline(s, max = MAX_INLINE) {
-  const t = cap(oneLine(s), max);
-  let out = "";
-  let last = 0;
-  for (const m of t.matchAll(/`([^`]+)`/g)) {
-    out += mdText(t.slice(last, m.index), Infinity) + mdCode(m[1], Infinity);
-    last = m.index + m[0].length;
-  }
-  return out + mdText(t.slice(last), Infinity);
-}
-function plainText(s, max, singleLine = false) {
-  const t = singleLine ? oneLine(s) : s.replace(/\r\n?/g, "\n").replace(CONTROL, "");
-  return cap(t, max);
-}
-function safeUrl(u) {
-  return u && /^https:\/\/[^\s()<>\\`"']+$/.test(u) ? u : void 0;
-}
-function mdCell(s, max = MAX_INLINE) {
-  const t = cap(oneLine(s), max);
-  let out = "";
-  let last = 0;
-  for (const m of t.matchAll(/`([^`]+)`/g)) {
-    out += mdText(t.slice(last, m.index), Infinity) + mdCode(m[1], Infinity).replace(/\|/g, "\\|");
-    last = m.index + m[0].length;
-  }
-  return out + mdText(t.slice(last), Infinity);
-}
-
 // ../evidence/src/render.ts
-var plural5 = (n2, noun) => `${n2} ${noun}${n2 === 1 ? "" : "s"}`;
+var plural7 = (n2, noun) => `${n2} ${noun}${n2 === 1 ? "" : "s"}`;
 var MAX_SUMMARY = 65e3;
 var MAX_CELL_ITEM = 200;
 var MAX_LIST = 20;
@@ -16930,7 +18924,7 @@ function joinCapped(items, sep3) {
   const shown = items.slice(0, MAX_LIST).join(sep3);
   return items.length > MAX_LIST ? `${shown}${sep3}+${items.length - MAX_LIST} more` : shown;
 }
-function headline(r, e = (s) => s) {
+function headline2(r, e = (s) => s) {
   const fails = r.flags.filter((f) => f.severity === "fail").length;
   const warns = r.flags.length - fails;
   if (!r.applies) return "Not an agent PR";
@@ -16939,7 +18933,7 @@ function headline(r, e = (s) => s) {
   return parts.length ? parts.join(", ") : "All evidence present";
 }
 function checkTitle(r) {
-  return headline(r);
+  return headline2(r);
 }
 function badge(r) {
   if (!r.applies) return "PASS";
@@ -16971,8 +18965,8 @@ function requiredCell(r, e = MD) {
   if (!c.required.length)
     return c.requiredSources.length ? `none configured${unknown2}` : "unknown (could not read rulesets or branch protection; list the checks in `required_checks`)";
   const ok = c.required.filter((x) => x.state === "success").length;
-  const bad = c.required.filter((x) => x.state !== "success").map((x) => `${e.t(x.context, MAX_CELL_ITEM)}: ${e.t(x.state, 40)}`);
-  return `${ok}/${c.required.length} passed${bad.length ? ` \u2014 ${joinCapped(bad, ", ")}` : ""}${unknown2}`;
+  const bad2 = c.required.filter((x) => x.state !== "success").map((x) => `${e.t(x.context, MAX_CELL_ITEM)}: ${e.t(x.state, 40)}`);
+  return `${ok}/${c.required.length} passed${bad2.length ? ` \u2014 ${joinCapped(bad2, ", ")}` : ""}${unknown2}`;
 }
 function coverageCell(r, e = MD) {
   const c = r.coverage;
@@ -16980,7 +18974,7 @@ function coverageCell(r, e = MD) {
   if (!c.present) return "no report";
   const format = e.t(String(c.format), 40);
   if (c.pct === void 0) return `no instrumented changed lines (${format})`;
-  return `${c.pct}% (${c.covered}/${c.instrumented} changed lines, ${format})${c.notInReport.length ? `; ${plural5(c.notInReport.length, "changed file")} not in report` : ""}`;
+  return `${c.pct}% (${c.covered}/${c.instrumented} changed lines, ${format})${c.notInReport.length ? `; ${plural7(c.notInReport.length, "changed file")} not in report` : ""}`;
 }
 function tamperCell(r) {
   const t = r.tamper.touched;
@@ -16995,7 +18989,7 @@ function tamperCell(r) {
   const w = [];
   const s = r.tamper.testStats;
   const skips = s.reduce((n2, x) => n2 + x.skips.length + x.focus.length, 0);
-  if (skips) w.push(`${plural5(skips, "skip/focus marker")}`);
+  if (skips) w.push(`${plural7(skips, "skip/focus marker")}`);
   if (r.tamper.net.assertions < 0) w.push(`assertions ${r.tamper.net.assertions}`);
   if (r.tamper.net.cases < 0) w.push(`test cases ${r.tamper.net.cases}`);
   return [...parts, ...w].join(", ") || "nothing sensitive touched";
@@ -17007,8 +19001,8 @@ function claimsCell(r, e = MD) {
 function renderCard(r, opts = {}) {
   const short3 = r.pr.headSha.slice(0, 7);
   const lines = [];
-  if (opts.marker !== false) lines.push(COMMENT_MARKER);
-  lines.push(`### ${PRODUCT_NAME}: ${badge(r)} \u2014 ${headline(r, (s) => mdText(s))}`);
+  if (opts.marker !== false) lines.push(COMMENT_MARKER2);
+  lines.push(`### ${PRODUCT_NAME}: ${badge(r)} \u2014 ${headline2(r, (s) => mdText(s))}`);
   const meta2 = [`head ${mdCode(short3)}`, r.provenance.agents.length ? r.provenance.agents.map((a) => mdText(a, 60)).join(", ") : "no agent detected"];
   const checkUrl = safeUrl(opts.checkUrl);
   if (checkUrl) meta2.push(`[check run](${checkUrl})`);
@@ -17021,7 +19015,7 @@ function renderCard(r, opts = {}) {
     lines.push(`| Changed-line coverage | ${coverageCell(r)} |`);
     lines.push(`| Sensitive files / test weakening | ${tamperCell(r)} |`);
     lines.push(`| Description claims | ${claimsCell(r)} |`);
-    lines.push(`| Diff size | +${r.size.additions} \u2212${r.size.deletions} in ${plural5(r.size.files, "file")} |`);
+    lines.push(`| Diff size | +${r.size.additions} \u2212${r.size.deletions} in ${plural7(r.size.files, "file")} |`);
     lines.push(`| Secret-like strings | ${r.secrets.length ? `${r.secrets.length} found` : "none"} |`, "");
     const section = (sev, heading) => {
       const fs = r.flags.filter((f) => f.severity === sev);
@@ -17056,7 +19050,7 @@ function renderCard(r, opts = {}) {
     for (const w of r.policyWarnings.slice(0, 50)) lines.push(`- ${mdText(w)}`);
     lines.push("", "</details>", "");
   }
-  lines.push(`<sub>This evidence covers ${mdCode(r.pr.headSha, 80)} only and is re-evaluated on every push. The policy is read from the base branch. [What is this?](${DOCS_URL})</sub>`);
+  lines.push(`<sub>This evidence covers ${mdCode(r.pr.headSha, 80)} only and is re-evaluated on every push. The policy is read from the base branch. [What is this?](${DOCS_URL3})</sub>`);
   const out = lines.join("\n");
   return out.length > MAX_SUMMARY ? `${out.slice(0, MAX_SUMMARY - 40)}
 
@@ -17065,7 +19059,7 @@ function renderCard(r, opts = {}) {
 function renderText(r) {
   const e = TEXT;
   const out = [];
-  out.push(`${PRODUCT_NAME}: ${badge(r)} \u2014 ${headline(r, (s) => e.t(s))}`);
+  out.push(`${PRODUCT_NAME}: ${badge(r)} \u2014 ${headline2(r, (s) => e.t(s))}`);
   out.push(`head ${r.pr.headSha.slice(0, 7)} \xB7 ${r.provenance.agents.length ? r.provenance.agents.map((a) => e.t(a, 60)).join(", ") : "no agent detected"}`);
   if (!r.applies) out.push(`${e.t(r.appliesReason)}; the policy checks agent PRs only (set apply_to: all to check every PR).`);
   if (r.applies) {
@@ -17075,7 +19069,7 @@ function renderText(r) {
       ["Changed-line coverage", coverageCell(r, e)],
       ["Sensitive files", tamperCell(r)],
       ["Description claims", claimsCell(r, e)],
-      ["Diff size", `+${r.size.additions} \u2212${r.size.deletions} in ${plural5(r.size.files, "file")}`],
+      ["Diff size", `+${r.size.additions} \u2212${r.size.deletions} in ${plural7(r.size.files, "file")}`],
       ["Secret-like strings", r.secrets.length ? `${r.secrets.length} found` : "none"]
     ];
     out.push("");
@@ -17117,7 +19111,7 @@ function checkRunPayload(r) {
   ).slice(0, 50);
   const pending = r.applies && r.conclusion === "pending";
   return {
-    name: CHECK_NAME,
+    name: CHECK_NAME2,
     head_sha: r.pr.headSha,
     status: pending ? "in_progress" : "completed",
     ...pending ? {} : { conclusion: r.conclusion === "pending" ? "neutral" : r.conclusion },
@@ -17127,13 +19121,13 @@ function checkRunPayload(r) {
 
 // ../evidence/src/github/publish.ts
 function findSticky2(comments, author) {
-  return findSticky(comments, COMMENT_MARKER, author);
+  return findSticky(comments, COMMENT_MARKER2, author);
 }
 async function publish(api, report, opts = {}) {
   const [owner, repo] = report.repo.split("/");
   const payload = checkRunPayload(report);
-  const existing = (await api.listCheckRunsForRef(owner, repo, report.pr.headSha, CHECK_NAME)).find(
-    (r) => r.name === CHECK_NAME && r.head_sha === report.pr.headSha && (!opts.checkRunApp || r.app?.slug === opts.checkRunApp)
+  const existing = (await api.listCheckRunsForRef(owner, repo, report.pr.headSha, CHECK_NAME2)).find(
+    (r) => r.name === CHECK_NAME2 && r.head_sha === report.pr.headSha && (!opts.checkRunApp || r.app?.slug === opts.checkRunApp)
   );
   const { name: _n, head_sha: _h, ...update } = payload;
   const run = existing ? await api.updateCheckRun(owner, repo, existing.id, update) : await api.createCheckRun(owner, repo, payload);
@@ -17157,53 +19151,12 @@ async function publish(api, report, opts = {}) {
 var import_node_fs2 = require("node:fs");
 var import_node_path2 = require("node:path");
 
-// ../packages/shared/src/repo-file.ts
-var import_node_fs = require("node:fs");
-var import_node_path = require("node:path");
-var MAX_REPO_FILE_BYTES = 1024 * 1024;
-var UnsafeRepoPathError = class extends Error {
-};
-function lstatOrUndefined(path) {
-  try {
-    return (0, import_node_fs.lstatSync)(path);
-  } catch (e) {
-    if (e.code === "ENOENT" || e.code === "ENOTDIR") return void 0;
-    throw e;
-  }
-}
-function repoPathKind(root, rel) {
-  const clean = (0, import_node_path.normalize)(rel);
-  if ((0, import_node_path.isAbsolute)(rel) || clean === ".." || clean.startsWith(`..${import_node_path.sep}`)) throw new UnsafeRepoPathError(`refusing a path outside the repository: ${rel}`);
-  let cur = root;
-  let kind = "directory";
-  for (const part of clean.split(import_node_path.sep).filter((p) => p && p !== ".")) {
-    cur = (0, import_node_path.join)(cur, part);
-    const st = lstatOrUndefined(cur);
-    if (!st) return void 0;
-    if (st.isSymbolicLink()) throw new UnsafeRepoPathError(`refusing to follow a symlink: ${rel}`);
-    kind = st.isFile() ? "file" : st.isDirectory() ? "directory" : "other";
-  }
-  return kind;
-}
-function readRepoFile(root, rel, maxBytes = MAX_REPO_FILE_BYTES) {
-  const kind = repoPathKind(root, rel);
-  if (kind === void 0) return void 0;
-  if (kind !== "file") throw new UnsafeRepoPathError(`not a regular file: ${rel}`);
-  const fd = (0, import_node_fs.openSync)((0, import_node_path.join)(root, rel), import_node_fs.constants.O_RDONLY | import_node_fs.constants.O_NOFOLLOW);
-  try {
-    if ((0, import_node_fs.fstatSync)(fd).size > maxBytes) throw new UnsafeRepoPathError(`too large to read (over ${maxBytes} bytes): ${rel}`);
-    return (0, import_node_fs.readFileSync)(fd, "utf8");
-  } finally {
-    (0, import_node_fs.closeSync)(fd);
-  }
-}
-
 // ../evidence/src/diff/git.ts
-var import_node_child_process2 = require("node:child_process");
+var import_node_child_process3 = require("node:child_process");
 var GIT_AI_NOTES_REF = "refs/notes/ai";
 function git2(cwd, args, opts = {}) {
   try {
-    return (0, import_node_child_process2.execFileSync)("git", args, {
+    return (0, import_node_child_process3.execFileSync)("git", args, {
       cwd,
       encoding: "utf8",
       maxBuffer: 256 * 1024 * 1024,
@@ -17301,20 +19254,20 @@ function localSnapshot(cwd, o) {
   };
 }
 function localPolicyText(cwd, baseRev) {
-  return showFile(cwd, baseRev, CONFIG_FILE) ?? showFile(cwd, baseRev, ".mainfast.yaml");
+  return showFile(cwd, baseRev, CONFIG_FILE3) ?? showFile(cwd, baseRev, ".mainfast.yaml");
 }
 
 // ../evidence/src/cli.ts
 var HELP = `${PRODUCT_NAME} \u2014 proof, not review, for agent-written pull requests.
 
 Usage:
-  ${CLI_NAME} local --base <ref> [--head <ref>] [--repo <dir>] [--body-file <f>] [--title <t>]
+  ${CLI_NAME3} local --base <ref> [--head <ref>] [--repo <dir>] [--body-file <f>] [--title <t>]
                     [--branch <name>] [--label <l>]... [--author <login>] [--coverage <file>]...
                     [--config <file>] [--all] [--format text|markdown] [--json]
       Offline: diff, tests weakening, claims, secrets, provenance from git (incl. git-ai notes).
-      Check-based evidence is not evaluated. Policy is read from <base>:${CONFIG_FILE} unless --config.
+      Check-based evidence is not evaluated. Policy is read from <base>:${CONFIG_FILE3} unless --config.
 
-  ${CLI_NAME} pr --repo <owner/name> --pr <n> [--token <t>] [--api-url <url>] [--fixture <routes.json>]
+  ${CLI_NAME3} pr --repo <owner/name> --pr <n> [--token <t>] [--api-url <url>] [--fixture <routes.json>]
                  [--coverage <file>]... [--post [--comment-author <login>]]
                  [--format text|markdown] [--json]
       Full evaluation through the GitHub REST API (token from --token or GITHUB_TOKEN).
@@ -17322,7 +19275,7 @@ Usage:
       and sticky comment (default: print only); only a comment written by --comment-author
       (default: the token's own login, else github-actions[bot]) is ever edited.
 
-  ${CLI_NAME} flags
+  ${CLI_NAME3} flags
       List every flag, its default severity and the one-line fix.
 
   --format text      plain text (default when stdout is a terminal)
@@ -17458,27 +19411,27 @@ if (isMain) {
 }
 
 // ../intact/src/brand.ts
-var P2 = product("intact");
-var BRAND = {
+var P4 = product("intact");
+var BRAND3 = {
   suiteName: SUITE.name,
-  productName: P2.productName,
-  productSlug: P2.slug,
-  cliName: P2.cliName,
+  productName: P4.productName,
+  productSlug: P4.slug,
+  cliName: P4.cliName,
   configFile: SUITE.configFile,
-  configSection: P2.configSection,
-  checkName: P2.checkName,
-  commentMarker: P2.commentMarker,
+  configSection: P4.configSection,
+  checkName: P4.checkName,
+  commentMarker: P4.commentMarker,
   githubOrg: SUITE.githubOrg,
   githubRepo: SUITE.githubRepo,
   homepageUrl: SUITE.homepageUrl,
-  docsUrl: P2.docsUrl,
+  docsUrl: P4.docsUrl,
   issuesUrl: SUITE.issuesUrl,
-  actionRef: P2.actionRef,
+  actionRef: P4.actionRef,
   envPrefix: SUITE.envPrefix,
   author: SUITE.author
 };
 function envName(suffix) {
-  return `${BRAND.envPrefix}_${suffix}`;
+  return `${BRAND3.envPrefix}_${suffix}`;
 }
 
 // ../intact/src/automerge.ts
@@ -17546,7 +19499,7 @@ function parseDiff(text) {
     if (run && cur) cur.blocks.push(run);
     run = null;
   };
-  const finish = () => {
+  const finish2 = () => {
     closeRun();
     if (!cur) return;
     if (!sawMinus && cur.oldPath === "" && cur.newPath === "") {
@@ -17597,7 +19550,7 @@ function parseDiff(text) {
     }
     if (line.startsWith("\\")) continue;
     if (line.startsWith("diff --git ")) {
-      finish();
+      finish2();
       headerPaths = pathsFromGitHeader(line.slice("diff --git ".length));
       sawMinus = false;
       cur = {
@@ -17664,7 +19617,7 @@ function parseDiff(text) {
       continue;
     }
   }
-  finish();
+  finish2();
   return files;
 }
 function fullSide(sparse) {
@@ -17815,9 +19768,9 @@ var DEFAULT_IGNORE = [
 function defaultConfig() {
   return { version: 1, mainBranch: void 0, ignore: [], severity: [], source: void 0 };
 }
-function configFromDoc(doc, source = BRAND.configFile) {
+function configFromDoc2(doc, source = BRAND3.configFile) {
   const fail = (msg) => {
-    throw new MainfastConfigError(`${source}: ${BRAND.configSection}.${msg}`);
+    throw new MainfastConfigError(`${source}: ${BRAND3.configSection}.${msg}`);
   };
   const raw = getSection(doc, "intact", { known: INTACT_KEYS, source });
   const cfg = defaultConfig();
@@ -17845,17 +19798,17 @@ function configFromDoc(doc, source = BRAND.configFile) {
   }
   return cfg;
 }
-function parseConfig(text, source = BRAND.configFile) {
+function parseConfig2(text, source = BRAND3.configFile) {
   const doc = parseConfigDoc(text, source);
   if (doc.extends !== void 0) {
     throw new MainfastConfigError(`${source}: extends needs repository access; resolve the config with resolveIntactConfig() first`);
   }
-  return configFromDoc(doc, source);
+  return configFromDoc2(doc, source);
 }
-async function resolveIntactConfig(text, fetcher, source = BRAND.configFile) {
+async function resolveIntactConfig(text, fetcher, source = BRAND3.configFile) {
   if (text === void 0) return defaultConfig();
   const { doc, extendedFrom } = await resolveConfig(text, fetcher, source);
-  const cfg = configFromDoc(doc, source);
+  const cfg = configFromDoc2(doc, source);
   if (extendedFrom) cfg.extendedFrom = extendedFrom;
   return cfg;
 }
@@ -17864,13 +19817,13 @@ function configPath(repoRoot3, explicitPath) {
     if (!(0, import_node_fs5.existsSync)(explicitPath)) throw new MainfastConfigError(`config file not found: ${explicitPath}`);
     return explicitPath;
   }
-  const path = (0, import_node_path5.join)(repoRoot3, BRAND.configFile);
+  const path = (0, import_node_path5.join)(repoRoot3, BRAND3.configFile);
   return (0, import_node_fs5.existsSync)(path) ? path : void 0;
 }
 function loadConfig(repoRoot3, explicitPath) {
-  if (explicitPath) return parseConfig((0, import_node_fs5.readFileSync)(configPath(repoRoot3, explicitPath), "utf8"), explicitPath);
-  const text = readRepoFile(repoRoot3, BRAND.configFile);
-  return text === void 0 ? defaultConfig() : parseConfig(text, (0, import_node_path5.join)(repoRoot3, BRAND.configFile));
+  if (explicitPath) return parseConfig2((0, import_node_fs5.readFileSync)(configPath(repoRoot3, explicitPath), "utf8"), explicitPath);
+  const text = readRepoFile(repoRoot3, BRAND3.configFile);
+  return text === void 0 ? defaultConfig() : parseConfig2(text, (0, import_node_path5.join)(repoRoot3, BRAND3.configFile));
 }
 function matchesAny2(path, patterns) {
   return patterns.some((g) => globToRegExp(g).test(path));
@@ -17884,12 +19837,12 @@ function levelFor(cfg, path, fallback) {
 }
 
 // ../intact/src/git.ts
-var import_node_child_process3 = require("node:child_process");
+var import_node_child_process4 = require("node:child_process");
 var GitError = class extends Error {
-  constructor(message, args, status, stderr) {
+  constructor(message, args, status2, stderr) {
     super(message);
     this.args = args;
-    this.status = status;
+    this.status = status2;
     this.stderr = stderr;
     this.name = "GitError";
   }
@@ -17921,7 +19874,7 @@ var Git = class {
   /** Run git; throws GitError unless the exit code is in `okStatus`. */
   run(args, opts = {}) {
     const ok = opts.okStatus ?? [0];
-    const res = (0, import_node_child_process3.spawnSync)("git", [...BASE_CONFIG, ...args], {
+    const res = (0, import_node_child_process4.spawnSync)("git", [...BASE_CONFIG, ...args], {
       cwd: opts.cwd ?? this.cwd,
       encoding: "utf8",
       maxBuffer: 1024 * 1024 * 512,
@@ -17931,16 +19884,16 @@ var Git = class {
     if (res.error) {
       throw new GitError(`git ${args[0]} failed to start: ${res.error.message}`, args, null, "");
     }
-    const status = res.status ?? -1;
-    if (!ok.includes(status)) {
+    const status2 = res.status ?? -1;
+    if (!ok.includes(status2)) {
       throw new GitError(
-        `git ${args.join(" ")} exited ${status}: ${res.stderr.trim()}`,
+        `git ${args.join(" ")} exited ${status2}: ${res.stderr.trim()}`,
         args,
-        status,
+        status2,
         res.stderr
       );
     }
-    return { stdout: res.stdout, stderr: res.stderr, status };
+    return { stdout: res.stdout, stderr: res.stderr, status: status2 };
   }
   out(args) {
     return this.run(args).stdout;
@@ -18068,10 +20021,10 @@ var GENERATED_PATHS = [
 ];
 var GENERATED_HEADER = /@generated|\bDO NOT EDIT\b|\bauto-?generated\b/i;
 var HEADER_LINES = 5;
-var VERSION3 = /(?<![\d.])v?\d+\.\d+\.\d+(?![.\d])(?:[-+][0-9A-Za-z.+-]*)?|\b[0-9a-f]{40}\b/g;
+var VERSION5 = /(?<![\d.])v?\d+\.\d+\.\d+(?![.\d])(?:[-+][0-9A-Za-z.+-]*)?|\b[0-9a-f]{40}\b/g;
 var PLACEHOLDER2 = "\0";
 var MOVED_MIN_LENGTH = 20;
-var normalize2 = (line) => line.trim().replace(VERSION3, PLACEHOLDER2);
+var normalize2 = (line) => line.trim().replace(VERSION5, PLACEHOLDER2);
 function isVersionOnly(h) {
   if (h.added.length === 0 || h.removed.length === 0) return false;
   const counts = /* @__PURE__ */ new Map();
@@ -18112,7 +20065,7 @@ function isGenerated(git4, rev, path) {
 }
 
 // ../intact/src/analyze.ts
-var plural6 = (n2, noun) => `${n2} ${noun}${n2 === 1 ? "" : "s"}`;
+var plural8 = (n2, noun) => `${n2} ${noun}${n2 === 1 ? "" : "s"}`;
 var EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 var WINDOW = 2;
 var PARTIAL_THRESHOLD = 0.2;
@@ -18175,7 +20128,7 @@ function analyzeTwoParent(git4, report, opts) {
   report.changedFromAutoMerge = relevant.map(filePath).sort();
   report.conflictedFiles = [...auto.conflicted].filter((p) => !isIgnored(config2, p)).sort();
   const ignoredCount = auto.files.length - relevant.length;
-  if (ignoredCount > 0) report.notes.push(`${plural6(ignoredCount, "file")} differing from the automatic merge are ignored by config`);
+  if (ignoredCount > 0) report.notes.push(`${plural8(ignoredCount, "file")} differing from the automatic merge are ignored by config`);
   if (relevant.length === 0) {
     report.status = "clean";
     return;
@@ -18477,7 +20430,7 @@ function findEvil(git4, ctx) {
 }
 
 // ../intact/package.json
-var package_default3 = {
+var package_default5 = {
   name: "@mainfast/intact",
   version: "0.1.0",
   private: true,
@@ -18520,7 +20473,7 @@ var package_default3 = {
 };
 
 // ../intact/src/version.ts
-var VERSION4 = package_default3.version;
+var VERSION6 = package_default5.version;
 
 // ../intact/src/check.ts
 function repoRoot2(cwd) {
@@ -18567,8 +20520,8 @@ function runCheck(opts) {
     (sha) => analyzeMerge(git4, sha, { config: config2, mainSha: main7?.sha, strategy: opts.strategy })
   );
   return {
-    tool: BRAND.productName,
-    version: VERSION4,
+    tool: BRAND3.productName,
+    version: VERSION6,
     repo: root,
     range,
     mainRef: main7?.ref,
@@ -18601,7 +20554,7 @@ function exitCodeFor(report, failOn = "warning") {
 var import_node_fs6 = require("node:fs");
 var import_node_path6 = require("node:path");
 function apiClient(token, apiUrl) {
-  return new GitHub({ token: token || void 0, apiUrl, userAgent: `${BRAND.cliName}/${VERSION4}` });
+  return new GitHub({ token: token || void 0, apiUrl, userAgent: `${BRAND3.cliName}/${VERSION6}` });
 }
 function extendsFetcher(git4, root, rev, gh) {
   return {
@@ -18617,12 +20570,18 @@ function extendsFetcher(git4, root, rev, gh) {
 }
 async function loadWorkingTreeConfig(git4, root, explicitPath, gh) {
   if (explicitPath) return resolveIntactConfig((0, import_node_fs6.readFileSync)(configPath(root, explicitPath), "utf8"), extendsFetcher(git4, root, void 0, gh), explicitPath);
-  const text = readRepoFile(root, BRAND.configFile);
+  const text = readRepoFile(root, BRAND3.configFile);
   if (text === void 0) return resolveIntactConfig(void 0, void 0);
-  return resolveIntactConfig(text, extendsFetcher(git4, root, void 0, gh), (0, import_node_path6.join)(root, BRAND.configFile));
+  return resolveIntactConfig(text, extendsFetcher(git4, root, void 0, gh), (0, import_node_path6.join)(root, BRAND3.configFile));
+}
+async function loadConfigAtRev(git4, root, rev, gh) {
+  const text = git4.show(rev, BRAND3.configFile) ?? git4.show(rev, SUITE.configFileAlt);
+  const source = `${BRAND3.configFile}@${rev.slice(0, 7)}`;
+  return resolveIntactConfig(text, extendsFetcher(git4, root, rev, gh), source);
 }
 
 // ../intact/src/report.ts
+var plural9 = (n2, noun) => `${n2} ${noun}${n2 === 1 ? "" : "s"}`;
 var LEVEL_LABEL = { error: "ERROR", warning: "WARN ", notice: "NOTE ", off: "OFF  " };
 var STATUS_LABEL = {
   clean: "ok    clean (identical to the automatic merge)",
@@ -18714,7 +20673,7 @@ function groupFindings(findings) {
 function formatHuman(r) {
   const out = [];
   const scope = r.range ? ` in ${r.range}` : "";
-  out.push(`${BRAND.productName} ${r.version}: ${r.merges.length} merge commit${r.merges.length === 1 ? "" : "s"}${scope}${r.mainRef ? ` (main: ${r.mainRef})` : ""}`);
+  out.push(`${BRAND3.productName} ${r.version}: ${r.merges.length} merge commit${r.merges.length === 1 ? "" : "s"}${scope}${r.mainRef ? ` (main: ${r.mainRef})` : ""}`);
   if (r.merges.length === 0) {
     out.push("nothing to check");
     return out.join("\n") + "\n";
@@ -18730,19 +20689,57 @@ function formatHuman(r) {
   );
   return out.join("\n") + "\n";
 }
+function formatMarkdown(r) {
+  const s = r.summary;
+  const out = [];
+  const failed = s.findings.error + s.findings.warning > 0 || s.errors > 0;
+  out.push(`## ${BRAND3.productName}: ${failed ? "a merge dropped changes or added unexpected ones" : "merges intact"}`);
+  out.push("");
+  out.push(`${plural9(r.merges.length, "merge commit")} checked${r.range ? ` in \`${r.range}\`` : ""}. ${n(s.findings.error, "error")}, ${n(s.findings.warning, "warning")}, ${n(s.findings.notice, "notice")}.`);
+  out.push("");
+  for (const m of r.merges) {
+    out.push(`### \`${m.merge.short}\` ${escapeMd(m.merge.subject)}: ${m.status}`);
+    if (m.conflictedFiles.length) out.push(`Conflicted: ${m.conflictedFiles.map((p) => `\`${p}\``).join(", ")}`);
+    for (const n2 of m.notes) out.push(`> ${escapeMd(n2)}`);
+    if (m.error) out.push(`> error: ${escapeMd(m.error)}`);
+    if (m.findings.length) {
+      out.push("");
+      for (const g of groupFindings(m.findings)) {
+        const f = g[0];
+        const who = f.commit ? ` (${f.kind === "evil" ? "merge" : "from"} \`${f.commit.short}\` ${escapeMd(f.commit.subject)}, ${escapeMd(f.commit.author)})` : "";
+        out.push(`- **${f.level}** ${f.kind}${f.side ? ` (${f.side})` : ""} \`${lineRef(f)}\`: ${escapeMd(f.message)}${who}`);
+        const snippet = [...(f.added ?? []).map((l) => `+ ${l}`), ...(f.removed ?? []).map((l) => `- ${l}`)].slice(0, 8);
+        if (snippet.length) {
+          out.push("  ```diff");
+          for (const l of snippet) out.push(`  ${l}`);
+          out.push("  ```");
+        }
+        if (g.length > 1) {
+          const refs = g.slice(1).map((x) => x.mergeLines ? String(x.mergeLines.start) : "file").slice(0, 30);
+          out.push(`  - and ${g.length - 1} more like it at line${refs.length === 1 ? "" : "s"} ${refs.join(", ")}${g.length - 1 > 30 ? ", ..." : ""}`);
+        }
+      }
+    }
+    out.push("");
+  }
+  return out.join("\n");
+}
+function escapeMd(s) {
+  return s.replace(/([\\`*_[\]<>|])/g, "\\$1");
+}
 
 // ../intact/src/cli.ts
-var USAGE = `${BRAND.productName} ${VERSION4}: prove merge commits did not silently drop changes from main.
+var USAGE = `${BRAND3.productName} ${VERSION6}: prove merge commits did not silently drop changes from main.
 
 usage:
-  ${BRAND.cliName} check [<merge-commit> | --range A..B] [options]
+  ${BRAND3.cliName} check [<merge-commit> | --range A..B] [options]
 
   With no commit or range, checks every merge commit in <main>..HEAD.
 
 options:
   --range A..B        check every merge commit in the range
   --main <branch>     the main branch (default: config main_branch, origin/HEAD, main, master)
-  --config <path>     config file (default: ${BRAND.configFile} at the repo root). An
+  --config <path>     config file (default: ${BRAND3.configFile} at the repo root). An
                       owner/repo extends is read with GITHUB_TOKEN or GH_TOKEN when set
   --json              machine-readable report on stdout
   --fail-on <level>   lowest level that makes the exit code 1: error, warning (default), notice
@@ -18824,13 +20821,13 @@ async function main2(argv, io, env = process.env) {
   try {
     args = parseArgs2(argv);
   } catch (e) {
-    io.stderr(`${BRAND.cliName}: ${e.message}
+    io.stderr(`${BRAND3.cliName}: ${e.message}
 
 ${USAGE}`);
     return 2;
   }
   if (args.version) {
-    io.stdout(`${VERSION4}
+    io.stdout(`${VERSION6}
 `);
     return 0;
   }
@@ -18839,7 +20836,7 @@ ${USAGE}`);
     return args.help ? 0 : 2;
   }
   if (args.command !== "check") {
-    io.stderr(`${BRAND.cliName}: unknown command "${args.command}"
+    io.stderr(`${BRAND3.cliName}: unknown command "${args.command}"
 
 ${USAGE}`);
     return 2;
@@ -18861,8 +20858,8 @@ ${USAGE}`);
     return exitCodeFor(report, args.failOn);
   } catch (e) {
     const msg = e.message;
-    if (args.json) io.stdout(JSON.stringify({ tool: BRAND.productName, version: VERSION4, error: msg }, null, 2) + "\n");
-    io.stderr(`${BRAND.cliName}: ${msg}
+    if (args.json) io.stdout(JSON.stringify({ tool: BRAND3.productName, version: VERSION6, error: msg }, null, 2) + "\n");
+    io.stderr(`${BRAND3.cliName}: ${msg}
 `);
     return 2;
   }
@@ -18873,7 +20870,7 @@ var import_node_fs7 = require("node:fs");
 var import_node_util2 = require("node:util");
 
 // ../migrations/package.json
-var package_default4 = {
+var package_default6 = {
   name: "@mainfast/migrations",
   version: "0.1.0",
   private: true,
@@ -18916,24 +20913,24 @@ var package_default4 = {
 };
 
 // ../migrations/src/brand.ts
-var P3 = product("migrations");
-var BRAND2 = SUITE.name;
-var PRODUCT = P3.productName;
-var TOOL_ID = P3.slug;
-var CLI_NAME2 = P3.cliName;
-var VERSION5 = package_default4.version;
-var GITHUB_ORG2 = SUITE.githubOrg;
-var GITHUB_REPO2 = SUITE.githubRepo;
-var HOMEPAGE_URL2 = SUITE.homepageUrl;
-var DOCS_URL2 = P3.docsUrl;
-var ACTION_REF2 = P3.actionRef;
-var CONFIG_FILE2 = SUITE.configFile;
-var CONFIG_FILE_ALT = SUITE.configFileAlt;
-var CONFIG_SECTION2 = P3.configSection;
-var COMMENT_MARKER2 = P3.commentMarker;
-var DEFAULT_STALE_LABEL = P3.staleLabel;
-var STATUS_CONTEXT = P3.statusContext;
-var USER_AGENT2 = `${P3.cliName}/${VERSION5}`;
+var P5 = product("migrations");
+var BRAND4 = SUITE.name;
+var PRODUCT3 = P5.productName;
+var TOOL_ID3 = P5.slug;
+var CLI_NAME4 = P5.cliName;
+var VERSION7 = package_default6.version;
+var GITHUB_ORG4 = SUITE.githubOrg;
+var GITHUB_REPO4 = SUITE.githubRepo;
+var HOMEPAGE_URL4 = SUITE.homepageUrl;
+var DOCS_URL4 = P5.docsUrl;
+var ACTION_REF4 = P5.actionRef;
+var CONFIG_FILE4 = SUITE.configFile;
+var CONFIG_FILE_ALT3 = SUITE.configFileAlt;
+var CONFIG_SECTION4 = P5.configSection;
+var COMMENT_MARKER3 = P5.commentMarker;
+var DEFAULT_STALE_LABEL = P5.staleLabel;
+var STATUS_CONTEXT = P5.statusContext;
+var USER_AGENT4 = `${P5.cliName}/${VERSION7}`;
 
 // ../migrations/src/types.ts
 var FRAMEWORKS = ["alembic", "django", "prisma", "rails", "flyway", "drizzle", "typeorm"];
@@ -18949,8 +20946,8 @@ var DEFAULT_OUT_OF_ORDER = {
   drizzle: "error",
   typeorm: "warning"
 };
-var KNOWN_KEYS = ["enabled", "frameworks", "paths", "ignore", "outOfOrder", "label"];
-var DEFAULT_CONFIG = {
+var KNOWN_KEYS2 = ["enabled", "frameworks", "paths", "ignore", "outOfOrder", "label"];
+var DEFAULT_CONFIG2 = {
   frameworks: "auto",
   paths: {},
   ignore: [],
@@ -18966,32 +20963,32 @@ function strList2(v, where) {
 function isFramework(x) {
   return FRAMEWORKS.includes(x);
 }
-function parseConfig2(text) {
-  if (!text) return { ...DEFAULT_CONFIG, paths: {}, outOfOrder: { ...DEFAULT_OUT_OF_ORDER } };
-  const raw = loadSection(text, CONFIG_SECTION2, { known: KNOWN_KEYS });
-  const cfg = { ...DEFAULT_CONFIG, paths: {}, outOfOrder: { ...DEFAULT_OUT_OF_ORDER } };
+function parseConfig3(text) {
+  if (!text) return { ...DEFAULT_CONFIG2, paths: {}, outOfOrder: { ...DEFAULT_OUT_OF_ORDER } };
+  const raw = loadSection(text, CONFIG_SECTION4, { known: KNOWN_KEYS2 });
+  const cfg = { ...DEFAULT_CONFIG2, paths: {}, outOfOrder: { ...DEFAULT_OUT_OF_ORDER } };
   if (raw.frameworks !== void 0 && raw.frameworks !== "auto") {
-    const list6 = strList2(raw.frameworks, `${CONFIG_SECTION2}.frameworks`);
-    const bad = list6.filter((f) => !isFramework(f));
-    if (bad.length) throw new Error(`${CONFIG_SECTION2}.frameworks: unknown ${bad.join(", ")} (known: ${FRAMEWORKS.join(", ")})`);
+    const list6 = strList2(raw.frameworks, `${CONFIG_SECTION4}.frameworks`);
+    const bad2 = list6.filter((f) => !isFramework(f));
+    if (bad2.length) throw new Error(`${CONFIG_SECTION4}.frameworks: unknown ${bad2.join(", ")} (known: ${FRAMEWORKS.join(", ")})`);
     cfg.frameworks = list6;
   }
   if (raw.paths !== void 0) {
     if (typeof raw.paths !== "object" || raw.paths === null || Array.isArray(raw.paths))
-      throw new Error(`${CONFIG_SECTION2}.paths: expected a mapping of framework -> directories`);
+      throw new Error(`${CONFIG_SECTION4}.paths: expected a mapping of framework -> directories`);
     for (const [k, v] of Object.entries(raw.paths)) {
-      if (!isFramework(k)) throw new Error(`${CONFIG_SECTION2}.paths: unknown framework ${k}`);
-      cfg.paths[k] = strList2(v, `${CONFIG_SECTION2}.paths.${k}`);
+      if (!isFramework(k)) throw new Error(`${CONFIG_SECTION4}.paths: unknown framework ${k}`);
+      cfg.paths[k] = strList2(v, `${CONFIG_SECTION4}.paths.${k}`);
     }
   }
-  cfg.ignore = strList2(raw.ignore, `${CONFIG_SECTION2}.ignore`);
+  cfg.ignore = strList2(raw.ignore, `${CONFIG_SECTION4}.ignore`);
   if (raw.outOfOrder !== void 0) cfg.outOfOrder = parseOutOfOrder(raw.outOfOrder);
   if (raw.label !== void 0) cfg.label = String(raw.label);
   return cfg;
 }
 var isPolicy = (v) => typeof v === "string" && POLICIES.includes(v);
 function parseOutOfOrder(v) {
-  const where = `${CONFIG_SECTION2}.outOfOrder`;
+  const where = `${CONFIG_SECTION4}.outOfOrder`;
   const norm2 = (x) => x === false ? "off" : x;
   if (typeof v !== "object" || v === null) {
     const p = norm2(v);
@@ -19268,7 +21265,7 @@ var django = {
 };
 
 // ../migrations/src/frameworks/drizzle.ts
-var plural7 = (n2, noun) => `${n2} ${noun}${n2 === 1 ? "" : "s"}`;
+var plural10 = (n2, noun) => `${n2} ${noun}${n2 === 1 ? "" : "s"}`;
 var ZERO_ID = "00000000-0000-0000-0000-000000000000";
 function parseJournal(text) {
   if (text === void 0) return void 0;
@@ -19436,7 +21433,7 @@ var drizzle = {
         root: ctx.root,
         code: "journal-fork",
         severity,
-        message: `main added ${plural7(mainAdded.length, "migration")} since this branch forked (${missingFromHead.map((e) => e.tag).join(", ")}) and the branch added ${headAdded.length} (${headAdded.map((e) => e.tag).join(", ")}). The branch's snapshot was generated against a schema that is no longer main's.`,
+        message: `main added ${plural10(mainAdded.length, "migration")} since this branch forked (${missingFromHead.map((e) => e.tag).join(", ")}) and the branch added ${headAdded.length} (${headAdded.map((e) => e.tag).join(", ")}). The branch's snapshot was generated against a schema that is no longer main's.`,
         files: [jp],
         hint: "Merge main, union the journal entries by tag, re-index idx sequentially, and fix the branch snapshot's single prevId (or delete the branch migration and re-run drizzle-kit generate).",
         key: `drizzle:${ctx.root}:journal-fork`
@@ -19758,9 +21755,9 @@ var typeorm = {
 var frameworks = { alembic, django, prisma, rails, flyway, drizzle, typeorm };
 
 // ../migrations/src/git.ts
-var import_node_child_process4 = require("node:child_process");
+var import_node_child_process5 = require("node:child_process");
 function git3(repo, args, input) {
-  return (0, import_node_child_process4.execFileSync)("git", args, {
+  return (0, import_node_child_process5.execFileSync)("git", args, {
     cwd: repo,
     encoding: "utf8",
     input,
@@ -19862,8 +21859,8 @@ function mergedTree(base, main7, head, dir, mergeFile) {
 
 // ../migrations/src/engine.ts
 function loadConfigFromRef(tree) {
-  const text = tree.read(CONFIG_FILE2) ?? tree.read(CONFIG_FILE_ALT);
-  return parseConfig2(text);
+  const text = tree.read(CONFIG_FILE4) ?? tree.read(CONFIG_FILE_ALT3);
+  return parseConfig3(text);
 }
 function touched(base, head, root) {
   const prefix = `${root}/`;
@@ -19948,23 +21945,23 @@ function analyzeTrees(opts) {
 }
 
 // ../migrations/src/report.ts
-var plural8 = (n2, noun) => `${n2} ${noun}${n2 === 1 ? "" : "s"}`;
-var short = (sha) => sha.slice(0, 7);
+var plural11 = (n2, noun) => `${n2} ${noun}${n2 === 1 ? "" : "s"}`;
+var short2 = (sha) => sha.slice(0, 7);
 var icon = (f) => f.severity === "error" ? "error" : "warning";
-function toMarkdown(r, opts = {}) {
+function toMarkdown2(r, opts = {}) {
   const lines = [];
   const errors2 = r.findings.filter((f) => f.severity === "error").length;
   const warnings = r.findings.length - errors2;
-  lines.push(`### ${opts.title ?? PRODUCT}`);
+  lines.push(`### ${opts.title ?? PRODUCT3}`);
   lines.push("");
   if (!r.roots.length) {
     lines.push(`**Nothing was checked:** no migrations found for a supported framework (${FRAMEWORKS.join(", ")}).`);
-    if (r.unsupported?.length) lines.push("", `Found ${r.unsupported.map((u) => mdInline(u, 200)).join(", ")}, which ${PRODUCT} does not read yet.`);
-    lines.push("", `If your migrations live elsewhere, set \`migrations.paths\` in \`.mainfast.yml\`. [docs](${DOCS_URL2})`);
+    if (r.unsupported?.length) lines.push("", `Found ${r.unsupported.map((u) => mdInline(u, 200)).join(", ")}, which ${PRODUCT3} does not read yet.`);
+    lines.push("", `If your migrations live elsewhere, set \`migrations.paths\` in \`.mainfast.yml\`. [docs](${DOCS_URL4})`);
     return lines.join("\n");
   }
   lines.push(
-    r.findings.length ? `**${plural8(errors2, "error")}, ${plural8(warnings, "warning")}** merging ${mdCode(r.head.ref, 200)} (${short(r.head.sha)}) into ${mdCode(r.main.ref, 200)} (${short(r.main.sha)}).` : `Migrations stay consistent after merging ${mdCode(r.head.ref, 200)} (${short(r.head.sha)}) into ${mdCode(r.main.ref, 200)} (${short(r.main.sha)}).`
+    r.findings.length ? `**${plural11(errors2, "error")}, ${plural11(warnings, "warning")}** merging ${mdCode(r.head.ref, 200)} (${short2(r.head.sha)}) into ${mdCode(r.main.ref, 200)} (${short2(r.main.sha)}).` : `Migrations stay consistent after merging ${mdCode(r.head.ref, 200)} (${short2(r.head.sha)}) into ${mdCode(r.main.ref, 200)} (${short2(r.main.sha)}).`
   );
   lines.push("");
   if (r.findings.length) {
@@ -19984,18 +21981,18 @@ function toMarkdown(r, opts = {}) {
 Already on main, not caused by this PR: ${r.preExisting.length}
 ` + r.preExisting.map((f) => `- ${f.framework} ${mdCode(f.root, 200)}: ${mdInline(f.message, 1e3)}`).join("\n") : "") + `
 
-merge-base ${short(r.mergeBase)} \xB7 [docs](${DOCS_URL2})
+merge-base ${short2(r.mergeBase)} \xB7 [docs](${DOCS_URL4})
 </details>`
   );
   return lines.join("\n");
 }
-function toText(r) {
+function toText2(r) {
   const out = [];
-  out.push(`${PRODUCT}: ${r.head.ref} (${short(r.head.sha)}) -> ${r.main.ref} (${short(r.main.sha)}), merge-base ${short(r.mergeBase)}`);
+  out.push(`${PRODUCT3}: ${r.head.ref} (${short2(r.head.sha)}) -> ${r.main.ref} (${short2(r.main.sha)}), merge-base ${short2(r.mergeBase)}`);
   for (const x of r.roots) out.push(`  checked ${x.framework} ${x.root}${x.touched ? " (changed)" : ""}`);
   if (!r.roots.length) {
     out.push(`  nothing checked: no migrations found for a supported framework (${FRAMEWORKS.join(", ")})`);
-    for (const u of r.unsupported ?? []) out.push(`  found ${u}, which ${PRODUCT} does not read yet`);
+    for (const u of r.unsupported ?? []) out.push(`  found ${u}, which ${PRODUCT3} does not read yet`);
     out.push("  if your migrations live elsewhere, set migrations.paths in .mainfast.yml");
   }
   for (const f of r.findings) {
@@ -20008,7 +22005,7 @@ function toText(r) {
 }
 
 // ../migrations/src/publish.ts
-var plural9 = (n2, noun) => `${n2} ${noun}${n2 === 1 ? "" : "s"}`;
+var plural12 = (n2, noun) => `${n2} ${noun}${n2 === 1 ? "" : "s"}`;
 async function publish2(report, o) {
   const stale = !report.ok;
   const base = `/repos/${o.owner}/${o.repo}`;
@@ -20016,14 +22013,14 @@ async function publish2(report, o) {
   if (o.comment) {
     const author = o.commentAuthor ?? await resolveCommentAuthor(o.gh);
     if (stale) {
-      const body = [o.preface, toMarkdown(report)].filter(Boolean).join("\n\n");
-      result.comment = await upsertSticky(o.gh, o.owner, o.repo, o.pr, COMMENT_MARKER2, body, author);
+      const body = [o.preface, toMarkdown2(report)].filter(Boolean).join("\n\n");
+      result.comment = await upsertSticky(o.gh, o.owner, o.repo, o.pr, COMMENT_MARKER3, body, author);
     } else {
-      const existing = await findOwnComment(o.gh, o.owner, o.repo, o.pr, COMMENT_MARKER2, author);
+      const existing = await findOwnComment(o.gh, o.owner, o.repo, o.pr, COMMENT_MARKER3, author);
       if (existing && !existing.body?.includes("Resolved:")) {
         await o.gh.request("PATCH", `${base}/issues/comments/${existing.id}`, {
-          body: `${COMMENT_MARKER2}
-### ${PRODUCT}
+          body: `${COMMENT_MARKER3}
+### ${PRODUCT3}
 
 Resolved: migrations are consistent with ${mdCode(report.main.ref)} at ${report.main.sha.slice(0, 7)}.`
         });
@@ -20050,7 +22047,7 @@ Resolved: migrations are consistent with ${mdCode(report.main.ref)} at ${report.
     await o.gh.request("POST", `${base}/statuses/${report.head.sha}`, {
       state,
       context: STATUS_CONTEXT,
-      description: (stale ? `${plural9(errors2, "migration error")} against ${report.main.ref}` : report.roots.length ? `Migrations consistent with ${report.main.ref}` : "No migrations found for a supported framework: nothing checked").slice(0, 140),
+      description: (stale ? `${plural12(errors2, "migration error")} against ${report.main.ref}` : report.roots.length ? `Migrations consistent with ${report.main.ref}` : "No migrations found for a supported framework: nothing checked").slice(0, 140),
       target_url: o.targetUrl
     });
     result.status = state;
@@ -20059,7 +22056,7 @@ Resolved: migrations are consistent with ${mdCode(report.main.ref)} at ${report.
 }
 
 // ../migrations/src/recheck.ts
-var plural10 = (n2, noun) => `${n2} ${noun}${n2 === 1 ? "" : "s"}`;
+var plural13 = (n2, noun) => `${n2} ${noun}${n2 === 1 ? "" : "s"}`;
 var MAIN_REF = "refs/mainfast/main";
 var prRef = (n2) => `refs/mainfast/pr/${n2}`;
 async function recheckOpenPrs(o) {
@@ -20128,7 +22125,7 @@ function recheckMarkdown(entries, mainBranch) {
   const lines = [
     `### Open PRs re-checked against ${mdCode(mainBranch)}`,
     "",
-    `${plural10(entries.length, "open PR")} checked, ${stale.length} stale.`,
+    `${plural13(entries.length, "open PR")} checked, ${stale.length} stale.`,
     ""
   ];
   if (entries.length) {
@@ -20142,12 +22139,12 @@ function recheckMarkdown(entries, mainBranch) {
 }
 
 // ../migrations/src/cli.ts
-var USAGE2 = `${PRODUCT} ${VERSION5}
+var USAGE2 = `${PRODUCT3} ${VERSION7}
 
 Usage:
-  ${CLI_NAME2} check   [--repo DIR] [--main REF] [--head REF] [--config FILE] [--format text|json|md]
-  ${CLI_NAME2} recheck --github-repo OWNER/NAME [--repo DIR] [--main-branch main]
-  ${" ".repeat(CLI_NAME2.length)}         [--token TOKEN] [--no-comment] [--no-status] [--label NAME] [--max-prs N]
+  ${CLI_NAME4} check   [--repo DIR] [--main REF] [--head REF] [--config FILE] [--format text|json|md]
+  ${CLI_NAME4} recheck --github-repo OWNER/NAME [--repo DIR] [--main-branch main]
+  ${" ".repeat(CLI_NAME4.length)}         [--token TOKEN] [--no-comment] [--no-status] [--label NAME] [--max-prs N]
 
 check    compares the migrations of --head (default HEAD) merged into --main
          (default origin/main). Exit 1 when the merge would break the migration history.
@@ -20162,7 +22159,7 @@ async function main3(argv) {
     return cmd ? 0 : 2;
   }
   if (cmd === "--version") {
-    console.log(VERSION5);
+    console.log(VERSION7);
     return 0;
   }
   const { values } = (0, import_node_util2.parseArgs)({
@@ -20182,11 +22179,11 @@ async function main3(argv) {
       "max-prs": { type: "string", default: "50" }
     }
   });
-  const config2 = values.config ? parseConfig2((0, import_node_fs7.readFileSync)(values.config, "utf8")) : void 0;
+  const config2 = values.config ? parseConfig3((0, import_node_fs7.readFileSync)(values.config, "utf8")) : void 0;
   if (cmd === "check") {
     const report = analyze({ repo: values.repo, mainRef: values.main, headRef: values.head, config: config2 });
     const fmt = values.format;
-    console.log(fmt === "json" ? JSON.stringify(report, null, 2) : fmt === "md" ? toMarkdown(report) : toText(report));
+    console.log(fmt === "json" ? JSON.stringify(report, null, 2) : fmt === "md" ? toMarkdown2(report) : toText2(report));
     return report.ok ? 0 : 1;
   }
   if (cmd === "recheck") {
@@ -20194,7 +22191,7 @@ async function main3(argv) {
     const token = values.token ?? process.env.GITHUB_TOKEN;
     if (!token) throw new Error("recheck needs --token or $GITHUB_TOKEN");
     const { owner, repo } = splitRepo(values["github-repo"]);
-    const gh = new GitHub({ token, userAgent: USER_AGENT2, apiUrl: process.env.GITHUB_API_URL });
+    const gh = new GitHub({ token, userAgent: USER_AGENT4, apiUrl: process.env.GITHUB_API_URL });
     const entries = await recheckOpenPrs({
       repoDir: values.repo,
       gh,
@@ -20219,7 +22216,7 @@ if (/cli\.(c?js|ts)$/.test(process.argv[1] ?? "")) {
   main3(process.argv.slice(2)).then(
     (code) => process.exit(code),
     (e) => {
-      console.error(`${PRODUCT}: ${e instanceof Error ? e.message : e}`);
+      console.error(`${PRODUCT3}: ${e instanceof Error ? e.message : e}`);
       process.exit(2);
     }
   );
@@ -20228,98 +22225,6 @@ if (/cli\.(c?js|ts)$/.test(process.argv[1] ?? "")) {
 // ../owners/src/cli.ts
 var import_node_fs8 = require("node:fs");
 var import_node_util3 = require("node:util");
-
-// ../owners/src/codeowners.ts
-var CODEOWNERS_LOCATIONS = [".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"];
-var MAX_CODEOWNERS_BYTES = 3 * 1024 * 1024;
-var escapeRe2 = (s) => s.replace(/[.+^${}()|[\]\\]/g, "\\$&");
-function patternToRegExp(pattern) {
-  let p = pattern;
-  const trailingSlash = p.endsWith("/");
-  if (trailingSlash) p = p.slice(0, -1);
-  const anchored = p.startsWith("/") || p.includes("/");
-  if (p.startsWith("/")) p = p.slice(1);
-  const directOnly = /(^|\/)\*$/.test(p) && !p.endsWith("**");
-  let re = "";
-  for (let i = 0; i < p.length; i++) {
-    const c = p[i];
-    if (c === "*" && p[i + 1] === "*") {
-      if (p[i + 2] === "/") {
-        re += "(?:.*/)?";
-        i += 2;
-      } else {
-        re += ".*";
-        i += 1;
-      }
-    } else if (c === "*") re += "[^/]*";
-    else if (c === "?") re += "[^/]";
-    else if (c === "\\" && p[i + 1]) re += escapeRe2(p[++i]);
-    else re += escapeRe2(c);
-  }
-  const prefix = anchored ? "^" : "^(?:.*/)?";
-  const suffix = directOnly ? "" : trailingSlash ? "/.*" : "(?:/.*)?";
-  return new RegExp(`${prefix}${re}${suffix}$`);
-}
-function parseOwner(raw) {
-  const team = raw.match(/^@([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)$/);
-  if (team) return { kind: "team", raw, org: team[1], slug: team[2].toLowerCase() };
-  const user = raw.match(/^@([A-Za-z0-9][A-Za-z0-9-]*(?:\[bot\])?)$/);
-  if (user) return { kind: "user", raw, login: user[1] };
-  if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(raw)) return { kind: "email", raw, email: raw };
-  return void 0;
-}
-function tokens(line) {
-  const out = [];
-  let cur = "";
-  for (let i = 0; i < line.length; i++) {
-    const c = line[i];
-    if (c === "\\" && i + 1 < line.length) {
-      cur += c + line[++i];
-      continue;
-    }
-    if (c === "#" && (cur === "" || /\s/.test(line[i - 1] ?? " "))) break;
-    if (/\s/.test(c)) {
-      if (cur) out.push(cur);
-      cur = "";
-    } else cur += c;
-  }
-  if (cur) out.push(cur);
-  return out;
-}
-function parseCodeowners(text, path = ".github/CODEOWNERS") {
-  const rules = [];
-  const problems = [];
-  text.split(/\r?\n/).forEach((source, i) => {
-    const line = i + 1;
-    const toks = tokens(source);
-    if (!toks.length) return;
-    const [pattern, ...ownerToks] = toks;
-    if (/^\[[^\]]+\]/.test(pattern) || /^\^\[/.test(pattern)) {
-      problems.push({ line, source, message: "GitLab-style [Section] headers are not supported by GitHub; the line is ignored" });
-      return;
-    }
-    if (pattern.startsWith("!")) {
-      problems.push({ line, source, message: "negation (!) is not supported in CODEOWNERS; GitHub skips this line" });
-      return;
-    }
-    if (/(^|[^\\])\[/.test(pattern)) {
-      problems.push({ line, source, message: "character ranges ([ ]) are not supported in CODEOWNERS; GitHub skips this line" });
-      return;
-    }
-    const owners = [];
-    for (const raw of ownerToks) {
-      const o = parseOwner(raw);
-      if (o) owners.push(o);
-      else problems.push({ line, source, message: `\`${raw}\` is not a valid owner (@user, @org/team or an email)` });
-    }
-    rules.push({ line, source: source.trim(), pattern, owners, regex: patternToRegExp(pattern) });
-  });
-  return { path, rules, problems };
-}
-function ruleFor(co, file) {
-  for (let i = co.rules.length - 1; i >= 0; i--) if (co.rules[i].regex.test(file)) return co.rules[i];
-  return void 0;
-}
 
 // ../owners/src/api.ts
 var MAX_WAIT_MS = 65e3;
@@ -20557,688 +22462,18 @@ var OwnersApi = class {
   }
 };
 
-// ../owners/package.json
-var package_default5 = {
-  name: "@mainfast/owners",
-  version: "0.1.0",
-  private: true,
-  description: "Mainfast Owners: CODEOWNERS drift check.",
-  license: "FSL-1.1-ALv2",
-  author: "Mainfast authors",
-  type: "module",
-  engines: {
-    node: ">=20"
-  },
-  bin: {
-    "mainfast-owners": "dist/cli.cjs"
-  },
-  main: "dist/lib.cjs",
-  files: [
-    "dist",
-    "action.yml",
-    "README.md",
-    "LICENSE"
-  ],
-  scripts: {
-    typecheck: "tsc --noEmit -p .",
-    test: "vitest run",
-    build: "node build.mjs",
-    all: "npm run typecheck && npm test && npm run build"
-  },
-  dependencies: {
-    "@mainfast/shared": "0.1.0",
-    yaml: "^2.9.1"
-  },
-  homepage: "https://github.com/mainfast/mainfast/tree/main/owners#readme",
-  bugs: {
-    url: "https://github.com/mainfast/mainfast/issues"
-  },
-  repository: {
-    type: "git",
-    url: "git+https://github.com/mainfast/mainfast.git",
-    directory: "owners"
-  }
-};
-
-// ../owners/src/brand.ts
-var P4 = product("owners");
-var BRAND3 = SUITE.name;
-var PRODUCT2 = P4.productName;
-var TOOL_ID2 = P4.slug;
-var CLI_NAME3 = P4.cliName;
-var VERSION6 = package_default5.version;
-var GITHUB_ORG3 = SUITE.githubOrg;
-var GITHUB_REPO3 = SUITE.githubRepo;
-var HOMEPAGE_URL3 = SUITE.homepageUrl;
-var DOCS_URL3 = P4.docsUrl;
-var ACTION_REF3 = P4.actionRef;
-var CONFIG_FILE3 = SUITE.configFile;
-var CONFIG_FILE_ALT2 = SUITE.configFileAlt;
-var CONFIG_SECTION3 = P4.configSection;
-var COMMENT_MARKER3 = P4.commentMarker;
-var USER_AGENT3 = `${P4.cliName}/${VERSION6}`;
-
-// ../owners/src/config.ts
-var KNOWN_KEYS2 = ["enabled", "dormantDays", "maxSearches", "ignore", "skipOwners", "requireOwners", "expandTeams", "failOn"];
-var DEFAULT_CONFIG2 = {
-  dormantDays: 180,
-  maxSearches: 100,
-  ignore: [],
-  skipOwners: [],
-  requireOwners: true,
-  expandTeams: false,
-  failOn: "error"
-};
-function level(key2, v) {
-  const s = String(v);
-  if (!["error", "warning", "never"].includes(s)) throw new Error(`${key2}: expected error, warning or never`);
-  return s;
-}
-function wholeNumber(key2, v, min, max) {
-  const n2 = Number(v);
-  if (v === "" || v === null || typeof v === "boolean" || !Number.isInteger(n2) || n2 < min || n2 > max) throw new Error(`${key2}: expected a whole number ${min}..${max}`);
-  return n2;
-}
-function fromSection(raw) {
-  const cfg = { ...DEFAULT_CONFIG2 };
-  const strs = (k) => {
-    const v = raw[k];
-    if (v === void 0) return void 0;
-    if (!Array.isArray(v)) throw new Error(`${CONFIG_SECTION3}.${k}: expected a list`);
-    return v.map(String);
-  };
-  const bool = (k) => {
-    const v = raw[k];
-    if (v === void 0) return void 0;
-    if (typeof v !== "boolean") throw new Error(`${CONFIG_SECTION3}.${k}: expected true or false`);
-    return v;
-  };
-  if (raw.dormantDays !== void 0) cfg.dormantDays = wholeNumber(`${CONFIG_SECTION3}.dormantDays`, raw.dormantDays, 0, 3650);
-  if (raw.maxSearches !== void 0) cfg.maxSearches = wholeNumber(`${CONFIG_SECTION3}.maxSearches`, raw.maxSearches, 1, 1e3);
-  cfg.ignore = strs("ignore") ?? cfg.ignore;
-  cfg.skipOwners = strs("skipOwners") ?? cfg.skipOwners;
-  cfg.requireOwners = bool("requireOwners") ?? cfg.requireOwners;
-  cfg.expandTeams = bool("expandTeams") ?? cfg.expandTeams;
-  if (raw.failOn !== void 0) cfg.failOn = level(`${CONFIG_SECTION3}.failOn`, raw.failOn);
-  return cfg;
-}
-function parseConfig3(text) {
-  if (!text) return { ...DEFAULT_CONFIG2 };
-  return fromSection(loadSection(text, CONFIG_SECTION3, { known: KNOWN_KEYS2 }));
-}
-function configFromDoc2(doc) {
-  return fromSection(getSection(doc, CONFIG_SECTION3, { known: KNOWN_KEYS2 }));
-}
-
-// ../owners/src/audit.ts
-var plural11 = (n2, noun) => `${n2} ${noun}${n2 === 1 ? "" : "s"}`;
-var FIXES = {
-  "unowned-files": "Add a CODEOWNERS line for these paths (see the suggested lines), or list them under `owners.ignore`.",
-  "owned-after-merge": "Nothing to do: the CODEOWNERS line in this PR covers these paths once merged. Until then GitHub requests no code owner review for them.",
-  "unknown-user": "The account was deleted or renamed: put the current login or a team in its place.",
-  "owner-left-org": "Remove the owner or replace them with a current member or team.",
-  "owner-no-write": "Give the owner write access (directly or through a team), or replace them; GitHub skips owners without write.",
-  "team-not-found": "Fix the slug (as in the team URL, `@org/team-slug`) or create the team.",
-  "team-no-write": "Give the team Write on this repository (Settings \u2192 Collaborators and teams), or use another team.",
-  "team-wrong-org": "Use a team of the organization that owns this repository.",
-  "rule-without-valid-owner": "Add at least one owner with write access to the line, or delete the line if the paths should be unowned.",
-  "github-error": "Fix the line as GitHub suggests; the CODEOWNERS file view on GitHub shows the same error.",
-  "invalid-line": "Rewrite the line without `!`, `[ ]` or `[Section]`; owners are @user, @org/team or an email.",
-  "too-large": "Shrink the file below 3 MB (broader patterns, fewer lines).",
-  "no-codeowners": "Add `.github/CODEOWNERS` with a catch-all line such as `* @org/maintainers`.",
-  "pattern-matches-nothing": "The path was moved or deleted: update the pattern or delete the line.",
-  "shadowed-rule": "The last matching line wins: move the broad line above the specific ones, or delete it.",
-  "dormant-owner": "Confirm they still own this code, or hand the paths to an active owner.",
-  "dormant-team": "Confirm the team still owns this code, or hand the paths to an active team.",
-  "email-owner": "Use the @login instead; an email only works when it is a verified email of an account with write access."
-};
-var WRITE = ["admin", "maintain", "write"];
-var DAY = 864e5;
-var key = (o) => (typeof o === "string" ? o : o.raw).toLowerCase();
-function dirsOf(paths, depth = 2) {
-  const m = /* @__PURE__ */ new Map();
-  for (const p of paths) {
-    const parts = p.split("/");
-    const k = parts.length > depth ? `${parts.slice(0, depth).join("/")}/` : parts.length > 1 ? `${parts.slice(0, -1).join("/")}/` : p;
-    m.set(k, (m.get(k) ?? 0) + 1);
-  }
-  return [...m].sort((a, b) => b[1] - a[1]);
-}
-var OwnerChecker = class {
-  constructor(api, skip, publicMode = false) {
-    this.api = api;
-    this.skip = skip;
-    this.publicMode = publicMode;
-  }
-  api;
-  skip;
-  publicMode;
-  statuses = /* @__PURE__ */ new Map();
-  usersUnchecked = 0;
-  teamsUnchecked = 0;
-  permUnknown = 0;
-  publicOnly = 0;
-  async checkAll(owners) {
-    for (const o of owners) if (!this.skip.has(key(o)) && !this.statuses.has(key(o))) this.statuses.set(key(o), await this.check(o));
-  }
-  async check(o) {
-    const api = this.api;
-    const st = { owner: o.raw, kind: o.kind, valid: true, verified: true, problems: [] };
-    const bad = (code, p) => {
-      st.valid = false;
-      st.code = code;
-      st.problems.push(p);
-    };
-    if (o.kind === "email") {
-      st.verified = false;
-      st.code = "email-owner";
-      st.problems.push("email owners cannot be checked through the API");
-      return st;
-    }
-    if (this.publicMode) {
-      if (o.kind === "user" && !await api.userExists(o.login)) {
-        bad("unknown-user", "account does not exist (deleted or renamed)");
-        return st;
-      }
-      if (o.kind === "team" && o.org.toLowerCase() !== api.owner.toLowerCase()) {
-        bad("team-wrong-org", `team belongs to ${o.org}, but code-owner teams must be in ${api.owner}`);
-        return st;
-      }
-      this.publicOnly++;
-      st.verified = false;
-      return st;
-    }
-    const org = await api.orgChecks();
-    if (o.kind === "user") {
-      if (!await api.userExists(o.login)) {
-        bad("unknown-user", "account does not exist (deleted or renamed)");
-        return st;
-      }
-      const perm2 = await api.userPermission(o.login);
-      if (perm2 === "unknown") {
-        this.permUnknown++;
-        st.verified = false;
-        return st;
-      }
-      const member = org === "enabled" ? await api.isOrgMember(o.login) : void 0;
-      if (org === "needs-token" || org === "refused") this.usersUnchecked++;
-      if (!WRITE.includes(perm2)) {
-        if (member === false) bad("owner-left-org", `no longer in the ${api.owner} org and has ${perm2} access`);
-        else if (perm2 === "none") bad("owner-no-write", `has no access to ${api.owner}/${api.repo}${org === "enabled" ? "" : " (removed, or left the org)"}; code owners need write`);
-        else bad("owner-no-write", `has ${perm2} access; code owners need write`);
-      } else if (member === false) st.problems.push(`not an ${api.owner} org member (outside collaborator with ${perm2})`);
-      return st;
-    }
-    if (org === "not-org" || o.org.toLowerCase() !== api.owner.toLowerCase()) {
-      bad("team-wrong-org", `team belongs to ${o.org}, but code-owner teams must be in ${api.owner}${org === "not-org" ? " (and this repository is not owned by an organization)" : ""}`);
-      return st;
-    }
-    if (org !== "enabled") {
-      this.teamsUnchecked++;
-      st.verified = false;
-      return st;
-    }
-    if (!await api.teamExists(o.slug)) {
-      bad("team-not-found", "team does not exist");
-      return st;
-    }
-    const perm = await api.teamPermission(o.slug);
-    if (!WRITE.includes(perm)) bad("team-no-write", `team has ${perm} access to ${api.owner}/${api.repo}; code-owner teams need write`);
-    return st;
-  }
-  effective = (o) => this.skip.has(key(o)) || this.statuses.get(key(o))?.valid !== false;
-};
-function ownerFindings(co, statuses, scope) {
-  const out = [];
-  for (const st of statuses) {
-    const lines = co.rules.filter((r) => r.owners.some((o) => key(o) === key(st.owner))).map((r) => r.line);
-    if (!lines.length) continue;
-    const where = `${co.path} line${lines.length > 1 ? "s" : ""} ${lines.join(", ")}`;
-    if (!st.valid || st.code === "email-owner")
-      out.push({
-        code: st.code,
-        severity: st.valid ? "warning" : "error",
-        scope,
-        owner: st.owner,
-        line: lines[0],
-        message: `\`${st.owner}\` (${where}): ${st.problems.join("; ")}`
-      });
-  }
-  return out;
-}
-function syntaxFindings(co, file, scope) {
-  const out = [];
-  if ((file.size ?? Buffer.byteLength(file.text)) > MAX_CODEOWNERS_BYTES)
-    out.push({ code: "too-large", severity: "error", scope, message: `\`${co.path}\` is over 3 MB; GitHub ignores it entirely` });
-  for (const p of co.problems) out.push({ code: "invalid-line", severity: "error", scope, line: p.line, message: `\`${co.path}\` line ${p.line}: ${p.message}` });
-  return out;
-}
-async function githubErrorFindings(api, ref, scope, notes) {
-  const errors2 = await api.codeownersErrors(ref);
-  if (!errors2) {
-    notes.push(`GitHub's own CODEOWNERS check (GET /codeowners/errors) was refused (403); its findings are missing.`);
-    return [];
-  }
-  return errors2.map((e) => ({
-    code: "github-error",
-    severity: "error",
-    scope,
-    line: e.line,
-    message: `GitHub: \`${e.path}\` line ${e.line}: ${e.kind}${e.source ? ` in \`${e.source.trim()}\`` : ""}`,
-    hint: e.suggestion ? `GitHub suggests: ${e.suggestion}` : void 0
-  }));
-}
-function ruleWithoutOwnerFindings(co, rules, checker, scope) {
-  return rules.filter((r) => r.owners.length && !r.owners.some(checker.effective)).map((r) => ({
-    code: "rule-without-valid-owner",
-    severity: "error",
-    scope,
-    line: r.line,
-    message: `\`${co.path}\` line ${r.line} \`${r.pattern}\`: none of ${r.owners.map((o) => `\`${o.raw}\``).join(", ")} can review, so these paths are effectively unowned`
-  }));
-}
-function hygieneFindings(co, files, scope) {
-  const out = [];
-  const winners = /* @__PURE__ */ new Set();
-  const matched = /* @__PURE__ */ new Set();
-  for (const f of files) {
-    let last;
-    for (const r of co.rules)
-      if (r.regex.test(f)) {
-        matched.add(r);
-        last = r;
-      }
-    if (last) winners.add(last);
-  }
-  for (const r of co.rules) {
-    if (!matched.has(r))
-      out.push({ code: "pattern-matches-nothing", severity: "warning", scope, line: r.line, message: `\`${co.path}\` line ${r.line} \`${r.pattern}\` matches no file in the repository` });
-    else if (!winners.has(r)) {
-      const dup = co.rules.find((x) => x !== r && x.line > r.line && x.pattern === r.pattern);
-      out.push({
-        code: "shadowed-rule",
-        severity: "warning",
-        scope,
-        line: r.line,
-        message: `\`${co.path}\` line ${r.line} \`${r.pattern}\` never applies: every file it matches is claimed by a later line${dup ? ` (the same pattern repeats on line ${dup.line})` : ""}`
-      });
-    }
-  }
-  return out;
-}
-var ownersIn = (rules) => rules.flatMap((r) => r.owners);
-function orgNote(org, checker, api) {
-  const { usersUnchecked: u, teamsUnchecked: t } = checker;
-  if (!u && !t) return void 0;
-  const what = [t ? `${plural11(t, "team owner")} (existence and write access)` : "", u ? `org membership of ${plural11(u, "user owner")}` : ""].filter(Boolean).join(" and ");
-  const why = org === "refused" ? `the \`org-token\` was refused (${api.orgRefusal ?? "error"}); it needs Organization \u2192 Members: read for ${api.owner}` : "this needs a token with Organization \u2192 Members: read, which GITHUB_TOKEN cannot have; pass one as `org-token`";
-  return `Not checked: ${what}: ${why}. Unchecked teams count as valid owners; user owners were still checked for existence and write access.`;
-}
-async function dormancy(statuses, api, cfg, days, now, org) {
-  if (days <= 0) return;
-  const since = new Date(now.getTime() - days * DAY).toISOString().slice(0, 10);
-  const candidates = statuses.filter((s) => s.valid && s.verified && (s.kind === "user" || s.kind === "team" && cfg.expandTeams && org === "enabled"));
-  const week = Math.floor(now.getTime() / (7 * DAY));
-  const start = candidates.length ? week % candidates.length : 0;
-  const order = [...candidates.slice(start), ...candidates.slice(0, start)];
-  for (const st of order) {
-    if (st.kind === "user") {
-      st.reviews = await api.reviewsSince(st.owner.slice(1), since);
-      if (st.reviews === 0) st.authored = await api.authoredSince(st.owner.slice(1), since);
-    } else {
-      const members2 = await api.teamMembers(st.owner.split("/")[1].toLowerCase());
-      let total2 = 0;
-      let complete = true;
-      for (const m of members2) {
-        const n2 = await api.reviewsSince(m, since);
-        if (n2 === void 0) complete = false;
-        else total2 += n2;
-        if (total2 > 0) break;
-      }
-      st.reviews = total2 > 0 || complete ? total2 : void 0;
-    }
-  }
-}
-function dormantFindings(co, statuses, days) {
-  const out = [];
-  for (const st of statuses) {
-    if (st.reviews !== 0 || (st.authored ?? 0) > 0) continue;
-    const lines = co.rules.filter((r) => r.owners.some((o) => key(o) === key(st.owner))).map((r) => r.line);
-    out.push({
-      code: st.kind === "team" ? "dormant-team" : "dormant-owner",
-      severity: "warning",
-      scope: "current",
-      owner: st.owner,
-      line: lines[0],
-      message: `\`${st.owner}\` (${co.path} line${lines.length > 1 ? "s" : ""} ${lines.join(", ")}) has not ${st.kind === "user" ? "reviewed or opened" : "reviewed"} a PR in this repository in ${days} days`
-    });
-  }
-  return out;
-}
-async function auditOwners(input) {
-  const cfg = input.config ?? DEFAULT_CONFIG2;
-  const now = input.now ?? /* @__PURE__ */ new Date();
-  const mode = input.pr ? "pr" : "audit";
-  const days = mode === "pr" ? 0 : cfg.dormantDays;
-  const api = input.api;
-  const findings = [];
-  const notes = [...input.notes ?? []];
-  const report = {
-    repository: input.repository,
-    mode,
-    pr: input.pr?.number,
-    ref: input.ref,
-    codeownersPath: input.codeowners?.path,
-    ok: true,
-    findings,
-    unowned: [],
-    ownedAfterMerge: [],
-    checkedFiles: 0,
-    owners: [],
-    orgChecks: "offline",
-    dormancy: { days, searches: 0, skipped: 0, capped: false },
-    notes
-  };
-  const skip = new Set(cfg.skipOwners.map(key));
-  const untrusted = mode === "pr" && input.pr.trusted !== true;
-  const checker = api ? new OwnerChecker(api, skip, untrusted) : void 0;
-  const effective = (o) => checker ? checker.effective(o) : true;
-  const targetFiles = input.pr ? input.pr.files.map((f) => f.filename) : input.files.filter((f) => !CODEOWNERS_LOCATIONS.includes(f));
-  const needOwners = targetFiles.filter((f) => !matchesAny(f, cfg.ignore));
-  report.checkedFiles = needOwners.length;
-  const proposedIn = input.pr?.proposed;
-  const co = input.codeowners ? parseCodeowners(input.codeowners.text, input.codeowners.path) : void 0;
-  if (!co) {
-    report.unowned = needOwners;
-    const addsFirst = Boolean(proposedIn?.codeowners);
-    findings.push({
-      code: "no-codeowners",
-      severity: mode === "pr" && cfg.requireOwners && !addsFirst ? "error" : "warning",
-      scope: "current",
-      message: `no CODEOWNERS file${input.ref ? ` on \`${input.ref}\`` : ""} (looked in ${CODEOWNERS_LOCATIONS.map((l) => `\`${l}\``).join(", ")})${addsFirst ? `; this PR adds \`${proposedIn.codeowners.path}\`, which takes effect once merged` : ""}`
-    });
-  } else {
-    if (mode === "audit") {
-      findings.push(...syntaxFindings(co, input.codeowners, "current"));
-      if (api) findings.push(...await githubErrorFindings(api, input.ref, "current", notes));
-    }
-    const relevant = mode === "audit" ? co.rules : [...new Set(needOwners.map((f) => ruleFor(co, f)).filter((r) => !!r))];
-    if (checker) {
-      await checker.checkAll(ownersIn(relevant));
-      const sts = [...new Set(ownersIn(relevant).map(key))].map((k) => checker.statuses.get(k)).filter((s) => !!s);
-      findings.push(...ownerFindings(co, sts, "current"));
-      findings.push(...ruleWithoutOwnerFindings(co, relevant, checker, "current"));
-    }
-    const unowned = needOwners.filter((f) => !(ruleFor(co, f)?.owners ?? []).some(effective));
-    report.unowned = unowned;
-    if (unowned.length)
-      findings.push(
-        mode === "pr" ? {
-          code: "unowned-files",
-          severity: cfg.requireOwners ? "error" : "warning",
-          scope: "current",
-          message: `${plural11(unowned.length, "changed file")} ${unowned.length === 1 ? "has" : "have"} no code owner in \`${co.path}\` on \`${input.ref ?? "the base branch"}\` (the file GitHub uses to request reviews)`,
-          paths: unowned
-        } : {
-          code: "unowned-files",
-          severity: "warning",
-          scope: "current",
-          message: `${unowned.length} of ${needOwners.length} tracked files have no code owner; largest gaps: ${dirsOf(unowned).slice(0, 5).map(([d, n2]) => `\`${d}\` (${n2})`).join(", ")}`,
-          paths: unowned.slice(0, 200)
-        }
-      );
-    if (mode === "audit") {
-      if (input.truncated) notes.push("The git tree listing was truncated by the API: dead and shadowed patterns were not checked.");
-      else if (input.files.length) findings.push(...hygieneFindings(co, input.files, "current"));
-    }
-  }
-  if (proposedIn) {
-    report.proposed = { path: proposedIn.codeowners?.path, ref: proposedIn.ref };
-    const pf = proposedIn.codeowners;
-    if (!pf) {
-      if (co)
-        findings.push({
-          code: "no-codeowners",
-          severity: "error",
-          scope: "proposed",
-          message: `this PR removes \`${co.path}\`: once merged, no file has a code owner and no review is requested`
-        });
-    } else {
-      const pco = parseCodeowners(pf.text, pf.path);
-      if (co && pco.path !== co.path) notes.push(`This PR makes \`${pco.path}\` the CODEOWNERS file GitHub uses (was \`${co.path}\`).`);
-      const baseLines = new Set(co ? [...co.rules.map((r) => r.source), ...co.problems.map((p) => p.source.trim())] : []);
-      const baseOwners = new Set(co ? ownersIn(co.rules).map(key) : []);
-      const sourceAt = new Map([...pco.rules.map((r) => [r.line, r.source]), ...pco.problems.map((p) => [p.line, p.source.trim()])]);
-      const pFindings = [...syntaxFindings(pco, pf, "proposed")];
-      if (api && !untrusted) pFindings.push(...await githubErrorFindings(api, proposedIn.ref, "proposed", notes));
-      if (checker) {
-        await checker.checkAll(ownersIn(pco.rules));
-        const sts = [...new Set(ownersIn(pco.rules).map(key))].map((k) => checker.statuses.get(k)).filter((s) => !!s);
-        pFindings.push(...ownerFindings(pco, sts, "proposed"));
-        pFindings.push(...ruleWithoutOwnerFindings(pco, pco.rules, checker, "proposed"));
-      }
-      if (proposedIn.truncated) notes.push("The PR head's git tree listing was truncated by the API: dead and shadowed patterns in the PR's CODEOWNERS were not checked.");
-      else pFindings.push(...hygieneFindings(pco, proposedIn.files, "proposed"));
-      for (const f of pFindings) {
-        const pre = f.owner ? baseOwners.has(key(f.owner)) : f.line !== void 0 ? baseLines.has(sourceAt.get(f.line) ?? "\0") : false;
-        if (pre && co) {
-          f.preexisting = true;
-          f.severity = "warning";
-        }
-      }
-      findings.push(...pFindings);
-      report.ownedAfterMerge = report.unowned.filter((f) => (ruleFor(pco, f)?.owners ?? []).some(effective));
-      const unownedFinding = findings.find((f) => f.code === "unowned-files" && f.scope === "current");
-      if (unownedFinding && unownedFinding.severity === "error" && report.ownedAfterMerge.length) {
-        const after = new Set(report.ownedAfterMerge);
-        const still = report.unowned.filter((f) => !after.has(f));
-        const ownedLater = report.unowned.filter((f) => after.has(f));
-        findings.splice(findings.indexOf(unownedFinding), 1);
-        if (still.length) findings.push({ ...unownedFinding, message: unownedFinding.message.replace(/^\d+ changed files? (has|have)/, `${plural11(still.length, "changed file")} ${still.length === 1 ? "has" : "have"}`), paths: still });
-        findings.push({
-          code: "owned-after-merge",
-          severity: "warning",
-          scope: "current",
-          message: `${plural11(ownedLater.length, "changed file")} ${ownedLater.length === 1 ? "has" : "have"} no code owner on \`${input.ref ?? "the base branch"}\` yet, but this PR's \`${pco.path}\` owns ${ownedLater.length === 1 ? "it" : "them"} once merged (GitHub requests no code owner review for ${ownedLater.length === 1 ? "it" : "them"} on this PR)`,
-          paths: ownedLater
-        });
-      }
-    }
-  }
-  if (checker && api && untrusted) {
-    report.orgChecks = "untrusted-pr";
-    if (checker.publicOnly)
-      notes.push(
-        `This PR comes from a fork, so owners were checked for public account existence only: team, org membership and repository access checks (and GitHub's own CODEOWNERS errors) would show private org data to the PR author. ${plural11(checker.publicOnly, "owner")} count as valid here; the scheduled audit checks them in full.`
-      );
-    report.owners = [...checker.statuses.values()];
-  } else if (checker && api) {
-    report.orgChecks = await api.orgChecks();
-    const note = orgNote(report.orgChecks, checker, api);
-    if (note) notes.push(note);
-    if (checker.permUnknown) notes.push(`Repository permission of ${plural11(checker.permUnknown, "user owner")} could not be read (403); they count as valid.`);
-    if (co && days > 0) {
-      const sts = [...new Set(ownersIn(co.rules).map(key))].map((k) => checker.statuses.get(k)).filter((s) => !!s);
-      await dormancy(sts, api, cfg, days, now, report.orgChecks);
-      findings.push(...dormantFindings(co, sts, days));
-      report.dormancy = api.dormancyInfo(days);
-      if (report.dormancy.capped) {
-        const total2 = sts.filter((s) => s.reviews !== void 0).length;
-        notes.push(
-          `Dormancy checked for ${total2} of ${plural11(total2 + report.dormancy.skipped, "owner")}: stopped after ${plural11(report.dormancy.searches, "search request")} (${api.searchStop ?? `owners.maxSearches is ${cfg.maxSearches}`}). The order rotates weekly, so the next runs cover the rest.`
-        );
-      }
-      if (cfg.expandTeams && report.orgChecks !== "enabled" && sts.some((s) => s.kind === "team"))
-        notes.push("Team dormancy (`owners.expandTeams`) needs `org-token` to list team members; teams were not checked for dormancy.");
-    }
-    report.owners = [...checker.statuses.values()];
-  }
-  for (const f of findings) f.hint ??= FIXES[f.code];
-  report.ok = !findings.some((f) => f.severity === "error");
-  return report;
-}
-
-// ../owners/src/load.ts
-var import_node_child_process5 = require("node:child_process");
-function localFiles(repoDir) {
-  return (0, import_node_child_process5.execFileSync)("git", ["ls-files", "-z"], { cwd: repoDir, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 }).split("\0").filter(Boolean);
-}
-function localCodeowners(repoDir) {
-  for (const p of CODEOWNERS_LOCATIONS) {
-    const text = readRepoFile(repoDir, p);
-    if (text !== void 0) return { path: p, text, size: Buffer.byteLength(text) };
-  }
-  return void 0;
-}
-async function codeownersAt(api, ref) {
-  for (const p of CODEOWNERS_LOCATIONS) {
-    const f = await api.codeownersFile(p, ref);
-    if (f) return f;
-  }
-  return void 0;
-}
-async function loadAudit(api, ref) {
-  const tree = await api.treePaths(ref);
-  return { ref, files: tree.paths, truncated: tree.truncated, codeowners: await codeownersAt(api, ref), notes: [] };
-}
-var touchesCodeowners = (files) => files.some((f) => CODEOWNERS_LOCATIONS.includes(f.filename) || f.previous_filename !== void 0 && CODEOWNERS_LOCATIONS.includes(f.previous_filename));
-function isTrustedPr(pr) {
-  const head = pr?.head?.repo?.full_name;
-  const base = pr?.base?.repo?.full_name;
-  return Boolean(head && base && head.toLowerCase() === base.toLowerCase());
-}
-async function loadPr(api, pr) {
-  const files = await api.prFiles(pr.number);
-  const codeowners = await codeownersAt(api, pr.baseRef);
-  const notes = [];
-  if (files.length >= 3e3) notes.push("GitHub lists at most 3000 changed files per PR; files beyond that were not checked.");
-  let proposed;
-  if (touchesCodeowners(files)) {
-    const tree = await api.treePaths(pr.headSha);
-    proposed = { ref: pr.headSha, codeowners: await codeownersAt(api, pr.headSha), files: tree.paths, truncated: tree.truncated };
-  }
-  return { ref: pr.baseRef, files: [], codeowners, pr: { number: pr.number, files, proposed, trusted: pr.trusted }, notes };
-}
-async function loadConfigFromRepo(gh, owner, repo, ref) {
-  let file = CONFIG_FILE3;
-  let text = await gh.getFileText(owner, repo, CONFIG_FILE3, ref);
-  if (text === void 0) {
-    file = CONFIG_FILE_ALT2;
-    text = await gh.getFileText(owner, repo, CONFIG_FILE_ALT2, ref);
-  }
-  if (text === void 0) return { cfg: parseConfig3(void 0), source: `defaults (no ${CONFIG_FILE3} on ${ref})` };
-  const resolved = await resolveConfig(text, {
-    repoFile: (o, r, path, at) => gh.getFileText(o, r, path, at),
-    localFile: (path) => gh.getFileText(owner, repo, path, ref)
-  });
-  return { cfg: configFromDoc2(resolved.doc), source: `${file} on ${ref}${resolved.extendedFrom ? ` (extends ${resolved.extendedFrom})` : ""}` };
-}
-
-// ../owners/src/report.ts
-var plural12 = (n2, noun) => `${n2} ${noun}${n2 === 1 ? "" : "s"}`;
-var MAX_PATHS = 50;
-var MAX_ROWS = 100;
-var MAX_MD = 65e3;
-function dirOf(p) {
-  const i = p.lastIndexOf("/");
-  return i < 0 ? `/${p}` : `/${p.slice(0, i)}/`;
-}
-function codeownersPattern(p) {
-  return oneLine(p).replace(/[\\ ]/g, (c) => `\\${c}`).replace(/^#/, "\\#");
-}
-function codeBlock(text, lang = "") {
-  const longest = Math.max(2, ...(text.match(/`+/g) ?? []).map((x) => x.length));
-  const fence = "`".repeat(longest + 1);
-  return `${fence}${lang}
-${text}
-${fence}`;
-}
-var errors = (fs) => fs.filter((f) => f.severity === "error").length;
-var short2 = (ref) => ref && /^[0-9a-f]{40}$/.test(ref) ? ref.slice(0, 7) : ref;
-function headline2(r) {
-  const current = r.findings.filter((f) => f.scope === "current");
-  const proposed = r.findings.filter((f) => f.scope === "proposed");
-  if (r.mode === "pr") {
-    const files = r.unowned.length ? `${r.unowned.length} of ${plural12(r.checkedFiles, "changed file")} ${r.unowned.length === 1 ? "has" : "have"} no code owner` : "every changed file has a code owner";
-    const pe = errors(proposed);
-    const pw = proposed.length - pe;
-    const p = r.proposed ? proposed.length ? `; this PR's CODEOWNERS: ${plural12(pe, "error")}, ${plural12(pw, "warning")}` : "; this PR's CODEOWNERS looks right" : "";
-    return plainText(`${files}${p}`, 255, true);
-  }
-  const e = errors(current);
-  return plainText(
-    current.length ? `${plural12(e, "error")}, ${plural12(current.length - e, "warning")} in ${r.codeownersPath ?? "CODEOWNERS"}` : `${r.codeownersPath ?? "CODEOWNERS"} is healthy`,
-    255,
-    true
-  );
-}
-function table(fs) {
-  const out = ["| | Finding | Detail | Fix |", "|---|---|---|---|"];
-  for (const f of fs.slice(0, MAX_ROWS))
-    out.push(`| ${f.severity} | \`${f.code}\` | ${mdCell(f.message, 1500)}${f.preexisting ? " (already on the base branch)" : ""} | ${mdCell(f.hint ?? "", 800)} |`);
-  if (fs.length > MAX_ROWS) out.push(`| | | \u2026and ${fs.length - MAX_ROWS} more (see the \`report\` output) | |`);
-  return out;
-}
-function toMarkdown2(r, o = {}) {
-  const out = [`### ${PRODUCT2}`, "", `**${headline2(r)}**${r.pr ? ` (#${r.pr})` : ""}.`, ""];
-  if (r.mode === "pr" && r.unowned.length) {
-    const after = new Set(r.ownedAfterMerge);
-    out.push(`Judged with ${mdCode(r.codeownersPath ?? "CODEOWNERS")} on ${mdCode(r.ref ?? "the base branch")}, the file GitHub uses to request reviews. Unowned paths:`, "");
-    for (const p of r.unowned.slice(0, MAX_PATHS)) out.push(`- ${mdCode(p)}${after.has(p) ? " (this PR's CODEOWNERS owns it once merged)" : ""}`);
-    if (r.unowned.length > MAX_PATHS) out.push(`- \u2026and ${r.unowned.length - MAX_PATHS} more (see the \`unowned\` output)`);
-    const dirs = [...new Set(r.unowned.filter((p) => !after.has(p)).map(dirOf))].slice(0, 10);
-    if (dirs.length)
-      out.push(
-        "",
-        `<details><summary>Suggested ${mdText(r.codeownersPath ?? ".github/CODEOWNERS")} lines</summary>`,
-        "",
-        codeBlock(dirs.map((d) => `${codeownersPattern(d)} @OWNER`).join("\n")),
-        "",
-        "</details>"
-      );
-    out.push("");
-  }
-  const current = r.findings.filter((f) => f.scope === "current" && !(r.mode === "pr" && (f.code === "unowned-files" || f.code === "owned-after-merge")));
-  if (current.length) out.push(...table(current), "");
-  if (r.proposed) {
-    const proposed = r.findings.filter((f) => f.scope === "proposed");
-    const where = r.proposed.path ? `${mdCode(r.proposed.path)} at ${mdCode(short2(r.proposed.ref) ?? "the PR head")}` : "removed";
-    out.push(`#### This PR's CODEOWNERS (${where})`, "");
-    out.push(...proposed.length ? table(proposed) : ["No problems found: valid syntax, every owner can review, no dead or shadowed lines."], "");
-  }
-  if (r.notes.length) out.push("**Notes**", "", ...r.notes.map((n2) => `- ${mdCell(n2, 1e3)}`), "");
-  const run = safeUrl(o.runUrl);
-  out.push(`${run ? `[run](${run}) \xB7 ` : ""}[docs](${DOCS_URL3})`);
-  const md = out.join("\n");
-  return md.length > MAX_MD ? `${md.slice(0, MAX_MD)}
-
-\u2026truncated; see the \`report\` output.` : md;
-}
-function toText2(r) {
-  const t = (s) => plainText(s, 2e3, true);
-  const out = [t(`${PRODUCT2}: ${r.repository}${r.pr ? ` #${r.pr}` : ""} \u2014 ${headline2(r)}`)];
-  for (const f of r.findings) {
-    out.push(t(`${f.severity.toUpperCase()} [${f.code}]${f.scope === "proposed" ? " (this PR)" : ""} ${f.message}${f.preexisting ? " (already on the base branch)" : ""}`));
-    if ((f.code === "unowned-files" || f.code === "owned-after-merge") && f.paths) for (const p of f.paths.slice(0, MAX_PATHS)) out.push(`  ${t(p)}`);
-    if (f.hint) out.push(t(`  fix: ${f.hint}`));
-  }
-  for (const n2 of r.notes) out.push(t(`note: ${n2}`));
-  out.push(r.ok ? "ok" : "FAILED");
-  return out.join("\n");
-}
-
 // ../owners/src/publish.ts
-var RESOLVED_BODY = `${COMMENT_MARKER3}
-### ${PRODUCT2}
+var RESOLVED_BODY = `${COMMENT_MARKER}
+### ${PRODUCT}
 
 Resolved: every changed file has a code owner and this PR's CODEOWNERS (if it edits one) has no problems.`;
 async function publishComment(gh, owner, repo, report, author, o = {}) {
   if (!report.pr) return "none";
   const base = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues`;
-  const mine = await findOwnComment(gh, owner, repo, report.pr, COMMENT_MARKER3, author);
+  const mine = await findOwnComment(gh, owner, repo, report.pr, COMMENT_MARKER, author);
   if (report.findings.length) {
-    const body = `${COMMENT_MARKER3}
-${toMarkdown2(report, { ...o, runUrl: void 0 })}`;
+    const body = `${COMMENT_MARKER}
+${toMarkdown(report, { ...o, runUrl: void 0 })}`;
     if (mine?.body === body) return "unchanged";
     if (mine) {
       await gh.request("PATCH", `${base}/comments/${mine.id}`, { body });
@@ -21253,12 +22488,12 @@ ${toMarkdown2(report, { ...o, runUrl: void 0 })}`;
 }
 
 // ../owners/src/cli.ts
-var USAGE3 = `${PRODUCT2} ${VERSION6}
+var USAGE3 = `${PRODUCT} ${VERSION2}
 
 Usage:
-  ${CLI_NAME3} lint  [--repo DIR]                                   offline: syntax, dead patterns, unowned files
-  ${CLI_NAME3} audit --github-repo OWNER/NAME [--ref REF] [--dormant-days N]
-  ${CLI_NAME3} pr    --github-repo OWNER/NAME --pr N [--comment] [--comment-author LOGIN]
+  ${CLI_NAME} lint  [--repo DIR] [--dialect github|gitlab|bitbucket] offline: syntax, dead patterns, unowned files
+  ${CLI_NAME} audit --github-repo OWNER/NAME [--ref REF] [--dormant-days N]
+  ${CLI_NAME} pr    --github-repo OWNER/NAME --pr N [--comment] [--comment-author LOGIN]
 Common: [--format text|json|md] [--config FILE] [--token TOKEN] [--org-token TOKEN]
 
 lint needs no token. audit and pr read CODEOWNERS, .mainfast.yml and the tree through the API
@@ -21269,7 +22504,7 @@ audit also checks dormancy (owners.dormantDays, default 180). Token: --token, el
 or $GH_TOKEN. Exit 1 when an error-level finding exists.`;
 async function main4(argv) {
   const [cmd, ...rest] = argv;
-  if (cmd === "--version") return console.log(VERSION6), 0;
+  if (cmd === "--version") return console.log(VERSION2), 0;
   if (!cmd || !["lint", "audit", "pr"].includes(cmd)) {
     console.log(USAGE3);
     return cmd === "-h" || cmd === "--help" ? 0 : 2;
@@ -21287,22 +22522,26 @@ async function main4(argv) {
       "dormant-days": { type: "string" },
       comment: { type: "boolean", default: false },
       "comment-author": { type: "string" },
-      format: { type: "string", default: "text" }
+      format: { type: "string", default: "text" },
+      dialect: { type: "string", default: "github" }
     }
   });
   if (!["text", "json", "md"].includes(values.format)) throw new Error("--format: expected text, json or md");
-  let config2 = values.config ? parseConfig3((0, import_node_fs8.readFileSync)(values.config, "utf8")) : void 0;
+  let config2 = values.config ? parseConfig((0, import_node_fs8.readFileSync)(values.config, "utf8")) : void 0;
   let report;
   if (cmd === "lint") {
     const dir = values.repo ?? ".";
-    report = await auditOwners({ repository: dir, files: localFiles(dir), codeowners: localCodeowners(dir), config: config2 ?? parseConfig3(void 0) });
+    const dialect = values.dialect;
+    if (!DIALECTS.includes(dialect)) throw new Error("--dialect: expected github, gitlab or bitbucket");
+    const teamsYaml = dialect === "bitbucket" ? readRepoFile(dir, ".bitbucket/teams.yaml") : void 0;
+    report = await auditOwners({ repository: dir, files: localFiles(dir), codeowners: localCodeowners(dir, dialect), config: config2 ?? parseConfig(void 0), dialect, teamsYaml });
   } else {
     if (!values["github-repo"]) throw new Error(`${cmd} needs --github-repo OWNER/NAME`);
     const { owner, repo } = splitRepo(values["github-repo"]);
     const token = values.token ?? process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN;
-    const gh = new GitHub({ token, userAgent: USER_AGENT3, apiUrl: process.env.GITHUB_API_URL });
+    const gh = new GitHub({ token, userAgent: USER_AGENT, apiUrl: process.env.GITHUB_API_URL });
     const orgToken = values["org-token"] ?? token;
-    const org = orgToken ? new GitHub({ token: orgToken, userAgent: USER_AGENT3, apiUrl: process.env.GITHUB_API_URL }) : void 0;
+    const org = orgToken ? new GitHub({ token: orgToken, userAgent: USER_AGENT, apiUrl: process.env.GITHUB_API_URL }) : void 0;
     const probe = new OwnersApi(gh, owner, repo);
     let loadedPr;
     if (cmd === "pr") {
@@ -21318,14 +22557,14 @@ async function main4(argv) {
     report = await auditOwners({ repository: `${owner}/${repo}`, ...loaded, api, config: config2 });
     if (cmd === "pr" && values.comment) await publishComment(gh, owner, repo, report, await resolveCommentAuthor(gh, values["comment-author"]));
   }
-  console.log(values.format === "json" ? JSON.stringify(report, null, 2) : values.format === "md" ? toMarkdown2(report) : toText2(report));
+  console.log(values.format === "json" ? JSON.stringify(report, null, 2) : values.format === "md" ? toMarkdown(report) : toText(report));
   return report.ok ? 0 : 1;
 }
 if (/cli\.(c?js|ts)$/.test(process.argv[1] ?? "")) {
   main4(process.argv.slice(2)).then(
     (c) => process.exit(c),
     (e) => {
-      console.error(`${PRODUCT2}: ${e instanceof Error ? e.message : e}`);
+      console.error(`${PRODUCT}: ${e instanceof Error ? e.message : e}`);
       process.exit(2);
     }
   );
@@ -21334,68 +22573,6 @@ if (/cli\.(c?js|ts)$/.test(process.argv[1] ?? "")) {
 // ../rollcall/src/cli.ts
 var import_node_fs10 = require("node:fs");
 var import_node_util4 = require("node:util");
-
-// ../rollcall/package.json
-var package_default6 = {
-  name: "@mainfast/rollcall",
-  version: "0.1.0",
-  private: true,
-  description: "Mainfast Rollcall: required-check integrity audit.",
-  license: "FSL-1.1-ALv2",
-  author: "Mainfast authors",
-  type: "module",
-  engines: {
-    node: ">=20"
-  },
-  bin: {
-    "mainfast-rollcall": "dist/cli.cjs"
-  },
-  main: "dist/lib.cjs",
-  files: [
-    "dist",
-    "action.yml",
-    "README.md",
-    "LICENSE"
-  ],
-  scripts: {
-    typecheck: "tsc --noEmit -p .",
-    test: "vitest run",
-    build: "node build.mjs",
-    all: "npm run typecheck && npm test && npm run build"
-  },
-  dependencies: {
-    "@mainfast/shared": "0.1.0",
-    yaml: "^2.9.1"
-  },
-  homepage: "https://github.com/mainfast/mainfast/tree/main/rollcall#readme",
-  bugs: {
-    url: "https://github.com/mainfast/mainfast/issues"
-  },
-  repository: {
-    type: "git",
-    url: "git+https://github.com/mainfast/mainfast.git",
-    directory: "rollcall"
-  }
-};
-
-// ../rollcall/src/brand.ts
-var P5 = product("rollcall");
-var BRAND4 = SUITE.name;
-var PRODUCT3 = P5.productName;
-var TOOL_ID3 = P5.slug;
-var CLI_NAME4 = P5.cliName;
-var VERSION7 = package_default6.version;
-var GITHUB_ORG4 = SUITE.githubOrg;
-var GITHUB_REPO4 = SUITE.githubRepo;
-var HOMEPAGE_URL4 = SUITE.homepageUrl;
-var DOCS_URL4 = P5.docsUrl;
-var ACTION_REF4 = P5.actionRef;
-var CONFIG_FILE4 = SUITE.configFile;
-var CONFIG_FILE_ALT3 = SUITE.configFileAlt;
-var CONFIG_SECTION4 = P5.configSection;
-var CHECK_NAME2 = P5.checkName;
-var USER_AGENT4 = `${P5.cliName}/${VERSION7}`;
-var ISSUE_MARKER = P5.commentMarker;
 
 // ../rollcall/src/workflows.ts
 var import_yaml3 = __toESM(require_dist(), 1);
@@ -21605,7 +22782,7 @@ function branchAllowed(t, branch) {
 }
 
 // ../rollcall/src/audit.ts
-var plural13 = (n2, noun) => `${n2} ${noun}${n2 === 1 ? "" : "s"}`;
+var plural14 = (n2, noun) => `${n2} ${noun}${n2 === 1 ? "" : "s"}`;
 function requiredSet(s) {
   return resolveRequiredChecks({ classic: s.classic, branchRules: s.branchRules, rulesets: s.rulesets });
 }
@@ -21682,13 +22859,13 @@ function mergedWithout(context, missing) {
     code: "merged-without",
     severity: "warning",
     context,
-    message: `${plural13(missing.length, "merged PR")} have no \`${context}\` result on their head commit (${prList(missing.slice(0, 10))}): merged by bypass, or the requirement was added after them`,
+    message: `${plural14(missing.length, "merged PR")} have no \`${context}\` result on their head commit (${prList(missing.slice(0, 10))}): merged by bypass, or the requirement was added after them`,
     evidence: missing.slice(0, 10)
   };
 }
 function audit(s, opts = {}) {
   const stoppedAfter = opts.stoppedAfter ?? 2;
-  const ignore = /* @__PURE__ */ new Set([...opts.ignore ?? [], CHECK_NAME2]);
+  const ignore = /* @__PURE__ */ new Set([...opts.ignore ?? [], CHECK_NAME]);
   const set = requiredSet(s);
   const required2 = set.required.filter((r) => !ignore.has(r.context));
   const requiredNames = new Set(required2.map((r) => r.context));
@@ -21765,10 +22942,10 @@ function audit(s, opts = {}) {
       const res = classifyRequired(r.context, c, r.sources);
       by[res.outcome].push(p.number);
       if (isMerged(p)) {
-        const status = latestStatuses(c).find((x) => x.context === r.context);
+        const status2 = latestStatuses(c).find((x) => x.context === r.context);
         const failing = [
           ...res.run && outcomeOf(checkRunState(res.run.status, res.run.conclusion)) === "failed" ? [res.run.startedAt] : [],
-          ...status && outcomeOf(commitStatusState(status.state)) === "failed" ? [status.updatedAt] : []
+          ...status2 && outcomeOf(commitStatusState(status2.state)) === "failed" ? [status2.updatedAt] : []
         ];
         if (failing.length && failing.every((at) => reportedAfterMerge(at, p.mergedAt))) failedAfterMerge.push(p.number);
         else mergedBy[runningAtMerge(res.run, p.mergedAt) ? "pending" : res.outcome].push(p.number);
@@ -22012,7 +23189,7 @@ function producesRequired(j, required2) {
 }
 
 // ../rollcall/src/collect.ts
-var plural14 = (n2, noun) => `${n2} ${noun}${n2 === 1 ? "" : "s"}`;
+var plural15 = (n2, noun) => `${n2} ${noun}${n2 === 1 ? "" : "s"}`;
 async function soft2(notes, what, fn, fallback) {
   try {
     return await fn();
@@ -22068,7 +23245,7 @@ async function collect(o) {
       if (!obs.checkRuns.length && !obs.statuses.length) silent++;
       else pulls.push(obs);
     }
-    if (silent) notes.push(`${plural14(silent, "open PR")} ${silent === 1 ? "had no check runs or statuses on its head yet and was" : "had no check runs or statuses on their head yet and were"} not counted`);
+    if (silent) notes.push(`${plural15(silent, "open PR")} ${silent === 1 ? "had no check runs or statuses on its head yet and was" : "had no check runs or statuses on their head yet and were"} not counted`);
   }
   pulls.sort((x, y) => String(y.mergedAt ?? y.updatedAt ?? "").localeCompare(String(x.mergedAt ?? x.updatedAt ?? "")));
   const workflows = o.workflows ?? await fetchWorkflows(gh, owner, repo, branch, notes);
@@ -22093,12 +23270,12 @@ var KNOWN_KEYS3 = ["enabled", "branch", "pulls", "openPulls", "ignore", "stopped
 var DEFAULT_CONFIG3 = { pulls: 20, openPulls: 10, ignore: [], stoppedAfter: 2, failOn: "error", issueOn: "error" };
 function level2(key2, v) {
   const s = String(v);
-  if (!["error", "warning", "never"].includes(s)) throw new Error(`${CONFIG_SECTION4}.${key2}: expected error, warning or never`);
+  if (!["error", "warning", "never"].includes(s)) throw new Error(`${CONFIG_SECTION2}.${key2}: expected error, warning or never`);
   return s;
 }
 function int(key2, v, min, max) {
   const n2 = Number(v);
-  if (!Number.isInteger(n2) || n2 < min || n2 > max) throw new Error(`${CONFIG_SECTION4}.${key2}: expected ${min}..${max}`);
+  if (!Number.isInteger(n2) || n2 < min || n2 > max) throw new Error(`${CONFIG_SECTION2}.${key2}: expected ${min}..${max}`);
   return n2;
 }
 function fromSection2(raw) {
@@ -22107,7 +23284,7 @@ function fromSection2(raw) {
   if (raw.pulls !== void 0) cfg.pulls = int("pulls", raw.pulls, 1, 100);
   if (raw.openPulls !== void 0) cfg.openPulls = int("openPulls", raw.openPulls, 0, 100);
   if (raw.ignore !== void 0) {
-    if (!Array.isArray(raw.ignore)) throw new Error(`${CONFIG_SECTION4}.ignore: expected a list of check names`);
+    if (!Array.isArray(raw.ignore)) throw new Error(`${CONFIG_SECTION2}.ignore: expected a list of check names`);
     cfg.ignore = raw.ignore.map(String);
   }
   if (raw.stoppedAfter !== void 0) cfg.stoppedAfter = int("stoppedAfter", raw.stoppedAfter, 0, 100);
@@ -22117,7 +23294,7 @@ function fromSection2(raw) {
 }
 function parseConfig4(text) {
   if (!text) return { ...DEFAULT_CONFIG3 };
-  return fromSection2(loadSection(text, CONFIG_SECTION4, { known: KNOWN_KEYS3 }));
+  return fromSection2(loadSection(text, CONFIG_SECTION2, { known: KNOWN_KEYS3 }));
 }
 
 // ../rollcall/src/local.ts
@@ -22139,7 +23316,7 @@ function readLocalWorkflows(repoDir) {
 }
 
 // ../rollcall/src/report.ts
-var plural15 = (n2, noun) => `${n2} ${noun}${n2 === 1 ? "" : "s"}`;
+var plural16 = (n2, noun) => `${n2} ${noun}${n2 === 1 ? "" : "s"}`;
 var cellCode = (s) => mdCode(s).replace(/\|/g, "\\|");
 var prRefs = (ns) => ns.map((n2) => `#${n2}`).join(", ");
 function rulesUnread(r) {
@@ -22150,7 +23327,7 @@ function title(r) {
   const e = r.findings.filter((f) => f.severity === "error").length;
   const w = r.findings.length - e;
   return plainText(
-    r.findings.length ? `${plural15(e, "error")}, ${plural15(w, "warning")} in ${plural15(r.required.length, "required check")}` : `${plural15(r.required.length, "required check")} report as intended`,
+    r.findings.length ? `${plural16(e, "error")}, ${plural16(w, "warning")} in ${plural16(r.required.length, "required check")}` : `${plural16(r.required.length, "required check")} report as intended`,
     255,
     true
   );
@@ -22161,7 +23338,7 @@ function sampleLine(r) {
 }
 function toMarkdown3(r, o = {}) {
   const h = o.heading ?? "###";
-  const lines = [`${h} ${PRODUCT3}: ${mdCode(r.repository)} \u2192 ${mdCode(r.branch)}`, "", `**${title(r)}** ${sampleLine(r)}.`, ""];
+  const lines = [`${h} ${PRODUCT2}: ${mdCode(r.repository)} \u2192 ${mdCode(r.branch)}`, "", `**${title(r)}** ${sampleLine(r)}.`, ""];
   if (!r.required.length) {
     lines.push(
       rulesUnread(r) ? "**Not audited:** GitHub refused to show the branch rules (see Notes), so required checks may exist that this run cannot see." : "No required status checks found in branch protection or active rulesets.",
@@ -22184,7 +23361,7 @@ function toMarkdown3(r, o = {}) {
   if (r.notes.length) lines.push("<details><summary>Notes</summary>", "", ...r.notes.map((n2) => `- ${mdText(n2, 1e3)}`), "", "</details>", "");
   const run = safeUrl(o.runUrl);
   lines.push(
-    `Sampled merged: ${prRefs(r.sampledPulls) || "none"}${r.sampledOpen.length ? ` \xB7 open: ${prRefs(r.sampledOpen)}` : ""}${run ? ` \xB7 [run](${run})` : ""} \xB7 [docs](${DOCS_URL4})`
+    `Sampled merged: ${prRefs(r.sampledPulls) || "none"}${r.sampledOpen.length ? ` \xB7 open: ${prRefs(r.sampledOpen)}` : ""}${run ? ` \xB7 [run](${run})` : ""} \xB7 [docs](${DOCS_URL2})`
   );
   const md = lines.join("\n");
   return md.length > 65e3 ? `${md.slice(0, 65e3)}
@@ -22192,7 +23369,7 @@ function toMarkdown3(r, o = {}) {
 \u2026truncated; see the JSON output.` : md;
 }
 function toText3(r) {
-  const out = [`${PRODUCT3}: ${r.repository} ${r.branch} \u2014 ${title(r)} ${sampleLine(r)}`];
+  const out = [`${PRODUCT2}: ${r.repository} ${r.branch} \u2014 ${title(r)} ${sampleLine(r)}`];
   for (const t of r.tallies)
     out.push(
       `  ${t.context}: passed ${t.passed}/${t.sampled}, skipped ${t.skipped}, neutral ${t.neutral}, failed ${t.failed}, pending ${t.pending}, missing ${t.missing} [${t.sources.join(", ")}]`
@@ -22207,12 +23384,12 @@ function toText3(r) {
 }
 
 // ../rollcall/src/cli.ts
-var USAGE4 = `${PRODUCT3} ${VERSION7}
+var USAGE4 = `${PRODUCT2} ${VERSION3}
 
 Usage:
-  ${CLI_NAME4} audit --github-repo OWNER/NAME [--branch main] [--pulls 20] [--open-pulls 10]
+  ${CLI_NAME2} audit --github-repo OWNER/NAME [--branch main] [--pulls 20] [--open-pulls 10]
         [--workflows-from DIR] [--config FILE] [--save-snapshot FILE] [--format text|json|md]
-  ${CLI_NAME4} audit --snapshot FILE [--format ...]     (offline, from a saved snapshot)
+  ${CLI_NAME2} audit --snapshot FILE [--format ...]     (offline, from a saved snapshot)
 
 Audits required status checks (branch protection + active rulesets) against the
 check runs recent merged and open PRs actually reported. Token from --token or
@@ -22220,7 +23397,7 @@ $GITHUB_TOKEN. Workflow files are read from the audited branch through the API
 unless --workflows-from points at a checkout. Exit 1 when an error-level finding exists.`;
 async function main5(argv) {
   const [cmd, ...rest] = argv;
-  if (cmd === "--version") return console.log(VERSION7), 0;
+  if (cmd === "--version") return console.log(VERSION3), 0;
   if (cmd !== "audit") {
     console.log(USAGE4);
     return cmd === "-h" || cmd === "--help" ? 0 : 2;
@@ -22246,7 +23423,7 @@ async function main5(argv) {
   else {
     if (!values["github-repo"]) throw new Error("audit needs --github-repo OWNER/NAME or --snapshot FILE");
     const { owner, repo } = splitRepo(values["github-repo"]);
-    const gh = new GitHub({ token: values.token ?? process.env.GITHUB_TOKEN, userAgent: USER_AGENT4, apiUrl: process.env.GITHUB_API_URL });
+    const gh = new GitHub({ token: values.token ?? process.env.GITHUB_TOKEN, userAgent: USER_AGENT2, apiUrl: process.env.GITHUB_API_URL });
     snap = await collect({
       gh,
       owner,
@@ -22266,7 +23443,7 @@ if (/cli\.(c?js|ts)$/.test(process.argv[1] ?? "")) {
   main5(process.argv.slice(2)).then(
     (c) => process.exit(c),
     (e) => {
-      console.error(`${PRODUCT3}: ${e instanceof Error ? e.message : e}`);
+      console.error(`${PRODUCT2}: ${e instanceof Error ? e.message : e}`);
       process.exit(2);
     }
   );
@@ -22363,16 +23540,238 @@ function auditArgs(root, o) {
       throw new CliError(`unknown check: ${o.check} (expected one of ${AUDIT_CHECKS.join(", ")})`);
   }
 }
+function originAdapter(root, platform) {
+  const origin = originHost(root);
+  if (!origin || origin.platform !== platform)
+    throw new CliError(
+      platform === "gitlab" ? "no GitLab origin remote this command will send a token to: gitlab.com, or a self-managed server named by MAINFAST_GITLAB_URL (https://host[:port], the remote's own host)" : "no bitbucket.org origin remote (Bitbucket Data Center is not supported)"
+    );
+  const ctx = {
+    platform,
+    repo: origin.repo,
+    apiUrl: platform === "gitlab" ? `${origin.server}/api/v4` : "https://api.bitbucket.org/2.0",
+    webUrl: origin.server,
+    sha: "",
+    event: "manual"
+  };
+  const token = hostToken(platform)?.value;
+  const ua = `mainfast/${VERSION}`;
+  return platform === "gitlab" ? new GitLabHost(ctx, token, { userAgent: ua }) : new BitbucketHost(ctx, token, { userAgent: ua, email: process.env.MAINFAST_BITBUCKET_EMAIL || void 0 });
+}
+async function hostAudit(root, o, platform) {
+  const needs = AUDIT_NEEDS_HOST[o.check];
+  const extra = { repo: root, check: o.check, platform, needs };
+  if (o.check === "rollcall") {
+    if (!hostToken(platform)) throw new CliError(`audit rollcall on ${platform}: ${needs}`);
+    const host = originAdapter(root, platform);
+    const report = host instanceof GitLabHost ? await auditGitLab(host) : await auditBitbucket(host);
+    const code = report.ok ? 0 : 1;
+    return { exitCode: code, json: { schema: SCHEMA, command: "audit", ok: report.ok, ...extra, exit_code: code, report }, text: hostAuditMarkdown(report) };
+  }
+  if (o.check === "owners") {
+    let verify;
+    if (!o.offline && hostToken(platform)) {
+      const host = originAdapter(root, platform);
+      verify = host instanceof GitLabHost ? gitlabVerifier(host) : bitbucketVerifier(host);
+    }
+    const report = await auditOwners({
+      repository: root,
+      files: localFiles(root),
+      codeowners: localCodeowners(root, platform),
+      config: parseConfig(readRepoFile(root, ".mainfast.yml") ?? readRepoFile(root, ".mainfast.yaml")),
+      dialect: platform,
+      teamsYaml: platform === "bitbucket" ? readRepoFile(root, ".bitbucket/teams.yaml") : void 0,
+      verify
+    });
+    const code = report.ok ? 0 : 1;
+    return { exitCode: code, json: { schema: SCHEMA, command: "audit", ok: report.ok, ...extra, exit_code: code, report }, text: o.text ? toText(report) : "" };
+  }
+  if (o.check === "evidence" && o.pr !== void 0) throw new CliError(`audit evidence --pr reads GitHub pull requests. On ${platform === "gitlab" ? "GitLab" : "Bitbucket"}, Evidence runs in the pipeline: mainfast ci evidence.`);
+  return void 0;
+}
+var AUDIT_NEEDS_HOST = {
+  rollcall: "A GitLab or Bitbucket origin remote and a token: MAINFAST_GITLAB_TOKEN (read_api) or MAINFAST_BITBUCKET_TOKEN (repository admin, to read branch restrictions).",
+  owners: "Nothing for the offline lint of the working tree's CODEOWNERS with the host's rules. With MAINFAST_GITLAB_TOKEN or MAINFAST_BITBUCKET_TOKEN it also checks that each owner can approve.",
+  migrations: AUDIT_NEEDS.migrations,
+  evidence: "A checkout with the main branch fetched; this local run skips the evidence that comes from CI jobs."
+};
 async function runAudit(o) {
   const root = repoRoot(o.dir);
+  const platform = platformFor(root, o.platform);
+  if (!AUDIT_CHECKS.includes(o.check)) throw new CliError(`unknown check: ${o.check} (expected one of ${AUDIT_CHECKS.join(", ")})`);
+  if (platform !== "github") {
+    const r = await hostAudit(root, o, platform);
+    if (r) return r;
+  }
   const args = auditArgs(root, o);
   const asked = o.text ? args.map((a) => a === "json" ? "text" : a).filter((a) => a !== "--json") : args;
   return assemble("audit", { repo: root, check: o.check, needs: AUDIT_NEEDS[o.check] }, await runProduct(root, o.check, asked), Boolean(o.text));
 }
 
 // src/init.ts
+var import_node_child_process7 = require("node:child_process");
 var import_node_fs12 = require("node:fs");
 var import_node_path9 = require("node:path");
+
+// src/platform-templates.ts
+var import_node_crypto = require("node:crypto");
+var CLI_VERSION = package_default.version;
+var NODE_IMAGE = "node:22-bookworm@sha256:7c400d78797d8cbe3f6bb21d2227b86af4cd24b0014cc9f62ff989cc16de988e";
+var GITLAB_GROUP = "mainfast-ci";
+var GITLAB_COMPONENT_PROJECT = `gitlab.com/${GITLAB_GROUP}/${SUITE.githubRepo}`;
+var rawTemplateUrl = (slug, version2 = CLI_VERSION) => `https://raw.githubusercontent.com/${SUITE.githubOrg}/${SUITE.githubRepo}/v${version2}/gitlab/templates/${slug}.yml`;
+var MR = `$CI_PIPELINE_SOURCE == "merge_request_event"`;
+var PUSH_DEFAULT = `$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH`;
+var SCHEDULE = `$CI_PIPELINE_SOURCE == "schedule"`;
+var SPECS = {
+  intact: {
+    gitlabRules: [MR, PUSH_DEFAULT],
+    stage: "test",
+    failOn: "off",
+    failOnHelp: "off (report only), error, warning or notice: the lowest finding level that fails the job and the status",
+    about: "merge commits in the merge request (or the push) that silently dropped main's changes or added unrelated ones",
+    needsToken: "posts the mainfast/intact status and the MR note"
+  },
+  migrations: {
+    gitlabRules: [MR, PUSH_DEFAULT],
+    stage: "test",
+    failOn: "error",
+    failOnHelp: "error (default), warning or off",
+    about: "migrations that would fork or reorder the migration history once merged; a push to the default branch re-checks every open MR",
+    needsToken: "posts the mainfast/migrations status and note; re-checking open MRs needs it"
+  },
+  owners: {
+    gitlabRules: [MR, SCHEDULE],
+    stage: "test",
+    failOn: "",
+    failOnHelp: "error, warning or never (default: owners.failOn in .mainfast.yml, else error)",
+    about: "changed files no CODEOWNERS section owns, mistakes in the MR's own CODEOWNERS edit, owners who cannot approve; a scheduled pipeline audits the whole file",
+    needsToken: "checks each owner is a Developer+ member and posts the mainfast/owners status and note"
+  },
+  evidence: {
+    gitlabRules: [MR],
+    stage: ".post",
+    failOn: "",
+    failOnHelp: "set in .mainfast.yml (evidence.flags); the job fails when a flag at fail level is raised",
+    about: "agent-written MRs without proof: tests not run or skipped on the head commit, deleted or weakened tests, unbacked claims; runs after your test jobs (.post)",
+    needsToken: "reads the MR (author, labels, description) and its jobs, and posts the mainfast/evidence status and note"
+  },
+  rollcall: {
+    gitlabRules: [SCHEDULE, `$CI_PIPELINE_SOURCE == "web"`],
+    stage: "test",
+    failOn: "error",
+    failOnHelp: "error (default), warning or off",
+    about: "settings and recent merges that let a merge skip its checks: pipelines need not succeed, skipped pipelines pass, the branch is not protected, MRs merged with Mainfast failing or missing",
+    needsToken: "is NOT used here: Rollcall reads MAINFAST_GITLAB_ROLLCALL_TOKEN, a protected and masked variable that merge request pipelines never see (read_api; api with the Reporter role for its tracking issue). It reads project settings and merged MRs and keeps one tracking issue open while it finds problems"
+  }
+};
+function gitlabTemplate(slug, version2 = CLI_VERSION) {
+  const s = SPECS[slug];
+  const p = product(slug);
+  const job = `${SUITE.githubOrg}-${slug}`;
+  const report = `${job}.codequality.json`;
+  const failOnArg = s.failOn || slug === "owners" ? `--fail-on "$[[ inputs.fail_on ]]"` : "";
+  const lines = [
+    `# ${p.productName}: ${s.about}.`,
+    `# Include:   include: [{ remote: ${rawTemplateUrl(slug, version2)} }]`,
+    `# Or, from the GitLab CI/CD Catalog: include: [{ component: ${GITLAB_COMPONENT_PROJECT}/${slug}@${version2} }]`,
+    `# Token: MAINFAST_GITLAB_TOKEN (masked CI/CD variable, a project access token with the api scope, Developer role) ${s.needsToken}.`,
+    `#        Without it the job's exit code, its log and the Code Quality report still work.`,
+    `# Docs: ${SUITE.homepageUrl}/blob/main/docs/gitlab.md`,
+    `spec:`,
+    `  inputs:`,
+    `    stage:`,
+    `      default: ${JSON.stringify(s.stage)}`,
+    `      description: ${JSON.stringify(`Stage of the ${job} job.`)}`,
+    ...s.failOn || slug === "owners" ? [`    fail_on:`, `      default: ${JSON.stringify(s.failOn)}`, `      description: ${JSON.stringify(`${s.failOnHelp}.`)}`] : [],
+    `    version:`,
+    `      default: ${JSON.stringify(version2)}`,
+    `      description: "The mainfast npm version the job runs."`,
+    `    image:`,
+    `      default: ${JSON.stringify(NODE_IMAGE)}`,
+    `      description: "A Node 20+ image with git."`,
+    `---`,
+    `${job}:`,
+    `  stage: $[[ inputs.stage ]]`,
+    `  image: $[[ inputs.image ]]`,
+    `  variables:`,
+    `    GIT_DEPTH: "0"`,
+    `  rules:`,
+    ...s.gitlabRules.map((r) => `    - if: ${r}`),
+    `  script:`,
+    `    - npx --yes "mainfast@$[[ inputs.version ]]" ci ${slug}${failOnArg ? ` ${failOnArg}` : ""} --codequality ${report}`,
+    `  artifacts:`,
+    `    when: always`,
+    `    reports:`,
+    `      codequality: ${report}`,
+    ""
+  ];
+  return lines.join("\n");
+}
+function bitbucketStep(slug, version2 = CLI_VERSION) {
+  const p = product(slug);
+  return [
+    `    - step: &${SUITE.githubOrg}-${slug}`,
+    `        name: ${p.checkName}`,
+    // Rollcall's admin token is a deployment variable of this environment only.
+    ...slug === "rollcall" ? [`        deployment: ${SUITE.githubOrg}-rollcall`] : [],
+    `        image: ${NODE_IMAGE}`,
+    `        clone:`,
+    `          depth: full`,
+    `        script:`,
+    `          - npx --yes mainfast@${version2} ci ${slug}`
+  ];
+}
+function bitbucketPipelines(slugs, version2 = CLI_VERSION, main7 = "main") {
+  const on = (s) => slugs.includes(s);
+  const ref = (s) => `      - step: *${SUITE.githubOrg}-${s}`;
+  const prSteps = ["intact", "migrations", "owners", "evidence"].filter(on);
+  const lines = [
+    `# Mainfast checks for Bitbucket Pipelines (mainfast ${version2}). Docs: ${SUITE.homepageUrl}/blob/main/docs/bitbucket.md`,
+    `# Tokens (docs/bitbucket.md):`,
+    `# - MAINFAST_BITBUCKET_TOKEN, secured repository variable: a repository access token with`,
+    `#   Repositories read and Pull requests read (Pull requests write to comment). Pull request`,
+    `#   pipelines run the PR's code, so never give this token more. Without it, each step posts only`,
+    `#   its Code Insights report (through the Pipelines proxy) and fails on findings.`,
+    `# - MAINFAST_BITBUCKET_ROLLCALL_TOKEN (repository admin, for branch restrictions): a deployment`,
+    `#   variable of the "mainfast-rollcall" environment ONLY, restricted to the main branch (Premium).`,
+    `#   Without deployment permissions any branch's pipeline can use that environment: then keep the`,
+    `#   admin token out of Bitbucket and run "npx mainfast audit rollcall" yourself.`,
+    `# To block merges on a failing check: a "passing builds" merge check, enforced (Premium).`,
+    `definitions:`,
+    `  steps:`,
+    ...PRODUCT_SLUGS.filter(on).flatMap((s) => bitbucketStep(s, version2)),
+    `pipelines:`
+  ];
+  if (prSteps.length) {
+    lines.push(`  pull-requests:`, `    "**":`, `      # Your build and test steps go here, before the Mainfast steps.`);
+    if (prSteps.length > 1) lines.push(`      - parallel:`, ...prSteps.map((s) => `    ${ref(s)}`));
+    else lines.push(...prSteps.map(ref));
+  }
+  if (on("intact") || on("migrations")) {
+    lines.push(`  branches:`, `    ${JSON.stringify(main7)}:`);
+    lines.push(...["intact", "migrations"].filter(on).map(ref));
+  }
+  const schedule = [`      - variables:`, `          - name: MAINFAST_EVENT`, `            default: schedule`];
+  if (on("rollcall") || on("owners")) lines.push(`  custom:`);
+  if (on("owners")) lines.push(`    # Run on a schedule: Repository settings > Pipelines > Schedules.`, `    mainfast-audit:`, ...schedule, ref("owners"));
+  if (on("rollcall"))
+    lines.push(`    # Its own pipeline and deployment environment, so the admin token reaches no other step.`, `    mainfast-rollcall:`, ...schedule, ref("rollcall"));
+  lines.push("");
+  return lines.join("\n");
+}
+var templateIntegrity = (slug, version2 = CLI_VERSION) => `sha256-${(0, import_node_crypto.createHash)("sha256").update(gitlabTemplate(slug, version2)).digest("base64")}`;
+function gitlabInclude(slugs, how = "remote", version2 = CLI_VERSION) {
+  const lines = [
+    `# Mainfast checks (mainfast ${version2}). Docs: ${SUITE.homepageUrl}/blob/main/docs/gitlab.md`,
+    `# Set MAINFAST_GITLAB_TOKEN (masked CI/CD variable) so the checks can post statuses and MR notes.`,
+    `include:`
+  ];
+  for (const s of slugs)
+    lines.push(...how === "component" ? [`  - component: ${GITLAB_COMPONENT_PROJECT}/${s}@${version2}`] : [`  - remote: ${rawTemplateUrl(s, version2)}`, `    integrity: ${templateIntegrity(s, version2)}`]);
+  lines.push("");
+  return lines.join("\n");
+}
 
 // src/facts.ts
 var import_node_fs11 = require("node:fs");
@@ -22409,10 +23808,10 @@ function migrationsFacts(root) {
   } catch {
     return void 0;
   }
-  let config2 = parseConfig2(void 0);
+  let config2 = parseConfig3(void 0);
   try {
     const text = readRepoFile(root, SUITE.configFile) ?? readRepoFile(root, SUITE.configFileAlt);
-    config2 = parseConfig2(text);
+    config2 = parseConfig3(text);
   } catch {
   }
   const roots = discoverRoots(tree, tree, config2);
@@ -22548,6 +23947,53 @@ version: 1
 `;
 
 // src/init.ts
+var PIPELINE_FILE = { gitlab: ".gitlab-ci.yml", bitbucket: "bitbucket-pipelines.yml" };
+function installedInPipeline(root, platform, slug) {
+  const rel = PIPELINE_FILE[platform];
+  let text;
+  try {
+    text = readRepoFile(root, rel);
+  } catch {
+    return [];
+  }
+  if (!text) return [];
+  const markers = platform === "gitlab" ? [`/${slug}@`, `/templates/${slug}.yml`, ` ci ${slug}`] : [` ci ${slug}`];
+  return markers.some((m) => text.includes(m)) ? [rel] : [];
+}
+function platformSteps(platform, slugs, root, merge2) {
+  const steps = [merge2 ?? "Review the new files, commit them and open a merge request. Nothing has been pushed."];
+  if (platform === "gitlab") {
+    steps.push("Add a masked CI/CD variable MAINFAST_GITLAB_TOKEN: a project access token with the api scope and the Developer role (Settings > Access tokens). Without it the jobs still run and fail on findings, but post no status or MR note.");
+    if (slugs.includes("rollcall")) steps.push("Rollcall reads its own MAINFAST_GITLAB_ROLLCALL_TOKEN: make it protected and masked, so merge request pipelines (which run branch code) never see it (read_api, or api with the Reporter role for its tracking issue).");
+    steps.push('To block merges on findings: Settings > Merge requests > "Pipelines must succeed" on, and "Skipped pipelines are considered successful" off. The failing job (and its mainfast/<check> status) then blocks the merge.');
+    if (slugs.includes("intact")) steps.push("Intact is report-only as installed: on a finding its status stays green. To block, include it with inputs: { fail_on: error }.");
+    if (slugs.includes("rollcall") || slugs.includes("owners")) steps.push(`Rollcall${slugs.includes("owners") ? " and the full Owners audit" : ""} run on a schedule: Build > Pipeline schedules > New schedule (weekly) on the default branch.`);
+    if (slugs.includes("evidence")) steps.push("Evidence runs in the .post stage, after your test jobs; it reads their results from the MR's head commit (job names matching test, spec, jest, pytest, \u2026; set evidence.test_checks in .mainfast.yml for others).");
+    if (slugs.includes("owners")) steps.push("Owners reads CODEOWNERS (root, docs/ or .gitlab/) with GitLab's rules: [Sections], ^[Optional] sections, default owners and !exclusions. Code owner approval itself needs GitLab Premium.");
+  } else {
+    steps.push("Add a secured repository variable MAINFAST_BITBUCKET_TOKEN: a repository access token with Repositories read and Pull requests read (Pull requests write for the PR comment; never more, pull request pipelines run the PR's code). Without it each step posts only its Code Insights report and fails on findings.");
+    if (slugs.includes("rollcall")) steps.push('Rollcall runs in the custom pipeline "mainfast-rollcall", in the deployment environment mainfast-rollcall: create it (Repository settings > Deployments), restrict it to the main branch (Premium) and put MAINFAST_BITBUCKET_ROLLCALL_TOKEN (Repository admin) there as its only variable. Without deployment permissions, keep the admin token out of Bitbucket and run "npx mainfast audit rollcall" yourself.');
+    steps.push('To block merges on findings: Repository settings > Branch restrictions on your main branch: "Minimum number of successful builds" with no failed builds, and "Prevent a merge with unresolved merge checks" (Premium).');
+    if (slugs.includes("intact")) steps.push("Intact is report-only as installed: add --fail-on error to its script line to block on findings.");
+    if (slugs.includes("rollcall") || slugs.includes("owners")) steps.push('Schedule the custom pipelines weekly (Repository settings > Pipelines > Schedules): "mainfast-audit" (the Owners audit) and "mainfast-rollcall".');
+    if (slugs.includes("evidence")) steps.push("Evidence is the last step of the pull-requests pipeline: put your build and test steps before it.");
+    if (slugs.includes("owners")) steps.push("Owners reads .bitbucket/CODEOWNERS with Bitbucket's rules, and .bitbucket/teams.yaml for @teams/ owners.");
+  }
+  void root;
+  return steps;
+}
+function defaultBranchOf(root) {
+  try {
+    const head = (0, import_node_child_process7.execFileSync)("git", ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    if (head) return head.replace(/^origin\//, "");
+  } catch {
+  }
+  try {
+    return (0, import_node_child_process7.execFileSync)("git", ["symbolic-ref", "--short", "HEAD"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || "main";
+  } catch {
+    return "main";
+  }
+}
 var hostedAppUrl = () => `https://github.com/apps/${SUITE.githubOrg}`;
 function installedIn(root, slug) {
   const rel = ".github/workflows";
@@ -22588,6 +24034,7 @@ function nextSteps(root, slugs) {
 }
 function runInit(opts) {
   const root = repoRoot(opts.dir);
+  const platform = platformFor(root, opts.platform);
   const wanted = opts.checks?.length ? opts.checks : PRODUCT_SLUGS;
   for (const c of wanted) if (!PRODUCT_SLUGS.includes(c)) throw new CliError(`unknown check: ${c} (expected one of ${PRODUCT_SLUGS.join(", ")})`);
   const slugs = [...new Set(wanted)];
@@ -22607,17 +24054,36 @@ function runInit(opts) {
     }
     (exists ? overwritten : written).push(rel);
   };
-  for (const slug of slugs) {
-    const rel = workflowPath(slug);
-    const others = installedIn(root, slug).filter((f) => f !== rel);
-    if (others.length) skipped.push({ path: rel, reason: `already installed in ${others.join(", ")}` });
-    else place(rel, WORKFLOWS[slug]);
+  let mergeNote;
+  if (platform === "github") {
+    for (const slug of slugs) {
+      const rel = workflowPath(slug);
+      const others = installedIn(root, slug).filter((f) => f !== rel);
+      if (others.length) skipped.push({ path: rel, reason: `already installed in ${others.join(", ")}` });
+      else place(rel, WORKFLOWS[slug]);
+    }
+  } else {
+    if (opts.include && !["component", "remote"].includes(opts.include)) throw new CliError("--include: expected component or remote");
+    const rel = PIPELINE_FILE[platform];
+    const missing = slugs.filter((s) => !installedInPipeline(root, platform, s).length);
+    const content = platform === "gitlab" ? gitlabInclude(slugs, opts.include ?? "remote") : bitbucketPipelines(slugs, CLI_VERSION, defaultBranchOf(root));
+    const current = readRepoFile(root, rel);
+    if (current === void 0 || opts.force) place(rel, content);
+    else if (!missing.length) unchanged.push(rel);
+    else {
+      const part = platform === "gitlab" ? gitlabInclude(missing, opts.include ?? "remote").split("\n").filter((l) => l.startsWith("  - ")).join("\n") : bitbucketPipelines(missing, CLI_VERSION, defaultBranchOf(root));
+      skipped.push({ path: rel, reason: `exists; add the ${missing.join(", ")} check${missing.length === 1 ? "" : "s"} yourself (below)` });
+      mergeNote = platform === "gitlab" ? `Add to the include: list of ${rel}:
+${part}` : `Merge the steps and pipelines below into ${rel} (anchors under definitions: steps:, the step references under pipelines:):
+${part}`;
+    }
   }
   if (repoPathKind(root, SUITE.configFileAlt)) skipped.push({ path: SUITE.configFile, reason: `${SUITE.configFileAlt} already exists` });
   else place(SUITE.configFile, STARTER_CONFIG);
-  const steps = nextSteps(root, slugs);
+  const steps = platform === "github" ? nextSteps(root, slugs) : platformSteps(platform, slugs, root, mergeNote);
   const files = opts.dryRun ? { written: [], overwritten: [], would_write: written, would_overwrite: overwritten } : { written, overwritten };
-  const json = { schema: SCHEMA, command: "init", ok: true, repo: root, dry_run: Boolean(opts.dryRun), checks: slugs, ...files, unchanged, skipped, next_steps: steps, pinned: { version: PINS.version, actions: Object.fromEntries(slugs.map((s) => [s, PINS.actions[s]])) }, hosted_app: hostedAppUrl() };
+  const pinned = platform === "github" ? { version: PINS.version, actions: Object.fromEntries(slugs.map((s) => [s, PINS.actions[s]])) } : { version: CLI_VERSION, component: platform === "gitlab" ? GITLAB_COMPONENT_PROJECT : void 0 };
+  const json = { schema: SCHEMA, command: "init", ok: true, repo: root, platform, dry_run: Boolean(opts.dryRun), checks: slugs, ...files, unchanged, skipped, next_steps: steps, pinned, hosted_app: platform === "github" ? hostedAppUrl() : null };
   const verb = opts.dryRun ? "would write" : "wrote";
   const lines = [
     ...written.map((f) => `${verb}  ${f}`),
@@ -22627,7 +24093,7 @@ function runInit(opts) {
     "",
     "Next:",
     ...steps.map((s) => `- ${s}`),
-    `- Optional, for organizations: ${SUITE.name} Enterprise, the hosted GitHub App, runs these without workflow files and adds a dashboard and alerts: ${SUITE.pricingUrl}`
+    ...platform === "github" ? [`- Optional, for organizations: ${SUITE.name} Enterprise, the hosted GitHub App, runs these without workflow files and adds a dashboard and alerts: ${SUITE.pricingUrl}`] : []
   ];
   return { exitCode: 0, json, text: lines.join("\n") };
 }
@@ -22636,10 +24102,10 @@ function runInit(opts) {
 function sectionProblems(text, path) {
   const out = [];
   const parsers = [
-    ["intact", (t) => parseConfig(t, path)],
-    ["migrations", parseConfig2],
+    ["intact", (t) => parseConfig2(t, path)],
+    ["migrations", parseConfig3],
     ["rollcall", parseConfig4],
-    ["owners", parseConfig3]
+    ["owners", parseConfig]
   ];
   for (const [slug, parse4] of parsers) {
     try {
@@ -22651,13 +24117,14 @@ function sectionProblems(text, path) {
   out.push(...parsePolicy(text).warnings.map((w) => `evidence: ${w}`));
   return out;
 }
-function runDoctor(dir) {
+function runDoctor(dir, platformArg) {
   const root = repoRoot(dir);
+  const platform = platformFor(root, platformArg);
   const missing = [];
   let workflowsOk = true;
   const inspect = (s) => {
     try {
-      return installedIn(root, s);
+      return platform === "github" ? installedIn(root, s) : installedInPipeline(root, platform, s);
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       if (workflowsOk) missing.push(message);
@@ -22690,19 +24157,27 @@ function runDoctor(dir) {
       missing.push(`${path} cannot be used: ${config2.error}`);
     }
   }
-  const token = githubToken();
-  const repo = githubRepo(root) ?? null;
-  const codeowners = codeownersIn(root);
-  const migrations2 = installed.includes("migrations") ? migrationsFacts(root) : void 0;
-  if (!installed.length && workflowsOk) missing.push("No checks are installed. Run: mainfast init");
-  if (!repo) missing.push("No GitHub origin remote, so audit cannot read the repository through the GitHub API.");
-  if (!token) missing.push("No GITHUB_TOKEN or GH_TOKEN: audit rollcall needs one for a private repository, and audit owners runs only the offline lint.");
-  if (migrations2 && !migrations2.roots.length) missing.push(nothingToMigrate(migrations2));
-  if (installed.includes("owners") && !codeowners) missing.push("Owners is installed but there is no CODEOWNERS file. Add .github/CODEOWNERS.");
+  const token = platform === "github" ? githubToken() : hostToken(platform);
+  const origin = originHost(root);
+  const repo = platform === "github" ? githubRepo(root) ?? null : origin?.platform === platform ? origin.repo : null;
+  const codeowners = platform === "github" ? codeownersIn(root) : LOCATIONS[platform].find((f) => kindOf2(f) === "file") ?? null;
+  const migrations3 = installed.includes("migrations") ? migrationsFacts(root) : void 0;
+  if (!installed.length && workflowsOk) missing.push(`No checks are installed. Run: mainfast init${platform === "github" ? "" : ` --platform ${platform}`}`);
+  if (platform === "github") {
+    if (!repo) missing.push("No GitHub origin remote, so audit cannot read the repository through the GitHub API.");
+    if (!token) missing.push("No GITHUB_TOKEN or GH_TOKEN: audit rollcall needs one for a private repository, and audit owners runs only the offline lint.");
+  } else {
+    const name = platform === "gitlab" ? "MAINFAST_GITLAB_TOKEN (or GITLAB_TOKEN)" : "MAINFAST_BITBUCKET_TOKEN (or BITBUCKET_TOKEN)";
+    if (!repo) missing.push(`No ${platform === "gitlab" ? "GitLab" : "Bitbucket"} origin remote, so audit cannot read the repository through its API.`);
+    if (!token) missing.push(`No ${name} here: audit rollcall needs one, and audit owners checks owners only with one. In the pipeline, set it as a ${platform === "gitlab" ? "masked CI/CD" : "secured repository"} variable so checks can post statuses and notes.`);
+  }
+  if (migrations3 && !migrations3.roots.length) missing.push(nothingToMigrate(migrations3));
+  if (installed.includes("owners") && !codeowners) missing.push(`Owners is installed but there is no CODEOWNERS file. Add ${platform === "github" ? ".github/CODEOWNERS" : LOCATIONS[platform][0]}.`);
   const ok = config2.ok && workflowsOk && installed.length > 0;
-  const json = { schema: SCHEMA, command: "doctor", ok, repo: root, github_repo: repo, checks, config: config2, codeowners, migrations: migrations2 ? { checked: migrations2.roots.length > 0, roots: migrations2.roots, unsupported: migrations2.unsupported } : null, token: { present: Boolean(token), source: token?.name ?? null }, missing, hosted_app: hostedAppUrl() };
+  const json = { schema: SCHEMA, command: "doctor", ok, repo: root, platform, pipeline_file: platform === "github" ? ".github/workflows" : PIPELINE_FILE[platform], github_repo: platform === "github" ? repo : null, host_repo: repo, checks, config: config2, codeowners, migrations: migrations3 ? { checked: migrations3.roots.length > 0, roots: migrations3.roots, unsupported: migrations3.unsupported } : null, token: { present: Boolean(token), source: token?.name ?? null }, missing, hosted_app: platform === "github" ? hostedAppUrl() : null };
   const lines = [
     ...PRODUCT_SLUGS.map((s) => `${checks[s].installed ? "installed" : "missing  "}  ${s}${checks[s].installed ? `  (${checks[s].files.join(", ")})` : ""}`),
+    `platform   ${platform}`,
     `config     ${path ? config2.ok ? `${path} parses, every section valid` : `${path} has errors` : "none (defaults apply)"}`,
     `token      ${token ? `set (${token.name})` : "not set"}`,
     ...missing.length ? ["", "To do:", ...missing.map((m) => `- ${m}`)] : []
@@ -22710,9 +24185,487 @@ function runDoctor(dir) {
   return { exitCode: ok ? 0 : 1, json, text: lines.join("\n") };
 }
 
-// src/mcp.ts
+// src/ci.ts
+var import_node_child_process8 = require("node:child_process");
 var import_node_fs13 = require("node:fs");
 var import_node_path10 = require("node:path");
+var CI_CHECKS = ["intact", "migrations", "rollcall", "owners", "evidence"];
+var ZERO2 = /^0+$/;
+var plural17 = (n2, noun) => `${n2} ${noun}${n2 === 1 ? "" : "s"}`;
+function gitOut(root, args) {
+  return (0, import_node_child_process8.execFileSync)("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 256 * 1024 * 1024 });
+}
+function gitTry(root, args) {
+  try {
+    return gitOut(root, args);
+  } catch {
+    return void 0;
+  }
+}
+var resolves = (root, rev) => Boolean(gitTry(root, ["rev-parse", "--verify", "--quiet", `${rev}^{commit}`])?.trim());
+function safeBranch(name) {
+  if (!name || name.startsWith("-") || /[\s~^:?*[\\]|\.\.|@\{/.test(name)) throw new CliError(`not a usable branch name: ${JSON.stringify(name)}`);
+  return name;
+}
+function prepareGit(root, branches, log) {
+  if (gitTry(root, ["rev-parse", "--is-shallow-repository"])?.trim() === "true") {
+    log.push("shallow clone: fetching full history (set GIT_DEPTH: 0, or clone: depth: full on Bitbucket, to skip this)");
+    gitTry(root, ["fetch", "--unshallow", "--no-tags", "--quiet", "origin"]);
+  }
+  for (const b of new Set(branches.filter(Boolean))) {
+    if (gitTry(root, ["fetch", "--no-tags", "--quiet", "origin", `+refs/heads/${safeBranch(b)}:refs/remotes/origin/${b}`]) === void 0 && !resolves(root, `origin/${b}`))
+      log.push(`could not fetch ${b} from origin`);
+  }
+}
+var showAt = (root, rev, path) => gitTry(root, ["show", `${rev}:${path}`]);
+var configTextAt = (root, rev) => showAt(root, rev, SUITE.configFile) ?? showAt(root, rev, SUITE.configFileAlt);
+function fetcherAt(root, rev, env) {
+  const gh = new GitHub({ token: env.GITHUB_TOKEN || env.GH_TOKEN || void 0, userAgent: `mainfast/${VERSION}` });
+  return {
+    localFile: async (p) => showAt(root, rev, p.replace(/^\.\//, "")),
+    repoFile: (o, r, p, ref) => gh.getFileText(o, r, p, ref)
+  };
+}
+async function intact(c) {
+  const { root, ci } = c;
+  const git4 = new Git(root);
+  let range;
+  let base;
+  if (ci.change) {
+    base = `origin/${ci.change.targetBranch}`;
+    range = `${base}..${ci.change.headSha}`;
+  } else if (ci.beforeSha && !ZERO2.test(ci.beforeSha) && resolves(root, ci.beforeSha)) {
+    range = `${ci.beforeSha}..${ci.sha}`;
+    base = ci.branch === c.main ? ci.beforeSha : `origin/${c.main}`;
+  } else if (ci.branch && ci.branch !== c.main) {
+    base = `origin/${c.main}`;
+    range = `${base}..${ci.sha}`;
+  } else if (ci.platform === "bitbucket" && ci.branch === c.main && resolves(root, `${ci.sha}^1`)) {
+    base = `${ci.sha}^1`;
+    range = `${base}..${ci.sha}`;
+  }
+  const failOn = c.failOn ?? "off";
+  if (!LEVELS.includes(failOn)) throw new CliError(`--fail-on: expected error, warning, notice or off`);
+  if (!range) {
+    return { check: "intact", failed: false, hasFindings: false, title: "No merge commits to check here", markdown: "", resolved: "", annotations: [], report: { skipped: "no range" }, noStatus: true, log: ["nothing to check: no change, no earlier commit and on the default branch"] };
+  }
+  const config2 = await loadConfigAtRev(git4, root, base && resolves(root, base) ? base : ci.sha, void 0);
+  const report = runCheck({ cwd: root, range, mainBranch: c.main, config: config2 });
+  const code = exitCodeFor(report, failOn === "off" ? "error" : failOn);
+  const failed = failOn !== "off" && code !== 0;
+  const s = report.summary;
+  const reportable = s.findings.error + s.findings.warning;
+  const annotations = report.merges.flatMap(
+    (m) => m.findings.filter((f) => f.level !== "off").map((f) => ({ path: f.path, line: f.mergeLines?.start, summary: `${m.merge.short}: ${f.message}`, severity: f.level === "error" ? "HIGH" : f.level === "warning" ? "MEDIUM" : "LOW" }))
+  );
+  const enforcement = !failed && reportable ? `**Report-only:** these findings did not fail the job. Set \`fail_on: error\` (template input) or \`--fail-on error\` to block on them.` : "";
+  return {
+    check: "intact",
+    failed: failed || code === 2,
+    hasFindings: reportable > 0 || s.errors > 0,
+    title: reportable ? `${plural17(s.findings.error, "error")}, ${plural17(s.findings.warning, "warning")} in ${plural17(s.withFindings, "merge commit")}` : s.merges ? `${plural17(s.merges, "merge commit")} intact` : "No merge commits, nothing to check",
+    markdown: formatMarkdown(report) + (enforcement ? `
+
+${enforcement}
+` : ""),
+    resolved: `### ${product("intact").productName}
+
+Resolved: no merge commit in this ${CHANGE_NOUN[ci.platform]} drops or adds changes.`,
+    annotations,
+    report,
+    sha: ci.change?.headSha ?? ci.sha,
+    log: []
+  };
+}
+function migrationsOutcome(report, platform, failOn, preface) {
+  const errors2 = report.findings.filter((f) => f.severity === "error").length;
+  const failed = failOn === "error" ? !report.ok : failOn === "warning" ? report.findings.length > 0 : false;
+  return {
+    check: "migrations",
+    failed,
+    hasFindings: report.findings.length > 0,
+    title: !report.ok ? `${plural17(errors2, "migration error")} against ${report.main.ref}` : report.roots.length ? `Migrations consistent with ${report.main.ref}` : "No migrations found for a supported framework: nothing checked",
+    markdown: [report.ok ? void 0 : preface, toMarkdown2(report)].filter(Boolean).join("\n\n"),
+    resolved: `### ${product("migrations").productName}
+
+Resolved: migrations are consistent with \`${report.main.ref}\` at ${report.main.sha.slice(0, 7)}.`,
+    annotations: report.findings.map((f) => ({ path: f.files[0], summary: `${f.framework} ${f.code}: ${f.message}`, details: f.hint, severity: f.severity === "error" ? "HIGH" : "MEDIUM" })),
+    report,
+    sha: report.head.sha,
+    log: []
+  };
+}
+var MAIN_REF2 = "refs/mainfast/main";
+async function migrations2(c) {
+  const { root, ci } = c;
+  const failOn = c.failOn ?? "error";
+  if (ci.change) {
+    const target = ci.change.targetBranch;
+    gitOut(root, ["update-ref", MAIN_REF2, gitOut(root, ["rev-parse", `origin/${target}^{commit}`]).trim()]);
+    const policy2 = parseConfig3(configTextAt(root, MAIN_REF2));
+    const report = analyze({ repo: root, mainRef: MAIN_REF2, headRef: ci.change.headSha, config: policy2 });
+    report.main.ref = target;
+    report.head.ref = `${CHANGE_PREFIX[ci.platform]}${ci.change.id}`;
+    return [migrationsOutcome(report, ci.platform, failOn)];
+  }
+  if (ci.branch !== c.main) return [{ check: "migrations", failed: false, hasFindings: false, title: "", markdown: "", resolved: "", annotations: [], report: { skipped: `push to ${ci.branch}, not ${c.main}` }, noStatus: true, log: [`push to ${ci.branch ?? "?"}, not ${c.main}: nothing to re-check`] }];
+  if (!c.host.canWrite) {
+    c.log.push(`open ${CHANGE_NOUN[ci.platform]}s were not re-checked against ${c.main}: listing them needs a token. Set ${tokenHint(ci.platform)}.`);
+    return [];
+  }
+  gitOut(root, ["update-ref", MAIN_REF2, ci.sha]);
+  const policy = parseConfig3(configTextAt(root, MAIN_REF2));
+  const open2 = await c.host.listChanges({ state: "open", target: c.main, max: 50 });
+  const out = [];
+  for (const ch of open2) {
+    const ref = `refs/mainfast/change/${ch.id}`;
+    if (!ch.sameRepo && ci.platform === "bitbucket") {
+      c.log.push(`#${ch.id}: from a fork; Bitbucket has no ref for it here, skipped`);
+      continue;
+    }
+    if (gitTry(root, ["fetch", "--no-tags", "--quiet", "origin", `+${ch.fetchRef}:${ref}`]) === void 0) {
+      c.log.push(`${CHANGE_PREFIX[ci.platform]}${ch.id}: could not fetch ${ch.fetchRef}`);
+      continue;
+    }
+    try {
+      const report = analyze({ repo: root, mainRef: MAIN_REF2, headRef: ref, config: policy });
+      report.main.ref = c.main;
+      report.head.ref = `${CHANGE_PREFIX[ci.platform]}${ch.id}`;
+      const o = migrationsOutcome(report, ci.platform, failOn, `\`${c.main}\` moved to ${ci.sha.slice(0, 7)}; this ${CHANGE_NOUN[ci.platform]}'s migrations no longer line up with it.`);
+      o.statusFailed = !report.ok;
+      o.failed = false;
+      o.change = ch;
+      out.push(o);
+    } catch (e) {
+      c.log.push(`${CHANGE_PREFIX[ci.platform]}${ch.id}: ${e instanceof Error ? e.message : e}`);
+    }
+  }
+  c.log.push(`${plural17(open2.length, `open ${CHANGE_NOUN[ci.platform]}`)} re-checked against ${c.main} at ${ci.sha.slice(0, 7)}, ${out.filter((o) => o.hasFindings && !o.report.ok).length} stale`);
+  return out;
+}
+function changedFiles(root, base, head) {
+  const mb = gitOut(root, ["merge-base", base, head]).trim();
+  const out = [];
+  const parts = gitOut(root, ["diff", "--name-status", "-z", "-M", mb, head]).split("\0").filter(Boolean);
+  for (let i = 0; i < parts.length; ) {
+    const st = parts[i++];
+    if (st.startsWith("R") || st.startsWith("C")) {
+      const from = parts[i++];
+      const to = parts[i++];
+      out.push({ filename: to, status: st.startsWith("R") ? "renamed" : "copied", previous_filename: from });
+    } else out.push({ filename: parts[i++], status: st === "A" ? "added" : st === "D" ? "removed" : "modified" });
+  }
+  return out;
+}
+var treeFiles = (root, rev) => gitOut(root, ["ls-tree", "-r", "--name-only", "-z", rev]).split("\0").filter(Boolean);
+function codeownersAt2(root, rev, dialect) {
+  for (const p of LOCATIONS[dialect]) {
+    const text = showAt(root, rev, p);
+    if (text !== void 0) return { path: p, text, size: Buffer.byteLength(text) };
+  }
+  return void 0;
+}
+async function owners(c) {
+  const { root, ci } = c;
+  const dialect = ci.platform;
+  const baseRev = ci.change ? `origin/${ci.change.targetBranch}` : ci.sha;
+  const resolved = await resolveConfig(configTextAt(root, baseRev), fetcherAt(root, baseRev, c.env));
+  const cfg = configFromDoc(resolved.doc);
+  const failOn = level("fail-on", c.failOn || cfg.failOn);
+  let verify;
+  if (c.host.canWrite) {
+    if (c.host instanceof GitLabHost) verify = gitlabVerifier(c.host);
+    if (c.host instanceof BitbucketHost) verify = bitbucketVerifier(c.host);
+  }
+  const notes = [];
+  if (!verify && ci.platform !== "github") notes.push(`Owners were not checked against ${PLATFORM_NAMES[ci.platform]} (no token): only the file itself and coverage were checked. Set ${tokenHint(ci.platform)} to check them.`);
+  let report;
+  const teamsAt = (rev) => dialect === "bitbucket" ? showAt(root, rev, ".bitbucket/teams.yaml") : void 0;
+  if (ci.change) {
+    const head = ci.change.headSha;
+    const files = changedFiles(root, baseRev, head);
+    const touches = files.some((f) => LOCATIONS[dialect].includes(f.filename) || f.previous_filename !== void 0 && LOCATIONS[dialect].includes(f.previous_filename) || f.filename === ".bitbucket/teams.yaml");
+    report = await auditOwners({
+      repository: ci.repo,
+      ref: ci.change.targetBranch,
+      codeowners: codeownersAt2(root, baseRev, dialect),
+      files: [],
+      pr: { number: ci.change.id, files, trusted: ci.change.sameRepo, proposed: touches ? { ref: head, codeowners: codeownersAt2(root, head, dialect), files: treeFiles(root, head), teamsYaml: teamsAt(head) } : void 0 },
+      config: cfg,
+      dialect,
+      teamsYaml: teamsAt(baseRev),
+      verify,
+      notes
+    });
+  } else {
+    report = await auditOwners({ repository: ci.repo, ref: ci.branch ?? c.main, codeowners: codeownersAt2(root, ci.sha, dialect), files: treeFiles(root, ci.sha), config: { ...cfg, dormantDays: 0 }, dialect, teamsYaml: teamsAt(ci.sha), verify, notes });
+  }
+  const failed = reaches(report.findings, failOn);
+  const e = report.findings.filter((f) => f.severity === "error").length;
+  return {
+    check: "owners",
+    failed,
+    hasFindings: report.findings.length > 0,
+    title: report.findings.length ? `${plural17(e, "error")}, ${plural17(report.findings.length - e, "warning")}` : ci.change ? "Every changed file has a code owner" : "CODEOWNERS is in order",
+    markdown: toMarkdown(report),
+    resolved: `### ${product("owners").productName}
+
+Resolved: every changed file has a code owner and this ${CHANGE_NOUN[ci.platform]}'s CODEOWNERS (if it edits one) has no problems.`,
+    annotations: report.findings.map((f) => ({ path: f.line !== void 0 ? f.scope === "proposed" ? report.proposed?.path : report.codeownersPath : void 0, line: f.line, summary: f.message.replace(/`/g, ""), details: f.hint, severity: f.severity === "error" ? "HIGH" : "MEDIUM" })),
+    report,
+    sha: ci.change?.headSha ?? ci.sha,
+    noStatus: !ci.change,
+    log: []
+  };
+}
+async function evidence(c) {
+  const { root, ci } = c;
+  if (!ci.change) return { check: "evidence", failed: false, hasFindings: false, title: "", markdown: "", resolved: "", annotations: [], report: { skipped: "not a change pipeline" }, noStatus: true, log: [`Evidence checks ${CHANGE_NOUN[ci.platform]}s; this pipeline is not for one.`] };
+  const ch = ci.change;
+  const base = `origin/${ch.targetBranch}`;
+  const { policy, warnings } = parsePolicy(configTextAt(root, base));
+  let meta2 = c.change;
+  const notes = [];
+  if (!meta2) notes.push(`${CHANGE_NOUN[ci.platform]} details (description, labels, author) could not be read without a token; agent detection used the branch, commits and title only.`);
+  const snap = localSnapshot(root, {
+    base: gitOut(root, ["merge-base", base, ch.headSha]).trim(),
+    head: ch.headSha,
+    title: meta2?.title ?? ch.title,
+    body: meta2?.body ?? "",
+    branch: ch.sourceBranch,
+    labels: meta2?.labels ?? [],
+    author: meta2?.author ?? c.env.GITLAB_USER_LOGIN ?? ""
+  });
+  snap.repo = ci.repo;
+  if (ci.platform !== "github") snap.required = { contexts: [], sources: [`${PLATFORM_NAMES[ci.platform]} has none; evidence.required_checks`] };
+  snap.pr.number = ch.id;
+  snap.pr.baseRef = ch.targetBranch;
+  if (meta2?.authorIsBot) snap.pr.authorType = "Bot";
+  if (!c.host.canWrite) notes.push(`Which jobs ran on this commit could not be read without a token; set ${tokenHint(ci.platform)}.`);
+  else try {
+    const own2 = c.env.CI_JOB_NAME ?? c.env.BITBUCKET_STEP_NAME;
+    const statuses = (await c.host.commitStatuses(ch.headSha)).filter((s) => !/^mainfast\b/i.test(s.context) && s.context !== own2 && !/^mainfast/i.test(s.key ?? ""));
+    snap.headChecks = {
+      sha: ch.headSha,
+      checkRuns: statuses.map((s) => ({
+        name: s.context,
+        headSha: ch.headSha,
+        status: s.state === "pending" ? "in_progress" : "completed",
+        conclusion: s.state === "success" ? "success" : s.state === "pending" ? null : s.state === "skipped" ? "skipped" : s.state === "canceled" ? "cancelled" : "failure",
+        detailsUrl: s.url,
+        outputSummary: s.description ?? null
+      })),
+      statuses: []
+    };
+  } catch (e) {
+    notes.push(`Test results on this commit could not be read (${e instanceof Error ? e.message.split(":")[0] : e}); set ${tokenHint(ci.platform)} so Evidence can see which jobs ran.`);
+  }
+  const report = evaluate(snap, policy, warnings);
+  const failed = report.conclusion === "failure";
+  const card = renderCard(report, { marker: false }) + (notes.length ? `
+
+${notes.map((n2) => `- ${n2}`).join("\n")}` : "");
+  return {
+    check: "evidence",
+    failed,
+    hasFindings: report.applies && (report.flags.length > 0 || report.conclusion !== "success"),
+    title: checkTitle(report),
+    markdown: card,
+    resolved: `### ${product("evidence").productName}
+
+Resolved: the evidence on the head commit is in order.`,
+    annotations: report.flags.flatMap((f) => f.locations?.length ? f.locations.map((l) => ({ path: l.path, line: l.line, summary: `${f.title}: ${l.message}`, severity: f.severity === "fail" ? "HIGH" : "MEDIUM" })) : [{ summary: `${f.title}: ${f.detail}`, severity: f.severity === "fail" ? "HIGH" : "MEDIUM" }]),
+    report,
+    sha: ch.headSha,
+    log: []
+  };
+}
+async function rollcall(c) {
+  const { ci, host } = c;
+  let report;
+  if (host instanceof GitLabHost) {
+    if (!host.canWrite) throw new CliError("Rollcall reads project settings and merged merge requests: set MAINFAST_GITLAB_ROLLCALL_TOKEN as a protected, masked CI/CD variable (read_api is enough; the tracking issue needs api with the Reporter role)");
+    report = await auditGitLab(host);
+  } else if (host instanceof BitbucketHost) {
+    if (!host.canWrite) throw new CliError("Rollcall reads branch restrictions and merged pull requests: set MAINFAST_BITBUCKET_ROLLCALL_TOKEN (repository admin) as a deployment variable of the mainfast-rollcall environment");
+    report = await auditBitbucket(host);
+  } else throw new CliError("on GitHub, Rollcall runs as the mainfast/rollcall Action, which reads rulesets and branch protection");
+  const failOn = c.failOn ?? "error";
+  const failed = failOn === "off" ? false : failOn === "warning" ? report.findings.length > 0 : !report.ok;
+  return {
+    check: "rollcall",
+    failed,
+    hasFindings: report.findings.length > 0,
+    title: report.findings.length ? `${plural17(report.findings.filter((f) => f.severity === "error").length, "error")}, ${plural17(report.findings.filter((f) => f.severity === "warning").length, "warning")}` : "Merges wait for their checks",
+    markdown: hostAuditMarkdown(report, { runUrl: ci.pipelineUrl }),
+    resolved: "",
+    annotations: [],
+    report,
+    noStatus: true,
+    log: []
+  };
+}
+function tokenHint(p) {
+  return p === "gitlab" ? "MAINFAST_GITLAB_TOKEN (a project access token with the api scope, Developer role) as a masked CI/CD variable" : p === "bitbucket" ? "MAINFAST_BITBUCKET_TOKEN (a repository access token: Repositories read and Pull requests read; Pull requests write to comment) as a secured variable" : "GITHUB_TOKEN";
+}
+var STATE = (o) => o.statusFailed ?? o.failed ? "failure" : "success";
+async function post(c, o, change, posted) {
+  const p = product(o.check);
+  const { host, ci } = c;
+  const sha = o.sha;
+  if (c.options.status !== false && sha && !o.noStatus && host.canWrite) {
+    try {
+      const full = host instanceof BitbucketHost ? await host.fullSha(sha) : sha;
+      const ref = change && "fetchRef" in change && sha !== ci.sha ? ci.platform === "gitlab" ? change.fetchRef : change.sourceBranch : void 0;
+      await host.setStatus(full, { key: `${SUITE.githubOrg}/${o.check}`, name: p.checkName, state: STATE(o), description: o.title || p.checkName, url: ci.pipelineUrl, ref });
+      posted.push(`status ${SUITE.githubOrg}/${o.check}: ${STATE(o)} on ${sha.slice(0, 7)}`);
+    } catch (e) {
+      posted.push(`could not post the status: ${e instanceof Error ? e.message : e}`);
+    }
+  }
+  if (c.options.status !== false && sha && !o.noStatus && host.canReport) {
+    try {
+      const full = host instanceof BitbucketHost && host.canWrite ? await host.fullSha(sha) : sha;
+      const result = (o.statusFailed ?? o.failed) || o.hasFindings ? "FAILED" : "PASSED";
+      if (await host.publishReport(full, { id: `mainfast-${o.check}`, title: p.checkName, details: o.title || p.checkName, result, annotations: o.annotations, url: ci.pipelineUrl, data: [{ title: "Findings", type: "NUMBER", value: o.annotations.length }] }))
+        posted.push(`Code Insights report mainfast-${o.check} with ${plural17(Math.min(o.annotations.length, 1e3), "annotation")}`);
+    } catch (e) {
+      posted.push(`could not post the Code Insights report: ${e instanceof Error ? e.message : e}`);
+    }
+  }
+  if (c.options.comment !== false && change && host.canWrite) {
+    const marker = markerFor(ci.platform, p.commentMarker);
+    try {
+      const what = `${CHANGE_NOUN[ci.platform]} ${ci.platform === "gitlab" ? "note" : "comment"}`;
+      if (o.hasFindings) posted.push(`${what} ${await host.upsertNote(change.id, marker, o.markdown)}`);
+      else if (o.resolved) {
+        const mine = await host.findNote(change.id, marker);
+        if (mine && !mine.body.includes("Resolved:")) {
+          await host.upsertNote(change.id, marker, o.resolved);
+          posted.push(`${what} resolved`);
+        }
+      }
+    } catch (e) {
+      posted.push(`could not post the ${CHANGE_NOUN[ci.platform]} ${ci.platform === "gitlab" ? "note" : "comment"}: ${e instanceof Error ? e.message : e}`);
+    }
+  }
+}
+function codequality(outcomes) {
+  const sev = { HIGH: "major", MEDIUM: "minor", LOW: "info" };
+  const rows = outcomes.flatMap(
+    (o) => o.annotations.map((a, i) => ({
+      description: `${product(o.check).productName}: ${a.summary}`,
+      check_name: `mainfast-${o.check}`,
+      fingerprint: Buffer.from(`${o.check}:${a.path ?? ""}:${a.line ?? 0}:${a.summary}:${i}`).toString("base64").slice(0, 64),
+      severity: sev[a.severity],
+      location: { path: a.path ?? SUITE.configFile, lines: { begin: a.line && a.line > 0 ? a.line : 1 } }
+    }))
+  );
+  return JSON.stringify(rows, null, 2);
+}
+async function runCi(o) {
+  const env = o.env ?? process.env;
+  if (!CI_CHECKS.includes(o.check)) throw new CliError(`ci needs a check name: ${CI_CHECKS.join(", ")}`);
+  const check = o.check;
+  const ci = detectCi(env);
+  if (!ci) throw new CliError("mainfast ci runs inside a pipeline: GitLab CI, Bitbucket Pipelines or GitHub Actions (none detected). Locally, use mainfast check or mainfast audit.");
+  if (o.platform && o.platform !== ci.platform) throw new CliError(`--platform ${o.platform}, but this is ${PLATFORM_NAMES[ci.platform]}`);
+  const log = [];
+  const rollcallName = ci.platform === "gitlab" ? "MAINFAST_GITLAB_ROLLCALL_TOKEN" : ci.platform === "bitbucket" ? "MAINFAST_BITBUCKET_ROLLCALL_TOKEN" : void 0;
+  if (check === "rollcall" && ci.change) throw new CliError(`Rollcall runs on schedules and by hand, never in a ${CHANGE_NOUN[ci.platform]} pipeline: that pipeline runs the change's own code.`);
+  if (ci.change && rollcallName && env[rollcallName])
+    log.push(`WARNING: ${rollcallName} is visible to this ${CHANGE_NOUN[ci.platform]} pipeline, which runs the change's code. Make it a ${ci.platform === "gitlab" ? "protected variable" : "deployment variable of the mainfast-rollcall environment, restricted to the main branch"}.`);
+  const hostEnv = check === "rollcall" && rollcallName && env[rollcallName] ? { ...env, [ci.platform === "gitlab" ? "MAINFAST_GITLAB_TOKEN" : "MAINFAST_BITBUCKET_TOKEN"]: env[rollcallName] } : env;
+  const host = hostFor(ci, hostEnv, { fetch: o.fetch, userAgent: `mainfast/${VERSION}` });
+  const root = repoRoot(o.dir);
+  const main7 = ci.defaultBranch ?? await host.defaultBranch().catch(() => void 0) ?? (gitTry(root, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])?.trim().replace(/^origin\//, "") || "main");
+  prepareGit(root, [ci.change?.targetBranch ?? "", main7], log);
+  let change;
+  if (ci.change && host.canWrite) {
+    try {
+      change = await host.getChange(ci.change.id);
+    } catch (e) {
+      log.push(`could not read ${CHANGE_PREFIX[ci.platform]}${ci.change.id}: ${e instanceof Error ? e.message : e}`);
+    }
+  }
+  const c = { root, ci, host, env, failOn: o.failOn || void 0, main: main7, change, log, options: o };
+  const outcomes = check === "intact" ? [await intact(c)] : check === "migrations" ? await migrations2(c) : check === "owners" ? [await owners(c)] : check === "evidence" ? [await evidence(c)] : [await rollcall(c)];
+  const posted = [];
+  if (!host.canWrite)
+    posted.push(
+      `${host.canReport ? "only the Code Insights report was posted (through the Pipelines proxy)" : `nothing posted to ${PLATFORM_NAMES[ci.platform]}`}: no token. Set ${tokenHint(ci.platform)} for the ${ci.platform === "bitbucket" ? "build" : "commit"} status and the ${CHANGE_NOUN[ci.platform]} ${ci.platform === "gitlab" ? "note" : "comment"}; the job's exit code and log stand without it.`
+    );
+  for (const out of outcomes) {
+    const target = out.change ?? (ci.change && out.sha === ci.change.headSha ? ci.change : void 0);
+    await post(c, out, target, posted);
+  }
+  if (check === "rollcall" && host instanceof GitLabHost && host.canWrite) posted.push(...await trackingIssue(host, outcomes[0]));
+  if (o.codequality) {
+    const path = (0, import_node_path10.isAbsolute)(o.codequality) ? o.codequality : (0, import_node_path10.join)(root, o.codequality);
+    (0, import_node_fs13.writeFileSync)(path, codequality(outcomes));
+    posted.push(`code quality report: ${o.codequality}`);
+  }
+  const failed = outcomes.some((x) => x.failed);
+  const json = {
+    schema: SCHEMA,
+    command: "ci",
+    ok: !failed,
+    check,
+    platform: ci.platform,
+    repo: ci.repo,
+    change: ci.change ? { id: ci.change.id, target: ci.change.targetBranch, head: ci.change.headSha } : null,
+    event: ci.event,
+    token: (hostEnv !== env ? rollcallName : hostToken(ci.platform, env)?.name) ?? (host instanceof BitbucketHost && host.viaProxy ? "pipelines-proxy" : null),
+    results: outcomes.map((x) => ({ failed: x.failed, title: x.title, sha: x.sha ?? null, report: x.report })),
+    posted,
+    log: [...log, ...outcomes.flatMap((x) => x.log)]
+  };
+  const text = [
+    `${product(check).productName} on ${PLATFORM_NAMES[ci.platform]} ${ci.repo}${ci.change ? ` ${CHANGE_PREFIX[ci.platform]}${ci.change.id}` : ""}`,
+    ...json.log.map((l) => `- ${l}`),
+    "",
+    ...outcomes.map((x) => x.markdown || x.title).filter(Boolean),
+    "",
+    ...posted.map((l) => `posted: ${l}`),
+    failed ? `
+result: FAILED` : `
+result: passed`
+  ].join("\n");
+  return { exitCode: failed ? 1 : 0, json, text };
+}
+async function trackingIssue(host, o) {
+  const marker = product("rollcall").commentMarker;
+  const title2 = `${product("rollcall").productName}: merges that skip their checks`;
+  try {
+    const me = await host.rest.get("/user").then((u) => u.username?.toLowerCase(), () => void 0);
+    const open2 = await host.rest.pagesByLink(`${host.project}/issues?state=opened&per_page=100&search=${encodeURIComponent(product("rollcall").productName)}&in=title`);
+    const mine = open2.find((i) => (i.description ?? "").startsWith(marker) && (!me || i.author?.username?.toLowerCase() === me));
+    const body = `${marker}
+${o.markdown}`;
+    if (o.hasFindings) {
+      if (mine) {
+        if (mine.description !== body) await host.rest.send("PUT", `${host.project}/issues/${mine.iid}`, { description: body });
+        return [`tracking issue #${mine.iid} updated`];
+      }
+      const created = await host.rest.send("POST", `${host.project}/issues`, { title: title2, description: body });
+      return [`tracking issue #${created.iid} opened`];
+    }
+    if (mine) {
+      await host.rest.send("PUT", `${host.project}/issues/${mine.iid}`, { description: `${marker}
+### ${product("rollcall").productName}
+
+Resolved: nothing lets a merge skip its checks any more.`, state_event: "close" });
+      return [`tracking issue #${mine.iid} closed`];
+    }
+  } catch (e) {
+    return [`could not update the tracking issue: ${e instanceof Error ? e.message : e}`];
+  }
+  return [];
+}
+
+// src/mcp.ts
+var import_node_fs14 = require("node:fs");
+var import_node_path11 = require("node:path");
 var import_node_url = require("node:url");
 
 // ../node_modules/zod/v4/core/util.js
@@ -26054,7 +28007,7 @@ var $ZodCyclicError = class extends Error {
     this.name = "ZodCyclicError";
   }
 };
-var STATE = "~memo";
+var STATE2 = "~memo";
 var NO_ISSUES = [];
 function isRef(value) {
   return value !== null && typeof value === "object";
@@ -26265,10 +28218,10 @@ var memo = {
         const input = payload.value;
         if (!isRef(input))
           return base(payload, ctx);
-        let state = ctx[STATE];
+        let state = ctx[STATE2];
         if (!state) {
           state = { buckets: /* @__PURE__ */ new WeakMap(), backEdges: void 0 };
-          ctx[STATE] = state;
+          ctx[STATE2] = state;
         }
         let bucket;
         if (lastCtx === ctx) {
@@ -26317,7 +28270,7 @@ function memoizer() {
   return memo;
 }
 function isBackEdge(ctx, value) {
-  const backEdges = ctx[STATE]?.backEdges;
+  const backEdges = ctx[STATE2]?.backEdges;
   return backEdges !== void 0 && isRef(value) && backEdges.has(value);
 }
 
@@ -30700,8 +32653,8 @@ var UrlElicitationRequiredError = class extends McpError {
 };
 
 // ../node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/interfaces.js
-function isTerminal(status) {
-  return status === "completed" || status === "failed" || status === "cancelled";
+function isTerminal(status2) {
+  return status2 === "completed" || status2 === "failed" || status2 === "cancelled";
 }
 
 // ../node_modules/zod-to-json-schema/dist/esm/parsers/string.js
@@ -31641,8 +33594,8 @@ var Protocol = class {
         }
         return task;
       },
-      storeTaskResult: async (taskId, status, result) => {
-        await taskStore.storeTaskResult(taskId, status, result, sessionId);
+      storeTaskResult: async (taskId, status2, result) => {
+        await taskStore.storeTaskResult(taskId, status2, result, sessionId);
         const task = await taskStore.getTask(taskId, sessionId);
         if (task) {
           const notification = TaskStatusNotificationSchema.parse({
@@ -31658,15 +33611,15 @@ var Protocol = class {
       getTaskResult: (taskId) => {
         return taskStore.getTaskResult(taskId, sessionId);
       },
-      updateTaskStatus: async (taskId, status, statusMessage) => {
+      updateTaskStatus: async (taskId, status2, statusMessage) => {
         const task = await taskStore.getTask(taskId, sessionId);
         if (!task) {
           throw new McpError(ErrorCode.InvalidParams, `Task "${taskId}" not found - it may have been cleaned up`);
         }
         if (isTerminal(task.status)) {
-          throw new McpError(ErrorCode.InvalidParams, `Cannot update task "${taskId}" from terminal status "${task.status}" to "${status}". Terminal states (completed, failed, cancelled) cannot transition to other states.`);
+          throw new McpError(ErrorCode.InvalidParams, `Cannot update task "${taskId}" from terminal status "${task.status}" to "${status2}". Terminal states (completed, failed, cancelled) cannot transition to other states.`);
         }
-        await taskStore.updateTaskStatus(taskId, status, statusMessage, sessionId);
+        await taskStore.updateTaskStatus(taskId, status2, statusMessage, sessionId);
         const updatedTask = await taskStore.getTask(taskId, sessionId);
         if (updatedTask) {
           const notification = TaskStatusNotificationSchema.parse({
@@ -32559,17 +34512,17 @@ var TOOLS = [
     annotations: { readOnlyHint: true, openWorldHint: true }
   }
 ];
-var inside = (base, path) => path === base || path.startsWith(base.endsWith(import_node_path10.sep) ? base : base + import_node_path10.sep);
+var inside = (base, path) => path === base || path.startsWith(base.endsWith(import_node_path11.sep) ? base : base + import_node_path11.sep);
 function allowedBases(cwd, roots) {
-  let own2 = (0, import_node_fs13.realpathSync)(cwd);
+  let own2 = (0, import_node_fs14.realpathSync)(cwd);
   try {
-    own2 = (0, import_node_fs13.realpathSync)(repoRoot(cwd));
+    own2 = (0, import_node_fs14.realpathSync)(repoRoot(cwd));
   } catch {
   }
   const out = [own2];
   for (const uri of roots) {
     try {
-      out.push((0, import_node_fs13.realpathSync)((0, import_node_url.fileURLToPath)(uri)));
+      out.push((0, import_node_fs14.realpathSync)((0, import_node_url.fileURLToPath)(uri)));
     } catch {
     }
   }
@@ -32580,11 +34533,11 @@ function checkRepoPath(given, cwd, roots) {
   const bases = allowedBases(cwd, roots);
   let real;
   try {
-    real = (0, import_node_fs13.realpathSync)((0, import_node_path10.resolve)(cwd, given));
+    real = (0, import_node_fs14.realpathSync)((0, import_node_path11.resolve)(cwd, given));
   } catch {
     throw new CliError(`repo_path does not exist: ${given}`);
   }
-  const top = (0, import_node_fs13.realpathSync)(repoRoot(real));
+  const top = (0, import_node_fs14.realpathSync)(repoRoot(real));
   if (!bases.some((b) => inside(b, real)) || !bases.some((b) => inside(b, top))) throw new CliError(`repo_path is outside the working directory and the client's roots: ${given}`);
   return real;
 }
@@ -32629,31 +34582,37 @@ async function runMcp() {
 // src/main.ts
 var COMMON = "  -C <dir>     run in <dir> (default: the current directory)\n  --json       one JSON object on stdout\n  -h, --help   show this help\n";
 var HELP2 = {
-  "": `mainfast ${VERSION}: set up and run GitHub checks that stop merges from silently breaking main.
+  "": `mainfast ${VERSION}: set up and run checks that stop merges from silently breaking main, on GitHub, GitLab and Bitbucket.
 
 usage: mainfast <command> [options]
 
-  init     write the workflows and a starter config into this repository
+  init     write the workflows (GitHub) or pipeline config (GitLab, Bitbucket) and a starter config
   doctor   show which checks are installed, check the config, list what is missing
   check    run Intact on the merge commits in this branch
   audit    run Rollcall, Owners, Migrations or Evidence once; posts nothing
+  ci       run one check in a GitLab CI or Bitbucket Pipelines job and post its result
   mcp      serve these commands as MCP tools over stdio
 
 Run mainfast <command> --help for its options. Every command takes --json.
 Exit codes: 0 nothing failed (warnings can still be listed), 1 findings that fail or something missing, 2 error.
-Token: read from GITHUB_TOKEN or GH_TOKEN, never printed.
+Token: GITHUB_TOKEN or GH_TOKEN; on GitLab MAINFAST_GITLAB_TOKEN, on Bitbucket MAINFAST_BITBUCKET_TOKEN. Never printed.
 `,
-  init: `usage: mainfast init [--checks intact,owners,...] [--dry-run] [--force]
+  init: `usage: mainfast init [--platform github|gitlab|bitbucket] [--checks intact,owners,...] [--dry-run] [--force]
 
-Writes .github/workflows/mainfast-<check>.yml for each check and a starter config. Leaves a file
-that already has different content alone unless you pass --force. Does not commit, push or change
-branch protection.
+GitHub: writes .github/workflows/mainfast-<check>.yml for each check. GitLab: writes .gitlab-ci.yml
+including the Mainfast job files (from the release tag on GitHub, pinned by hash). Bitbucket: writes bitbucket-pipelines.yml with the Mainfast
+steps. An existing pipeline file is never edited: init prints what to add. Also writes a starter
+config. Leaves a file that already has different content alone unless you pass --force. Does not
+commit, push or change branch protection or merge settings.
 
+  --platform <p>  github, gitlab or bitbucket (default: from the origin remote, else github)
   --checks <a,b>  intact, migrations, rollcall, owners, evidence (default: all)
+  --include <how> GitLab: remote (default: the files from GitHub, pinned by integrity hash) or component
+                  (the same files from the GitLab CI/CD Catalog)
   --dry-run       show what would change without writing anything
   --force         replace files that have different content
 ${COMMON}`,
-  doctor: `usage: mainfast doctor
+  doctor: `usage: mainfast doctor [--platform github|gitlab|bitbucket]
 
 Shows which checks are installed, whether the config parses and whether a token is set. Exits 1 if no
 check is installed or the config does not parse.
@@ -32669,9 +34628,10 @@ Exit codes: 0 nothing failed (warnings can still be listed), 1 findings that fai
   --main <branch>     the main branch (default: from the config, else origin's default branch)
   --fail-on <level>   lowest level that fails: error, warning (default) or notice
 ${COMMON}`,
-  audit: `usage: mainfast audit <${AUDIT_CHECKS.join("|")}> [--main <branch>] [--pr <n>] [--offline]
+  audit: `usage: mainfast audit <${AUDIT_CHECKS.join("|")}> [--main <branch>] [--pr <n>] [--offline] [--platform github|gitlab|bitbucket]
 
-Runs one check once and prints the result. Posts nothing to GitHub.
+Runs one check once and prints the result. Posts nothing. On a GitLab or Bitbucket repository,
+rollcall audits its merge settings and owners lints CODEOWNERS with that host's rules.
 
 What each check needs:
 ${AUDIT_CHECKS.map((c) => `  ${c}: ${AUDIT_NEEDS[c]}`).join("\n")}
@@ -32679,6 +34639,24 @@ ${AUDIT_CHECKS.map((c) => `  ${c}: ${AUDIT_NEEDS[c]}`).join("\n")}
   --main <branch>  the main branch (migrations and evidence)
   --pr <n>         evidence: evaluate this pull request through the GitHub API
   --offline        owners: run the offline lint even when a token is set
+${COMMON}`,
+  ci: `usage: mainfast ci <${CI_CHECKS.join("|")}> [--fail-on <level>] [--codequality <file>] [--no-comment] [--no-status]
+
+Runs one check inside a GitLab CI job, a Bitbucket Pipelines step or a GitHub Actions job, on the
+merge request or pull request the pipeline is for (or the push, or the schedule), and posts the
+result: GitLab a mainfast/<check> commit status and one MR note; Bitbucket a build status, one PR
+comment and a Code Insights report; GitHub a commit status and one PR comment. The exit code fails
+the job on findings at or above --fail-on.
+
+  --platform <p>        refuse to run unless the pipeline is on this platform
+  --fail-on <level>     intact: off (default), notice, warning, error; migrations and rollcall:
+                        error (default), warning, off; owners: error, warning, never (default from config)
+  --codequality <file>  also write a GitLab Code Quality report (for the MR widget)
+  --no-comment          do not post the MR note / PR comment
+  --no-status           do not post the commit or build status
+
+Token: MAINFAST_GITLAB_TOKEN (GitLab), MAINFAST_BITBUCKET_TOKEN (Bitbucket; without it, the Pipelines
+proxy posts the build status and report), GITHUB_TOKEN (GitHub).
 ${COMMON}`,
   mcp: `usage: mainfast mcp
 
@@ -32718,7 +34696,12 @@ ${HELP2[""]}`);
         main: { type: "string" },
         "fail-on": { type: "string" },
         pr: { type: "string" },
-        offline: { type: "boolean" }
+        offline: { type: "boolean" },
+        platform: { type: "string" },
+        include: { type: "string" },
+        codequality: { type: "string" },
+        "no-comment": { type: "boolean" },
+        "no-status": { type: "boolean" }
       }
     });
     json = values.json ?? false;
@@ -32730,17 +34713,23 @@ ${HELP2[""]}`);
     switch (command) {
       case "init":
         tooMany(0);
-        return emit(runInit({ dir, checks: values.checks?.split(",").map((s) => s.trim()).filter(Boolean), dryRun: values["dry-run"], force: values.force }), json);
+        return emit(runInit({ dir, checks: values.checks?.split(",").map((s) => s.trim()).filter(Boolean), dryRun: values["dry-run"], force: values.force, platform: values.platform, include: values.include }), json);
       case "doctor":
         tooMany(0);
-        return emit(runDoctor(dir), json);
+        return emit(runDoctor(dir, values.platform), json);
       case "check":
         tooMany(1);
         return emit(await runCheck2({ dir, commit: positionals[0], range: values.range, main: values.main, failOn: values["fail-on"], text: !json }), json);
       case "audit": {
         tooMany(1);
         if (!positionals[0]) throw new CliError(`audit needs a check name: ${AUDIT_CHECKS.join(", ")}`);
-        return emit(await runAudit({ dir, check: positionals[0], main: values.main, pr: values.pr === void 0 ? void 0 : Number(values.pr), offline: values.offline, text: !json }), json);
+        return emit(await runAudit({ dir, check: positionals[0], main: values.main, pr: values.pr === void 0 ? void 0 : Number(values.pr), offline: values.offline, text: !json, platform: values.platform }), json);
+      }
+      case "ci": {
+        tooMany(1);
+        if (!positionals[0]) throw new CliError(`ci needs a check name: ${CI_CHECKS.join(", ")}`);
+        const r = await runCi({ dir, check: positionals[0], platform: values.platform, failOn: values["fail-on"], codequality: values.codequality, comment: !values["no-comment"], status: !values["no-status"] });
+        return emit(r, json);
       }
       case "mcp":
         tooMany(0);

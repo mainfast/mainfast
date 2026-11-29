@@ -1,0 +1,12 @@
+# The Catalog project's .gitlab-ci.yml: a release for each X.Y.Z tag, which publishes the
+# components in templates/ to the GitLab CI/CD Catalog. Copied there as .gitlab-ci.yml.
+create-release:
+  stage: deploy
+  image: registry.gitlab.com/gitlab-org/cli:latest
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^\d+\.\d+\.\d+$/
+  script:
+    - echo "Publishing Mainfast components $CI_COMMIT_TAG"
+  release:
+    tag_name: $CI_COMMIT_TAG
+    description: "Mainfast $CI_COMMIT_TAG: https://github.com/mainfast/mainfast/blob/main/CHANGELOG.md"

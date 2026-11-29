@@ -7369,9 +7369,12 @@ var index_exports = {};
 __export(index_exports, {
   CODEOWNERS_LOCATIONS: () => CODEOWNERS_LOCATIONS,
   DEFAULT_CONFIG: () => DEFAULT_CONFIG,
+  DIALECTS: () => DIALECTS,
   FIXES: () => FIXES,
   GitHub: () => GitHub,
+  HOST_NAME: () => HOST_NAME,
   KNOWN_KEYS: () => KNOWN_KEYS,
+  LOCATIONS: () => LOCATIONS,
   MAX_CODEOWNERS_BYTES: () => MAX_CODEOWNERS_BYTES,
   OwnersApi: () => OwnersApi,
   RESOLVED_BODY: () => RESOLVED_BODY,
@@ -7392,6 +7395,7 @@ __export(index_exports, {
   localCodeowners: () => localCodeowners,
   localFiles: () => localFiles,
   locateCodeowners: () => findCodeowners,
+  matchesFor: () => matchesFor,
   ownersOf: () => ownersOf,
   parseCodeowners: () => parseCodeowners,
   parseConfig: () => parseConfig,
@@ -7401,6 +7405,8 @@ __export(index_exports, {
   publishComment: () => publishComment,
   reaches: () => reaches,
   ruleFor: () => ruleFor,
+  rulesFor: () => rulesFor,
+  teamsYamlNames: () => teamsYamlNames,
   toMarkdown: () => toMarkdown,
   toText: () => toText,
   touchesCodeowners: () => touchesCodeowners,
@@ -7409,15 +7415,24 @@ __export(index_exports, {
 module.exports = __toCommonJS(index_exports);
 
 // src/codeowners.ts
-var CODEOWNERS_LOCATIONS = [".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"];
+var DIALECTS = ["github", "gitlab", "bitbucket"];
+var HOST_NAME = { github: "GitHub", gitlab: "GitLab", bitbucket: "Bitbucket" };
+var LOCATIONS = {
+  github: [".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"],
+  gitlab: ["CODEOWNERS", "docs/CODEOWNERS", ".gitlab/CODEOWNERS"],
+  bitbucket: [".bitbucket/CODEOWNERS"]
+};
+var CODEOWNERS_LOCATIONS = LOCATIONS.github;
 var MAX_CODEOWNERS_BYTES = 3 * 1024 * 1024;
 var escapeRe = (s) => s.replace(/[.+^${}()|[\]\\]/g, "\\$&");
-function patternToRegExp(pattern) {
+function patternToRegExp(pattern, dialect = "github") {
   let p = pattern;
   const trailingSlash = p.endsWith("/");
   if (trailingSlash) p = p.slice(0, -1);
-  const anchored = p.startsWith("/") || p.includes("/");
+  const anchored = dialect === "gitlab" ? p.startsWith("/") : p.startsWith("/") || p.includes("/");
   if (p.startsWith("/")) p = p.slice(1);
+  const oneLevel = dialect === "gitlab" && /(^|\/)\*\*$/.test(p);
+  if (oneLevel) p = p.slice(0, -2) + "*";
   const directOnly = /(^|\/)\*$/.test(p) && !p.endsWith("**");
   let re = "";
   for (let i = 0; i < p.length; i++) {
@@ -7432,75 +7447,193 @@ function patternToRegExp(pattern) {
       }
     } else if (c === "*") re += "[^/]*";
     else if (c === "?") re += "[^/]";
-    else if (c === "\\" && p[i + 1]) re += escapeRe(p[++i]);
+    else if (c === "[" && dialect === "gitlab" && p.indexOf("]", i + 2) > i) {
+      const end = p.indexOf("]", i + 2);
+      const body = p.slice(i + 1, end);
+      re += `[${body.startsWith("!") ? "^" + body.slice(1).replace(/[\\\]]/g, "\\$&") : body.replace(/[\\\]]/g, "\\$&")}]`;
+      i = end;
+    } else if (c === "\\" && p[i + 1] && dialect !== "bitbucket") re += escapeRe(p[++i]);
     else re += escapeRe(c);
   }
   const prefix = anchored ? "^" : "^(?:.*/)?";
   const suffix = directOnly ? "" : trailingSlash ? "/.*" : "(?:/.*)?";
   return new RegExp(`${prefix}${re}${suffix}$`);
 }
-function parseOwner(raw) {
-  const team = raw.match(/^@([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)$/);
-  if (team) return { kind: "team", raw, org: team[1], slug: team[2].toLowerCase() };
-  const user = raw.match(/^@([A-Za-z0-9][A-Za-z0-9-]*(?:\[bot\])?)$/);
-  if (user) return { kind: "user", raw, login: user[1] };
+var GITLAB_ROLES = /* @__PURE__ */ new Set(["developer", "developers", "maintainer", "maintainers", "owner", "owners"]);
+var BB_STRATEGY = /:(all|random(\(\d+\))?|least_busy(\(\d+\))?)$/;
+function parseOwner(raw, dialect = "github") {
+  if (dialect === "gitlab") {
+    const role = raw.match(/^@@([A-Za-z]+)$/);
+    if (role) return GITLAB_ROLES.has(role[1].toLowerCase()) ? { kind: "role", raw, role: role[1].toLowerCase().replace(/s$/, "") } : void 0;
+    const group = raw.match(/^@([A-Za-z0-9_.][A-Za-z0-9_.-]*(?:\/[A-Za-z0-9_.][A-Za-z0-9_.-]*)+)$/);
+    if (group) return { kind: "group", raw, path: group[1] };
+    const user = raw.match(/^@([A-Za-z0-9_.][A-Za-z0-9_.-]*)$/);
+    if (user) return { kind: "user", raw, login: user[1] };
+  } else if (dialect === "bitbucket") {
+    const bare = raw.replace(BB_STRATEGY, "");
+    const team = bare.match(/^@([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/);
+    if (team) return { kind: "team", raw, org: team[1], slug: team[2].toLowerCase() };
+    const user = bare.match(/^@([A-Za-z0-9_.-]+)$/);
+    if (user && bare === raw) return { kind: "user", raw, login: user[1] };
+    if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(bare) && bare === raw) return { kind: "email", raw, email: raw };
+    return void 0;
+  } else {
+    const team = raw.match(/^@([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)$/);
+    if (team) return { kind: "team", raw, org: team[1], slug: team[2].toLowerCase() };
+    const user = raw.match(/^@([A-Za-z0-9][A-Za-z0-9-]*(?:\[bot\])?)$/);
+    if (user) return { kind: "user", raw, login: user[1] };
+  }
   if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(raw)) return { kind: "email", raw, email: raw };
   return void 0;
 }
-function tokens(line) {
+var OWNER_FORMS = {
+  github: "@user, @org/team or an email",
+  gitlab: "@user, @group, @group/subgroup, @@developer, @@maintainer, @@owner or an email",
+  bitbucket: "@user, @workspace/group, @teams/name (each optionally with :all, :random(n) or :least_busy(n)) or an email"
+};
+function tokens(line, escapes) {
   const out = [];
   let cur = "";
   for (let i = 0; i < line.length; i++) {
     const c = line[i];
-    if (c === "\\" && i + 1 < line.length) {
+    if (escapes && c === "\\" && i + 1 < line.length) {
       cur += c + line[++i];
       continue;
     }
-    if (c === "#" && (cur === "" || /\s/.test(line[i - 1] ?? " "))) break;
+    if (c === "#" && (cur === "" || /\s/.test(line[i - 1] ?? " "))) {
+      if (cur) out.push(cur);
+      return { toks: out, comment: line.slice(i + 1) };
+    }
     if (/\s/.test(c)) {
       if (cur) out.push(cur);
       cur = "";
     } else cur += c;
   }
   if (cur) out.push(cur);
-  return out;
+  return { toks: out };
 }
-function parseCodeowners(text, path = ".github/CODEOWNERS") {
+var SECTION = /^(\^)?\[([^\]]+)\](?:\[(\d+)\])?(.*)$/;
+function parseCodeowners(text, path, dialect = "github") {
+  const file = path ?? LOCATIONS[dialect][0];
   const rules = [];
   const problems = [];
+  const sections = [];
+  const byName = /* @__PURE__ */ new Map();
+  let section;
+  const host = HOST_NAME[dialect];
   text.split(/\r?\n/).forEach((source, i) => {
     const line = i + 1;
-    const toks = tokens(source);
+    const trimmed = source.trim();
+    if (!trimmed || trimmed.startsWith("#")) return;
+    const head = dialect === "gitlab" ? SECTION.exec(trimmed) : void 0;
+    if (head) {
+      const name = head[2].trim();
+      const key2 = name.toLowerCase();
+      const defaults = [];
+      for (const raw of tokens(head[4] ?? "", true).toks) {
+        const o = parseOwner(raw, dialect);
+        if (o) defaults.push(o);
+        else problems.push({ line, source, message: `\`${raw}\` is not a valid owner (${OWNER_FORMS[dialect]})` });
+      }
+      const existing = byName.get(key2);
+      if (existing) {
+        existing.optional &&= !head[1];
+        if (head[3]) existing.approvals = Number(head[3]);
+        if (defaults.length) existing.defaults = defaults;
+        section = existing;
+      } else {
+        section = { name, optional: Boolean(head[1]), approvals: head[3] ? Number(head[3]) : void 0, defaults, line };
+        byName.set(key2, section);
+        sections.push(section);
+      }
+      return;
+    }
+    const { toks, comment } = tokens(source, dialect !== "bitbucket");
     if (!toks.length) return;
-    const [pattern, ...ownerToks] = toks;
-    if (/^\[[^\]]+\]/.test(pattern) || /^\^\[/.test(pattern)) {
-      problems.push({ line, source, message: "GitLab-style [Section] headers are not supported by GitHub; the line is ignored" });
+    let [pattern, ...ownerToks] = toks;
+    if (dialect !== "gitlab" && (/^\[[^\]]+\]/.test(pattern) || /^\^\[/.test(pattern))) {
+      problems.push({ line, source, message: `GitLab-style [Section] headers are not supported by ${host}; the line is ignored` });
       return;
     }
+    let exclude = false;
     if (pattern.startsWith("!")) {
-      problems.push({ line, source, message: "negation (!) is not supported in CODEOWNERS; GitHub skips this line" });
+      if (dialect !== "gitlab") {
+        problems.push({ line, source, message: `negation (!) is not supported in CODEOWNERS; ${host} skips this line` });
+        return;
+      }
+      exclude = true;
+      pattern = pattern.slice(1);
+    }
+    if (dialect !== "gitlab" && /(^|[^\\])\[/.test(pattern)) {
+      problems.push({ line, source, message: `character ranges ([ ]) are not supported in CODEOWNERS; ${host} skips this line` });
       return;
     }
-    if (/(^|[^\\])\[/.test(pattern)) {
-      problems.push({ line, source, message: "character ranges ([ ]) are not supported in CODEOWNERS; GitHub skips this line" });
-      return;
+    if (dialect === "gitlab" && comment !== void 0) {
+      const inComment = tokens(comment, true).toks.filter((t) => parseOwner(t, dialect));
+      if (inComment.length) {
+        problems.push({ line, source, message: `GitLab has no inline comments: ${inComment.map((t) => `\`${t}\``).join(", ")} after \`#\` still count as owners` });
+        ownerToks = [...ownerToks, ...inComment];
+      }
     }
     const owners = [];
     for (const raw of ownerToks) {
-      const o = parseOwner(raw);
+      const o = parseOwner(raw, dialect);
       if (o) owners.push(o);
-      else problems.push({ line, source, message: `\`${raw}\` is not a valid owner (@user, @org/team or an email)` });
+      else problems.push({ line, source, message: `\`${raw}\` is not a valid owner (${OWNER_FORMS[dialect]})` });
     }
-    rules.push({ line, source: source.trim(), pattern, owners, regex: patternToRegExp(pattern) });
+    if (dialect === "gitlab" && !exclude && !owners.length && !ownerToks.length) {
+      if (section?.defaults.length) owners.push(...section.defaults);
+      else {
+        problems.push({ line, source, message: `\`${pattern}\` has no owners${section ? ` and section [${section.name}] has no default owners` : ""}; GitLab needs at least one owner per entry` });
+        return;
+      }
+    }
+    rules.push({ line, source: source.trim(), pattern, owners: exclude ? [] : owners, regex: patternToRegExp(pattern, dialect), section: dialect === "gitlab" ? section : void 0, exclude: exclude || void 0 });
   });
-  return { path, rules, problems };
+  return { path: file, dialect, rules, problems, sections };
+}
+function rulesFor(co, file) {
+  if (co.dialect !== "gitlab") {
+    for (let i = co.rules.length - 1; i >= 0; i--) if (co.rules[i].regex.test(file)) return [co.rules[i]];
+    return [];
+  }
+  const bySection = /* @__PURE__ */ new Map();
+  for (const r of co.rules) if (r.regex.test(file)) bySection.set(r.section, [...bySection.get(r.section) ?? [], r]);
+  const out = [];
+  for (const matches of bySection.values()) {
+    if (matches.some((r) => r.exclude)) continue;
+    out.push(matches[matches.length - 1]);
+  }
+  return out;
 }
 function ruleFor(co, file) {
-  for (let i = co.rules.length - 1; i >= 0; i--) if (co.rules[i].regex.test(file)) return co.rules[i];
-  return void 0;
+  const rs = rulesFor(co, file);
+  if (rs.length <= 1) return rs[0];
+  return { ...rs[0], owners: rs.flatMap((r) => r.owners) };
 }
 function ownersOf(co, file) {
-  return ruleFor(co, file)?.owners ?? [];
+  return rulesFor(co, file).flatMap((r) => r.owners);
+}
+function matchesFor(co, file) {
+  const matched = co.rules.filter((r) => r.regex.test(file));
+  if (co.dialect !== "gitlab") return { matched, deciding: matched.length ? [matched[matched.length - 1]] : [] };
+  const bySection = /* @__PURE__ */ new Map();
+  for (const r of matched) bySection.set(r.section, [...bySection.get(r.section) ?? [], r]);
+  const deciding = [];
+  for (const rs of bySection.values()) {
+    const ex = rs.find((r) => r.exclude);
+    deciding.push(ex ?? rs[rs.length - 1]);
+  }
+  return { matched, deciding };
+}
+function teamsYamlNames(text) {
+  if (text === void 0) return void 0;
+  const names = /* @__PURE__ */ new Set();
+  for (const l of text.split(/\r?\n/)) {
+    const m = /^([A-Za-z0-9_.-]+)\s*:/.exec(l);
+    if (m) names.add(m[1].toLowerCase());
+  }
+  return names;
 }
 
 // ../packages/shared/src/config.ts
@@ -7900,8 +8033,8 @@ var FIXES = {
 var WRITE = ["admin", "maintain", "write"];
 var DAY = 864e5;
 var key = (o) => (typeof o === "string" ? o : o.raw).toLowerCase();
-function findCodeowners(files) {
-  return CODEOWNERS_LOCATIONS.find((p) => files.includes(p));
+function findCodeowners(files, dialect = "github") {
+  return LOCATIONS[dialect].find((p) => files.includes(p));
 }
 function dirsOf(paths, depth = 2) {
   const m = /* @__PURE__ */ new Map();
@@ -7977,6 +8110,10 @@ var OwnerChecker = class {
       } else if (member === false) st.problems.push(`not an ${api.owner} org member (outside collaborator with ${perm2})`);
       return st;
     }
+    if (o.kind !== "team") {
+      st.verified = false;
+      return st;
+    }
     if (org === "not-org" || o.org.toLowerCase() !== api.owner.toLowerCase()) {
       bad("team-wrong-org", `team belongs to ${o.org}, but code-owner teams must be in ${api.owner}${org === "not-org" ? " (and this repository is not owned by an organization)" : ""}`);
       return st;
@@ -8016,7 +8153,7 @@ function ownerFindings(co, statuses, scope) {
 }
 function syntaxFindings(co, file, scope) {
   const out = [];
-  if ((file.size ?? Buffer.byteLength(file.text)) > MAX_CODEOWNERS_BYTES)
+  if (co.dialect === "github" && (file.size ?? Buffer.byteLength(file.text)) > MAX_CODEOWNERS_BYTES)
     out.push({ code: "too-large", severity: "error", scope, message: `\`${co.path}\` is over 3 MB; GitHub ignores it entirely` });
   for (const p of co.problems) out.push({ code: "invalid-line", severity: "error", scope, line: p.line, message: `\`${co.path}\` line ${p.line}: ${p.message}` });
   return out;
@@ -8050,25 +8187,21 @@ function hygieneFindings(co, files, scope) {
   const winners = /* @__PURE__ */ new Set();
   const matched = /* @__PURE__ */ new Set();
   for (const f of files) {
-    let last;
-    for (const r of co.rules)
-      if (r.regex.test(f)) {
-        matched.add(r);
-        last = r;
-      }
-    if (last) winners.add(last);
+    const m = matchesFor(co, f);
+    for (const r of m.matched) matched.add(r);
+    for (const r of m.deciding) winners.add(r);
   }
   for (const r of co.rules) {
     if (!matched.has(r))
       out.push({ code: "pattern-matches-nothing", severity: "warning", scope, line: r.line, message: `\`${co.path}\` line ${r.line} \`${r.pattern}\` matches no file in the repository` });
     else if (!winners.has(r)) {
-      const dup = co.rules.find((x) => x !== r && x.line > r.line && x.pattern === r.pattern);
+      const dup = co.rules.find((x) => x !== r && x.line > r.line && x.pattern === r.pattern && x.section === r.section);
       out.push({
         code: "shadowed-rule",
         severity: "warning",
         scope,
         line: r.line,
-        message: `\`${co.path}\` line ${r.line} \`${r.pattern}\` never applies: every file it matches is claimed by a later line${dup ? ` (the same pattern repeats on line ${dup.line})` : ""}`
+        message: `\`${co.path}\` line ${r.line} \`${r.pattern}\` never applies: every file it matches is claimed by a later line${co.dialect === "gitlab" ? r.section ? ` in section [${r.section.name}]` : " before the first section" : ""}${dup ? ` (the same pattern repeats on line ${dup.line})` : ""}`
       });
     }
   }
@@ -8123,8 +8256,57 @@ function dormantFindings(co, statuses, days) {
   }
   return out;
 }
+var ownersOfRules = (rules) => rules.flatMap((r) => r.owners);
+var VerifierChecker = class {
+  constructor(verify, skip, publicMode) {
+    this.verify = verify;
+    this.skip = skip;
+    this.publicMode = publicMode;
+  }
+  verify;
+  skip;
+  publicMode;
+  statuses = /* @__PURE__ */ new Map();
+  unknown = 0;
+  async checkAll(owners) {
+    for (const o of owners) {
+      if (this.skip.has(key(o)) || this.statuses.has(key(o))) continue;
+      if (this.publicMode && o.kind !== "email") {
+        this.statuses.set(key(o), { owner: o.raw, kind: o.kind, valid: true, verified: false, problems: [] });
+        this.unknown++;
+        continue;
+      }
+      const st = await this.verify.check(o);
+      if (!st.verified && st.valid && st.code !== "email-owner") this.unknown++;
+      this.statuses.set(key(o), st);
+    }
+  }
+  effective = (o) => this.skip.has(key(o)) || this.statuses.get(key(o))?.valid !== false;
+};
+function teamsYamlFindings(co, rules, teams, scope) {
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const r of rules)
+    for (const o of r.owners) {
+      if (o.kind !== "team" || o.org.toLowerCase() !== "teams" || seen.has(o.slug)) continue;
+      seen.add(o.slug);
+      if (teams?.has(o.slug)) continue;
+      out.push({
+        code: "team-not-found",
+        severity: "error",
+        scope,
+        owner: o.raw,
+        line: r.line,
+        message: `\`${o.raw}\` (${co.path} line ${r.line}): ${teams ? `\`.bitbucket/teams.yaml\` defines no team \`${o.slug}\`` : "there is no `.bitbucket/teams.yaml`, so Bitbucket cannot resolve `@teams/` owners"}`
+      });
+    }
+  return out;
+}
 async function auditOwners(input) {
   const cfg = input.config ?? DEFAULT_CONFIG;
+  const dialect = input.dialect ?? "github";
+  const host = HOST_NAME[dialect];
+  const locations = LOCATIONS[dialect];
   const now = input.now ?? /* @__PURE__ */ new Date();
   const mode = input.pr ? "pr" : "audit";
   const days = mode === "pr" ? 0 : cfg.dormantDays;
@@ -8147,15 +8329,18 @@ async function auditOwners(input) {
     dormancy: { days, searches: 0, skipped: 0, capped: false },
     notes
   };
+  if (dialect !== "github") report.dialect = dialect;
   const skip = new Set(cfg.skipOwners.map(key));
   const untrusted = mode === "pr" && input.pr.trusted !== true;
   const checker = api ? new OwnerChecker(api, skip, untrusted) : void 0;
-  const effective = (o) => checker ? checker.effective(o) : true;
-  const targetFiles = input.pr ? input.pr.files.map((f) => f.filename) : input.files.filter((f) => !CODEOWNERS_LOCATIONS.includes(f));
+  const hostChecker = !api && input.verify ? new VerifierChecker(input.verify, skip, untrusted) : void 0;
+  const effective = (o) => checker ? checker.effective(o) : hostChecker ? hostChecker.effective(o) : true;
+  const teams = dialect === "bitbucket" ? teamsYamlNames(input.teamsYaml) : void 0;
+  const targetFiles = input.pr ? input.pr.files.map((f) => f.filename) : input.files.filter((f) => !locations.includes(f));
   const needOwners = targetFiles.filter((f) => !matchesAny(f, cfg.ignore));
   report.checkedFiles = needOwners.length;
   const proposedIn = input.pr?.proposed;
-  const co = input.codeowners ? parseCodeowners(input.codeowners.text, input.codeowners.path) : void 0;
+  const co = input.codeowners ? parseCodeowners(input.codeowners.text, input.codeowners.path, dialect) : void 0;
   if (!co) {
     report.unowned = needOwners;
     const addsFirst = Boolean(proposedIn?.codeowners);
@@ -8163,21 +8348,28 @@ async function auditOwners(input) {
       code: "no-codeowners",
       severity: mode === "pr" && cfg.requireOwners && !addsFirst ? "error" : "warning",
       scope: "current",
-      message: `no CODEOWNERS file${input.ref ? ` on \`${input.ref}\`` : ""} (looked in ${CODEOWNERS_LOCATIONS.map((l) => `\`${l}\``).join(", ")})${addsFirst ? `; this PR adds \`${proposedIn.codeowners.path}\`, which takes effect once merged` : ""}`
+      message: `no CODEOWNERS file${input.ref ? ` on \`${input.ref}\`` : ""} (looked in ${locations.map((l) => `\`${l}\``).join(", ")})${addsFirst ? `; this PR adds \`${proposedIn.codeowners.path}\`, which takes effect once merged` : ""}`
     });
   } else {
     if (mode === "audit") {
       findings.push(...syntaxFindings(co, input.codeowners, "current"));
       if (api) findings.push(...await githubErrorFindings(api, input.ref, "current", notes));
     }
-    const relevant = mode === "audit" ? co.rules : [...new Set(needOwners.map((f) => ruleFor(co, f)).filter((r) => !!r))];
+    const relevant = mode === "audit" ? co.rules : [...new Set(needOwners.flatMap((f) => rulesFor(co, f)))];
+    if (dialect === "bitbucket") findings.push(...teamsYamlFindings(co, relevant, teams, "current"));
+    if (hostChecker) {
+      await hostChecker.checkAll(ownersIn(relevant));
+      const sts = [...new Set(ownersIn(relevant).map(key))].map((k) => hostChecker.statuses.get(k)).filter((s) => !!s);
+      findings.push(...ownerFindings(co, sts, "current"));
+      findings.push(...ruleWithoutOwnerFindings(co, relevant, hostChecker, "current"));
+    }
     if (checker) {
       await checker.checkAll(ownersIn(relevant));
       const sts = [...new Set(ownersIn(relevant).map(key))].map((k) => checker.statuses.get(k)).filter((s) => !!s);
       findings.push(...ownerFindings(co, sts, "current"));
       findings.push(...ruleWithoutOwnerFindings(co, relevant, checker, "current"));
     }
-    const unowned = needOwners.filter((f) => !(ruleFor(co, f)?.owners ?? []).some(effective));
+    const unowned = needOwners.filter((f) => !ownersOfRules(rulesFor(co, f)).some(effective));
     report.unowned = unowned;
     if (unowned.length)
       findings.push(
@@ -8185,7 +8377,7 @@ async function auditOwners(input) {
           code: "unowned-files",
           severity: cfg.requireOwners ? "error" : "warning",
           scope: "current",
-          message: `${plural(unowned.length, "changed file")} ${unowned.length === 1 ? "has" : "have"} no code owner in \`${co.path}\` on \`${input.ref ?? "the base branch"}\` (the file GitHub uses to request reviews)`,
+          message: `${plural(unowned.length, "changed file")} ${unowned.length === 1 ? "has" : "have"} no code owner in \`${co.path}\` on \`${input.ref ?? "the base branch"}\` (the file ${host} uses to request reviews)`,
           paths: unowned
         } : {
           code: "unowned-files",
@@ -8212,13 +8404,20 @@ async function auditOwners(input) {
           message: `this PR removes \`${co.path}\`: once merged, no file has a code owner and no review is requested`
         });
     } else {
-      const pco = parseCodeowners(pf.text, pf.path);
-      if (co && pco.path !== co.path) notes.push(`This PR makes \`${pco.path}\` the CODEOWNERS file GitHub uses (was \`${co.path}\`).`);
+      const pco = parseCodeowners(pf.text, pf.path, dialect);
+      if (co && pco.path !== co.path) notes.push(`This PR makes \`${pco.path}\` the CODEOWNERS file ${host} uses (was \`${co.path}\`).`);
       const baseLines = new Set(co ? [...co.rules.map((r) => r.source), ...co.problems.map((p) => p.source.trim())] : []);
       const baseOwners = new Set(co ? ownersIn(co.rules).map(key) : []);
       const sourceAt = new Map([...pco.rules.map((r) => [r.line, r.source]), ...pco.problems.map((p) => [p.line, p.source.trim()])]);
       const pFindings = [...syntaxFindings(pco, pf, "proposed")];
       if (api && !untrusted) pFindings.push(...await githubErrorFindings(api, proposedIn.ref, "proposed", notes));
+      if (dialect === "bitbucket") pFindings.push(...teamsYamlFindings(pco, pco.rules, teamsYamlNames(proposedIn.teamsYaml ?? input.teamsYaml), "proposed"));
+      if (hostChecker) {
+        await hostChecker.checkAll(ownersIn(pco.rules));
+        const sts = [...new Set(ownersIn(pco.rules).map(key))].map((k) => hostChecker.statuses.get(k)).filter((s) => !!s);
+        pFindings.push(...ownerFindings(pco, sts, "proposed"));
+        pFindings.push(...ruleWithoutOwnerFindings(pco, pco.rules, hostChecker, "proposed"));
+      }
       if (checker) {
         await checker.checkAll(ownersIn(pco.rules));
         const sts = [...new Set(ownersIn(pco.rules).map(key))].map((k) => checker.statuses.get(k)).filter((s) => !!s);
@@ -8235,7 +8434,7 @@ async function auditOwners(input) {
         }
       }
       findings.push(...pFindings);
-      report.ownedAfterMerge = report.unowned.filter((f) => (ruleFor(pco, f)?.owners ?? []).some(effective));
+      report.ownedAfterMerge = report.unowned.filter((f) => ownersOfRules(rulesFor(pco, f)).some(effective));
       const unownedFinding = findings.find((f) => f.code === "unowned-files" && f.scope === "current");
       if (unownedFinding && unownedFinding.severity === "error" && report.ownedAfterMerge.length) {
         const after = new Set(report.ownedAfterMerge);
@@ -8247,11 +8446,17 @@ async function auditOwners(input) {
           code: "owned-after-merge",
           severity: "warning",
           scope: "current",
-          message: `${plural(ownedLater.length, "changed file")} ${ownedLater.length === 1 ? "has" : "have"} no code owner on \`${input.ref ?? "the base branch"}\` yet, but this PR's \`${pco.path}\` owns ${ownedLater.length === 1 ? "it" : "them"} once merged (GitHub requests no code owner review for ${ownedLater.length === 1 ? "it" : "them"} on this PR)`,
+          message: `${plural(ownedLater.length, "changed file")} ${ownedLater.length === 1 ? "has" : "have"} no code owner on \`${input.ref ?? "the base branch"}\` yet, but this PR's \`${pco.path}\` owns ${ownedLater.length === 1 ? "it" : "them"} once merged (${host} requests no code owner review for ${ownedLater.length === 1 ? "it" : "them"} on this PR)`,
           paths: ownedLater
         });
       }
     }
+  }
+  if (hostChecker) {
+    report.owners = [...hostChecker.statuses.values()];
+    const n = input.verify.note?.();
+    if (n) notes.push(n);
+    else if (hostChecker.unknown) notes.push(`${plural(hostChecker.unknown, "owner")} could not be checked against ${host} (the token cannot read them); they count as valid.`);
   }
   if (checker && api && untrusted) {
     report.orgChecks = "untrusted-pr";
@@ -8699,8 +8904,8 @@ function readRepoFile(root, rel, maxBytes = MAX_REPO_FILE_BYTES) {
 function localFiles(repoDir) {
   return (0, import_node_child_process.execFileSync)("git", ["ls-files", "-z"], { cwd: repoDir, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 }).split("\0").filter(Boolean);
 }
-function localCodeowners(repoDir) {
-  for (const p of CODEOWNERS_LOCATIONS) {
+function localCodeowners(repoDir, dialect = "github") {
+  for (const p of LOCATIONS[dialect]) {
     const text = readRepoFile(repoDir, p);
     if (text !== void 0) return { path: p, text, size: Buffer.byteLength(text) };
   }
@@ -8823,7 +9028,8 @@ function headline(r) {
     const files = r.unowned.length ? `${r.unowned.length} of ${plural2(r.checkedFiles, "changed file")} ${r.unowned.length === 1 ? "has" : "have"} no code owner` : "every changed file has a code owner";
     const pe = errors(proposed);
     const pw = proposed.length - pe;
-    const p = r.proposed ? proposed.length ? `; this PR's CODEOWNERS: ${plural2(pe, "error")}, ${plural2(pw, "warning")}` : "; this PR's CODEOWNERS looks right" : "";
+    const pr = r.dialect === "gitlab" ? "MR" : "PR";
+    const p = r.proposed ? proposed.length ? `; this ${pr}'s CODEOWNERS: ${plural2(pe, "error")}, ${plural2(pw, "warning")}` : `; this ${pr}'s CODEOWNERS looks right` : "";
     return plainText(`${files}${p}`, 255, true);
   }
   const e = errors(current);
@@ -8841,11 +9047,12 @@ function table(fs) {
   return out;
 }
 function toMarkdown(r, o = {}) {
-  const out = [`### ${PRODUCT}`, "", `**${headline(r)}**${r.pr ? ` (#${r.pr})` : ""}.`, ""];
+  const host = r.dialect === "gitlab" ? "GitLab" : r.dialect === "bitbucket" ? "Bitbucket" : "GitHub";
+  const out = [`### ${PRODUCT}`, "", `**${headline(r)}**${r.pr ? ` (${r.dialect === "gitlab" ? "!" : "#"}${r.pr})` : ""}.`, ""];
   if (r.mode === "pr" && r.unowned.length) {
     const after = new Set(r.ownedAfterMerge);
-    out.push(`Judged with ${mdCode(r.codeownersPath ?? "CODEOWNERS")} on ${mdCode(r.ref ?? "the base branch")}, the file GitHub uses to request reviews. Unowned paths:`, "");
-    for (const p of r.unowned.slice(0, MAX_PATHS)) out.push(`- ${mdCode(p)}${after.has(p) ? " (this PR's CODEOWNERS owns it once merged)" : ""}`);
+    out.push(`Judged with ${mdCode(r.codeownersPath ?? "CODEOWNERS")} on ${mdCode(r.ref ?? "the base branch")}, the file ${host} uses to request reviews. Unowned paths:`, "");
+    for (const p of r.unowned.slice(0, MAX_PATHS)) out.push(`- ${mdCode(p)}${after.has(p) ? ` (this ${r.dialect === "gitlab" ? "MR" : "PR"}'s CODEOWNERS owns it once merged)` : ""}`);
     if (r.unowned.length > MAX_PATHS) out.push(`- \u2026and ${r.unowned.length - MAX_PATHS} more (see the \`unowned\` output)`);
     const dirs = [...new Set(r.unowned.filter((p) => !after.has(p)).map(dirOf))].slice(0, 10);
     if (dirs.length)
@@ -8938,9 +9145,12 @@ async function publishCheckRun(gh, owner, repo, headSha, report, failed, o = {})
 0 && (module.exports = {
   CODEOWNERS_LOCATIONS,
   DEFAULT_CONFIG,
+  DIALECTS,
   FIXES,
   GitHub,
+  HOST_NAME,
   KNOWN_KEYS,
+  LOCATIONS,
   MAX_CODEOWNERS_BYTES,
   OwnersApi,
   RESOLVED_BODY,
@@ -8961,6 +9171,7 @@ async function publishCheckRun(gh, owner, repo, headSha, report, failed, o = {})
   localCodeowners,
   localFiles,
   locateCodeowners,
+  matchesFor,
   ownersOf,
   parseCodeowners,
   parseConfig,
@@ -8970,6 +9181,8 @@ async function publishCheckRun(gh, owner, repo, headSha, report, failed, o = {})
   publishComment,
   reaches,
   ruleFor,
+  rulesFor,
+  teamsYamlNames,
   toMarkdown,
   toText,
   touchesCodeowners,

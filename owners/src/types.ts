@@ -25,7 +25,7 @@ export interface Finding {
 
 export interface OwnerStatus {
   owner: string;
-  kind: 'user' | 'team' | 'email';
+  kind: 'user' | 'team' | 'email' | 'group' | 'role';
   valid: boolean;
   /** False when the check needed something the token cannot read (org teams, members). */
   verified: boolean;
@@ -59,6 +59,8 @@ export interface DormancyInfo {
 
 export interface OwnersReport {
   repository: string;
+  /** Set when the CODEOWNERS rules are GitLab's or Bitbucket's (absent: GitHub). */
+  dialect?: 'gitlab' | 'bitbucket';
   mode: 'pr' | 'audit';
   pr?: number;
   /** Ref the current CODEOWNERS was read at (default branch, or the PR's base branch). */

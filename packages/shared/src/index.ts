@@ -7,3 +7,4 @@ export * from "./glob.ts";
 export * from "./markdown.ts";
 export * from "./mockfetch.ts";
 export * from "./required-checks.ts";
+export * from "./hosts.ts";

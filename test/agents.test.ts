@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 
 const ROOT = join(import.meta.dirname, "..");
 const BIN = join(ROOT, "cli", "dist", "mainfast.cjs");
-const COMMANDS = ["init", "doctor", "check", "audit", "mcp"];
+const COMMANDS = ["init", "doctor", "check", "audit", "ci", "mcp"];
 const AUDITS = ["rollcall", "owners", "migrations", "evidence"];
 const CLEAN_ENV = { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "" };
 

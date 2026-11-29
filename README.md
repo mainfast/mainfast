@@ -1,9 +1,11 @@
 # Mainfast
 
-Five GitHub checks that stop merges from silently breaking `main`. They share one config file
-(`.mainfast.yml`) and are free to use under [FSL-1.1-ALv2](#licence). Each check runs as a GitHub
-Action in your own workflows, with your own `GITHUB_TOKEN`. Mainfast Enterprise runs the same
-checks as a hosted GitHub App ([how the App works](intact/docs/github-app.md)).
+Five checks that stop merges from silently breaking `main`, on GitHub, GitLab and Bitbucket. They
+share one config file (`.mainfast.yml`) and are free to use under [FSL-1.1-ALv2](#licence). Each
+check runs in your own CI with your own token: as a GitHub Action, a GitLab CI job or a
+Bitbucket Pipelines step ([GitLab and Bitbucket](#gitlab-and-bitbucket)). Mainfast Enterprise runs
+the same checks as a hosted GitHub App ([how the App works](intact/docs/github-app.md)); the App is
+GitHub only.
 
 ## The five checks
 
@@ -74,6 +76,22 @@ release; use it only if you want that. The release commits:
 
 So a pinned line reads `uses: mainfast/intact@1dbf7a47069256a308403f6a9174f20763e8cd1b # v0.3.1`.
 
+## GitLab and Bitbucket
+
+The same five checks run in GitLab CI and Bitbucket Pipelines: `npx mainfast init --platform gitlab`
+(or `bitbucket`) writes the pipeline config. Each job runs `mainfast ci <check>` and posts the result
+the way the host shows it: a commit status and one merge request note on GitLab (plus a Code Quality
+report), a build status, one pull request comment and a Code Insights report on Bitbucket. Owners
+reads CODEOWNERS with each host's own rules, GitLab's `[Section]` and `^[Optional]` sections
+included.
+
+- GitLab: [docs/gitlab.md](docs/gitlab.md). The job files in [`gitlab/templates/`](gitlab/templates/),
+  included from the release tag with `include: remote:` and pinned by hash. They are also CI/CD
+  components, for the GitLab CI/CD Catalog.
+- Bitbucket Cloud: [docs/bitbucket.md](docs/bitbucket.md), with the full
+  [`bitbucket-pipelines.yml`](bitbucket/bitbucket-pipelines.yml).
+- What each check means on each host, and what does not map one to one: [docs/platforms.md](docs/platforms.md).
+
 ## Set up with one command
 
 Run this from the repository root (it works the same for you and for a coding agent):
@@ -88,14 +106,16 @@ commit, push or change branch protection.
 
 | Command | What it does |
 | --- | --- |
-| `mainfast init [--checks intact,owners] [--dry-run]` | Install the checks in this repository |
+| `mainfast init [--platform github\|gitlab\|bitbucket] [--checks intact,owners] [--dry-run]` | Install the checks in this repository |
 | `mainfast doctor` | What is installed, whether the config parses, what is missing |
 | `mainfast check` | Run Intact on the merge commits in this branch, before you push |
 | `mainfast audit <rollcall\|owners\|migrations\|evidence>` | Run one check locally; it only reads |
+| `mainfast ci <check>` | In a GitLab CI job or Bitbucket Pipelines step: run one check and post its result |
 
 Every command takes `--json`. Exit codes: `0` nothing failed (warnings may still be listed), `1` a
 finding that fails or something missing, `2` error. The token comes from `GITHUB_TOKEN` or
-`GH_TOKEN` and is never printed.
+`GH_TOKEN` (on GitLab `MAINFAST_GITLAB_TOKEN`, on Bitbucket `MAINFAST_BITBUCKET_TOKEN`) and is never
+printed.
 
 The same commands are available to any MCP client as tools, over stdio, with no key. In Claude
 Code: `claude mcp add mainfast -- npx -y mainfast mcp`. Cursor and most other clients:
@@ -148,7 +168,8 @@ evidence:
 There are two plans.
 
 **Free & source available**: all of the code, under [FSL-1.1-ALv2](#licence). The five GitHub
-Actions, the CLI and the MCP server run in your own CI and on your own machine, for everyone, at
+Actions, the GitLab jobs and Bitbucket steps, the CLI and the MCP server run in your own CI and
+on your own machine, for everyone, at
 any size. No key, no account, no plan check, and nothing about licensing ever changes a result.
 Org-wide shared config (`extends:`) is included.
 
@@ -179,7 +200,8 @@ Node 20+; the Actions run on `node24`):
 
 ```
 brand.json                 every brand string (names, check names, comment markers, action refs)
-packages/shared/           @mainfast/shared: GitHub client, Actions I/O, fixture fetch, globs,
+packages/shared/           @mainfast/shared: GitHub client, host adapters (GitHub, GitLab,
+                           Bitbucket), Actions I/O, fixture fetch, globs,
                            brand, .mainfast.yml loader + extends, Markdown escaping,
                            sticky comments owned by the token's login
 intact/ migrations/ rollcall/ owners/ evidence/
@@ -187,9 +209,14 @@ intact/ migrations/ rollcall/ owners/ evidence/
   dist/index.cjs           the Action (committed, self-contained)
   dist/cli.cjs             the CLI
   dist/lib.cjs             the library
+gitlab/templates/          the GitLab jobs (include: remote:, or as CI/CD Catalog components)
+gitlab/catalog/            README and release job of the GitLab CI/CD Catalog project
+bitbucket/                 the Bitbucket Pipelines steps, as a full bitbucket-pipelines.yml
 schema/                    .mainfast.yml JSON Schema + full example
 docs/config.md             .mainfast.yml reference
 docs/mcp.md                the MCP server: tools, and how to add it to a coding agent
+docs/platforms.md          GitHub, GitLab and Bitbucket: what each check means on each host
+docs/gitlab.md, docs/bitbucket.md   setup on GitLab and Bitbucket
 scripts/sync-brand.mjs     rewrites action.yml / package.json / examples / LICENSE pointers
 prompts/                   copy-paste prompts for coding agents, one per check and one for the CLI
 AGENTS.md                  notes for coding agents working in or with this repository
