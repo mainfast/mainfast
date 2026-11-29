@@ -6,7 +6,7 @@ import { PRODUCT, USER_AGENT } from './brand.js';
 import { parseConfig } from './config.js';
 import { analyze, loadConfigFromRef } from './engine.js';
 import { git, Tree, tryGit } from './git.js';
-import { publish } from './publish.js';
+import { publish, UNKNOWN_TIP } from './publish.js';
 import { MAIN_REF, prRef, recheckMarkdown, recheckOpenPrs } from './recheck.js';
 import { toMarkdown } from './report.js';
 import { annotate, appendSummary, getBooleanInput, getInput, readContext, setFailed, setOutput } from '@mainfast/shared/actions-io';
@@ -68,16 +68,20 @@ export async function run(): Promise<void> {
     const policy = config ?? loadConfigFromRef(Tree.atRef(workspace, MAIN_REF));
     return { policy, report: analyze({ repo: workspace, mainRef: MAIN_REF, headRef: prRef(pr.number), config: policy }) };
   };
-  /** The base branch's tip on the remote now (undefined when it cannot be read). */
-  const liveMain = () => tryGit(workspace, ['ls-remote', 'origin', `refs/heads/${base}`])?.split('\t')[0] || undefined;
+  /** The base branch's tip on the remote now; UNKNOWN_TIP when it cannot be read. */
+  const liveMain = () => tryGit(workspace, ['ls-remote', 'origin', `refs/heads/${base}`])?.split('\t')[0] || UNKNOWN_TIP;
+  /** The tip main moved to, or UNKNOWN_TIP when it cannot be confirmed: either way, no `success`. */
+  const movedFrom = (sha: string) => {
+    const now = liveMain();
+    return now !== sha ? now : undefined;
+  };
   let { policy, report } = check();
   // The base branch moved while this ran: check again against its new tip (twice at most), so
   // this run never posts `success` for an older main over the re-check's verdict for the newer one.
   let mainMovedTo: string | undefined;
   for (let attempt = 0; attempt < 3; attempt++) {
-    const now = liveMain();
-    mainMovedTo = now && now !== report.main.sha ? now : undefined;
-    if (!mainMovedTo || attempt === 2) break;
+    mainMovedTo = movedFrom(report.main.sha);
+    if (!mainMovedTo || mainMovedTo === UNKNOWN_TIP || attempt === 2) break;
     ({ policy, report } = check());
   }
   report.main.ref = base;
@@ -104,7 +108,7 @@ export async function run(): Promise<void> {
         commentAuthor: comment ? await resolveCommentAuthor(gh, commentAuthor) : undefined,
         failOn,
         // read once more right before posting
-        mainMovedTo: mainMovedTo ?? (() => { const now = liveMain(); return now && now !== report.main.sha ? now : undefined; })(),
+        mainMovedTo: mainMovedTo ?? movedFrom(report.main.sha),
       });
     } catch (e) {
       // pull_request from a fork gets a read-only token; the job summary and annotations still carry the result

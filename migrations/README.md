@@ -145,7 +145,7 @@ Mainfast check with no source (`unpinned-source`).
   fails the step on errors (`fail-on: error | warning | never`). With
   `fail-on: warning` a warning fails the status too. If main moves while the
   check runs, it checks again against the new main; if main keeps moving, it
-  posts **pending**, never success for an older main.
+  posts **pending**, never success for an older main (also when main's tip cannot be read).
 - **`push` to main** (mode `recheck-open-prs`): lists every open PR into main
   (`GET /repos/{o}/{r}/pulls?state=open&base=main`, all pages; `max-prs` caps it),
   fetches every head in one `git fetch`, re-runs the check, and on every PR sets
@@ -154,7 +154,7 @@ Mainfast check with no source (`unpinned-source`).
   Mainfast comment is marked resolved), and **error** on a PR that could not be
   checked (its head could not be fetched, or its analysis failed or ran over its
   120 s budget). Before posting, it confirms that main and the PR's head are still
-  the commits it checked; if main moved, it posts nothing more and leaves the PRs
+  the commits it checked; if main moved (or its tip cannot be read), it posts nothing more and leaves the PRs
   to the re-check for the newer push. The push job itself does not fail; the
   statuses do the blocking. Output `stale-prs`.
 

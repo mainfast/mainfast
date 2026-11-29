@@ -130,6 +130,62 @@ describe("mainfast ci migrations", () => {
     expect(f.calls.find((c) => c.method === "POST" && c.path === "/projects/42/merge_requests/9/notes")!.body.body).toContain("moved to");
   });
 
+  /** Two open MRs (9 and 10, both stale) and a push of a main migration. */
+  function twoMrs() {
+    const { work, origin } = setup({ "alembic/env.py": "#", [`${V}/a1.py`]: alembic("a1", null) });
+    git(work, "checkout", "-qb", "feature");
+    const head9 = commit(work, { [`${V}/b2.py`]: alembic("b2", "a1") }, "branch migration");
+    git(work, "push", "-q", "origin", `${head9}:refs/merge-requests/9/head`);
+    const head10 = commit(work, { [`${V}/b3.py`]: alembic("b3", "a1") }, "another branch migration");
+    git(work, "push", "-q", "origin", `${head10}:refs/merge-requests/10/head`);
+    git(work, "checkout", "-q", "main");
+    const before = git(work, "rev-parse", "HEAD");
+    const mainHead = commit(work, { [`${V}/m2.py`]: alembic("m2", "a1") }, "main migration");
+    git(work, "push", "-q", "origin", "main");
+    const mr = (iid: number, sha: string) => ({ iid, title: "b", source_branch: `f${iid}`, target_branch: "main", sha, state: "opened", source_project_id: 42, target_project_id: 42 });
+    const env = { ...GL({ CI_PIPELINE_SOURCE: "push", CI_COMMIT_SHA: mainHead, CI_COMMIT_BEFORE_SHA: before, CI_COMMIT_BRANCH: "main" }), MAINFAST_GITLAB_TOKEN: "glpat-test-token" };
+    return { work, origin, head9, head10, env, mrs: [mr(9, head9), mr(10, head10)] };
+  }
+
+  it("GitLab re-check: main moving while statuses are posted stops every later status", async () => {
+    const { work, head9, head10, env, mrs } = twoMrs();
+    const f = mockFetch(
+      {
+        "GET /projects/42/merge_requests": mrs,
+        "GET /projects/42/merge_requests/9/notes": [],
+        "GET /projects/42/merge_requests/10/notes": [],
+        // the first status lands, then another merge moves main
+        [`POST /projects/42/statuses/${head9}`]: () => {
+          commit(work, { "later.txt": "x\n" }, "another merge");
+          git(work, "push", "-q", "origin", "main");
+          return { status: 201, body: {} };
+        },
+      },
+      { baseUrl: "https://gitlab.com/api/v4", rawBodies: true, echoWrites: true },
+    );
+    const r = await runCi({ check: "migrations", dir: work, env, fetch: f });
+    expect(f.calls.filter((c) => c.path.includes("/statuses/")).map((c) => c.path)).toEqual([`/projects/42/statuses/${head9}`]);
+    expect(f.calls.some((c) => c.path.includes(head10) || c.path.includes("/merge_requests/10/"))).toBe(false);
+    expect(String(r.json.posted)).toMatch(/main moved to [0-9a-f]{7} during this re-check: nothing is posted/);
+  });
+
+  it("GitLab re-check: an unreadable main tip counts as moved, nothing is posted", async () => {
+    const { work, env, mrs } = twoMrs();
+    const f = mockFetch(
+      {
+        // after the listing, origin cannot be reached
+        "GET /projects/42/merge_requests": () => {
+          git(work, "remote", "set-url", "origin", `${work}-gone`);
+          return { body: mrs };
+        },
+      },
+      { baseUrl: "https://gitlab.com/api/v4", rawBodies: true, echoWrites: true },
+    );
+    const r = await runCi({ check: "migrations", dir: work, env, fetch: f });
+    expect(f.calls.filter((c) => c.method !== "GET")).toEqual([]);
+    expect(JSON.stringify(r.json)).toContain("could not read main's tip on origin during this re-check: nothing is posted");
+  });
+
   it("Bitbucket pull request: fails the step, posts a build status, a comment with an invisible marker and a report", async () => {
     const { work } = setup({ "alembic/env.py": "#", [`${V}/a1.py`]: alembic("a1", null) });
     git(work, "checkout", "-qb", "feature");

@@ -31,7 +31,10 @@ export function mergeBase(repo: string, a: string, b: string): string | undefine
 }
 
 /** A source of file contents for one path. */
-export type Blob = { sha: string } | { content: string };
+export type Blob = { sha: string; /** bytes, when the listing gave it (ls-tree -l) */ size?: number } | { content: string };
+
+/** The size of a blob in bytes, without reading it; undefined when the source cannot tell. */
+export type BlobSizer = (sha: string) => number | undefined;
 
 /** Where blob contents come from, for a Tree that has no local repository (the hosted App). */
 export type BlobReader = (sha: string, path: string) => string;
@@ -47,6 +50,13 @@ export const MAX_FILE_BYTES = 256 * 1024;
 export class TimeBudgetError extends Error {}
 
 /**
+ * Blob sha -> size of every blob refused for being over MAX_FILE_BYTES, shared by every Tree (a
+ * blob's content never changes): the same blob under another path or in another tree is refused
+ * from here, without asking git again and without ever loading it.
+ */
+export const oversizedBlobs = new Map<string, number>();
+
+/**
  * A snapshot of the repository at one ref (or a synthesised merge of several):
  * path -> blob. Content is read lazily through `git cat-file`, or through `readBlob` when given.
  */
@@ -58,12 +68,19 @@ export class Tree {
   trusted?: Set<string>;
   /** Date.now() after which read() throws TimeBudgetError. */
   deadline?: number;
+  public readonly readBlob: BlobReader;
+  public readonly blobSize: BlobSizer;
   constructor(
     public readonly repo: string,
     public readonly entries: Map<string, Blob>,
     public readonly label: string,
-    public readonly readBlob: BlobReader = (sha) => git(repo, ['cat-file', 'blob', sha]),
-  ) {}
+    readBlob?: BlobReader,
+    blobSize?: BlobSizer,
+  ) {
+    this.readBlob = readBlob ?? ((sha) => git(repo, ['cat-file', 'blob', sha]));
+    // a custom reader (the hosted App) may know no size: then the content is checked after reading
+    this.blobSize = blobSize ?? (readBlob ? () => undefined : (sha) => Number(git(repo, ['cat-file', '-s', sha]).trim()));
+  }
 
   /** The blob shas of every file in this tree. */
   shas(): Set<string> {
@@ -73,13 +90,14 @@ export class Tree {
   }
 
   static atRef(repo: string, ref: string, label = ref): Tree {
-    const out = git(repo, ['ls-tree', '-r', '-z', '--full-tree', ref]);
+    // -l: each blob's size comes with the listing, so an oversized one is refused unread
+    const out = git(repo, ['ls-tree', '-r', '-z', '-l', '--full-tree', ref]);
     const entries = new Map<string, Blob>();
     for (const rec of out.split('\0')) {
       if (!rec) continue;
       const tab = rec.indexOf('\t');
-      const [, type, sha] = rec.slice(0, tab).split(' ');
-      if (type === 'blob' && sha) entries.set(rec.slice(tab + 1), { sha });
+      const [, type, sha, size] = rec.slice(0, tab).split(/ +/);
+      if (type === 'blob' && sha) entries.set(rec.slice(tab + 1), /^\d+$/.test(size ?? '') ? { sha, size: Number(size) } : { sha });
     }
     return new Tree(repo, entries, label);
   }
@@ -96,20 +114,28 @@ export class Tree {
     if (this.deadline !== undefined && Date.now() > this.deadline) throw new TimeBudgetError(`time budget exceeded while reading ${path}`);
     const blob = this.entries.get(path);
     if (!blob) return undefined;
-    let text: string;
-    if ('content' in blob) text = blob.content;
-    else {
-      const cached = this.cache.get(blob.sha);
-      if (cached !== undefined) return cached;
-      if (this.refused.has(path)) return undefined;
-      text = this.readBlob(blob.sha, path);
-      if (this.trusted?.has(blob.sha) || !oversized(text)) {
-        this.cache.set(blob.sha, text);
-        return text;
-      }
+    if ('content' in blob) {
+      if (!oversized(blob.content)) return blob.content;
+      this.refused.set(path, Buffer.byteLength(blob.content));
+      return undefined;
     }
-    if (!oversized(text)) return text;
-    this.refused.set(path, Buffer.byteLength(text));
+    const cached = this.cache.get(blob.sha);
+    if (cached !== undefined) return cached;
+    const trusted = this.trusted?.has(blob.sha) ?? false;
+    if (!trusted) {
+      // the size first: an oversized blob is refused without being loaded
+      const size = oversizedBlobs.get(blob.sha) ?? blob.size ?? this.blobSize(blob.sha);
+      if (size !== undefined && size > MAX_FILE_BYTES) return this.refuse(path, blob.sha, size);
+    }
+    const text = this.readBlob(blob.sha, path);
+    if (!trusted && oversized(text)) return this.refuse(path, blob.sha, Buffer.byteLength(text));
+    this.cache.set(blob.sha, text);
+    return text;
+  }
+
+  private refuse(path: string, sha: string, size: number): undefined {
+    oversizedBlobs.set(sha, size);
+    this.refused.set(path, size);
     return undefined;
   }
 
@@ -166,7 +192,7 @@ export function mergedTree(base: Tree, main: Tree, head: Tree, dir: string, merg
     entries.set(p, 'sha' in pick ? pick : { content: pick.content });
   }
   // Blobs from different trees all live in the same repository object store.
-  const t = new Tree(main.repo, entries, `merge(${main.label}, ${head.label})`, main.readBlob);
+  const t = new Tree(main.repo, entries, `merge(${main.label}, ${head.label})`, main.readBlob, main.blobSize);
   t.trusted = main.trusted;
   t.deadline = main.deadline ?? head.deadline;
   return t;

@@ -1,8 +1,8 @@
 // M3: the Migrations parsers run on files from any PR, forks included, so each must stay linear
 // in its input. These lines took seconds to minutes with the regexes they replace.
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { analyze } from '../src/engine.js';
-import { MAX_FILE_BYTES } from '../src/git.js';
+import { git, MAX_FILE_BYTES, oversizedBlobs, Tree } from '../src/git.js';
 import { parseAlembic } from '../src/frameworks/alembic.js';
 import { parseDjango } from '../src/frameworks/django.js';
 import { migrationName } from '../src/frameworks/typeorm.js';
@@ -155,6 +155,45 @@ describe('file size cap (M3)', () => {
     const rep = analyze({ repo: r.dir, mainRef: 'main', headRef: 'feature' });
     expect(codes(rep)).toEqual(['typeorm:file-too-large:error']);
     expect(rep.findings[0]!.root).toBe('src/migrations');
+  });
+
+  it('checks the size first: an oversized blob is never loaded, and is refused by its sha under any path or tree', () => {
+    const big = huge('b9', 'a1');
+    const r = race(base, {}, { [`${V}/b9.py`]: big, [`${V}/copy.py`]: big });
+    const listed = Tree.atRef(r.dir, 'feature');
+    const blob = listed.entries.get(`${V}/b9.py`) as { sha: string; size?: number };
+    expect(blob.size).toBe(Buffer.byteLength(big)); // from ls-tree -l
+    oversizedBlobs.delete(blob.sha);
+    const readBlob = vi.fn((sha: string) => git(r.dir, ['cat-file', 'blob', sha]));
+    const blobSize = vi.fn((): number | undefined => undefined);
+
+    const t = new Tree(r.dir, listed.entries, 'feature', readBlob, blobSize);
+    expect(t.read(`${V}/b9.py`)).toBeUndefined();
+    expect(t.read(`${V}/copy.py`)).toBeUndefined(); // the same blob under another path
+    expect(t.refused).toEqual(new Map([[`${V}/b9.py`, blob.size], [`${V}/copy.py`, blob.size]]));
+    expect(oversizedBlobs.get(blob.sha)).toBe(blob.size);
+
+    // another tree, no size in its listing: refused from the shared cache, git is not even asked the size
+    const other = new Tree(r.dir, new Map([['elsewhere/x.py', { sha: blob.sha }]]), 'other', readBlob, blobSize);
+    expect(other.read('elsewhere/x.py')).toBeUndefined();
+    expect(other.refused.get('elsewhere/x.py')).toBe(blob.size);
+    expect(readBlob).not.toHaveBeenCalled();
+    expect(blobSize).not.toHaveBeenCalled();
+    // a small file still reads
+    expect(t.read(`${V}/a1.py`)).toContain("revision: str = 'a1'");
+    expect(readBlob).toHaveBeenCalledTimes(1);
+  });
+
+  it('a blob with no listed size is sized with git cat-file -s, never read, when oversized', () => {
+    const big = huge('b8', 'a1');
+    const r = race(base, {}, { [`${V}/b8.py`]: big });
+    const sha = (Tree.atRef(r.dir, 'feature').entries.get(`${V}/b8.py`) as { sha: string }).sha;
+    oversizedBlobs.delete(sha);
+    const t = new Tree(r.dir, new Map([[`${V}/b8.py`, { sha }]]), 'no sizes');
+    const readBlob = vi.spyOn(t, 'readBlob');
+    expect(t.read(`${V}/b8.py`)).toBeUndefined();
+    expect(readBlob).not.toHaveBeenCalled();
+    expect(oversizedBlobs.get(sha)).toBe(Buffer.byteLength(big));
   });
 
   it('the analysis stops with a TimeBudgetError once past its deadline', () => {

@@ -273,6 +273,25 @@ describe('recheck: every PR, an error status when one cannot be checked, and no 
     expect(recheckMarkdown(entries, 'main')).toContain('2 left to a newer run');
   });
 
+  it('posts nothing when main\'s tip cannot be read after the fetch: a failed ls-remote counts as moved', async () => {
+    const { ws } = world();
+    const fetch = mockFetch({
+      // after the fetch, the remote becomes unreachable
+      'GET /user': () => {
+        ws.git('remote', 'set-url', 'origin', `${ws.dir}-gone`);
+        return { status: 403, body: {} };
+      },
+      'GET /repos/acme/app/pulls': { body: pulls },
+    });
+    const gh = new GitHub({ userAgent: 'test', fetch: statusRouted(fetch) });
+    const entries = await recheckOpenPrs({ repoDir: ws.dir, gh, owner: 'acme', repo: 'app', mainBranch: 'main' });
+    expect(entries.map((e) => e.skipped)).toEqual([
+      "could not read main's tip on origin (git ls-remote failed), so nothing more is posted; the next re-check covers this PR",
+      "could not read main's tip on origin (git ls-remote failed), so nothing more is posted; the next re-check covers this PR",
+    ]);
+    expect(fetch.calls.filter((c) => c.method !== 'GET')).toEqual([]);
+  });
+
   it('skips a PR whose head moved after the fetch; the others are still posted', async () => {
     const { ws, dev } = world();
     const fetch = mockFetch({

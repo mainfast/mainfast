@@ -7,6 +7,9 @@ import { toMarkdown } from './report.js';
 import { findOwnComment, GitHub, GitHubError, resolveCommentAuthor, upsertSticky } from '@mainfast/shared/github';
 import { mdCode } from '@mainfast/shared/markdown';
 
+/** `mainMovedTo` when main's tip could not be read: treated as moved. */
+export const UNKNOWN_TIP = 'unknown';
+
 const plural = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
 export interface PublishOptions {
@@ -34,8 +37,8 @@ export interface PublishOptions {
   failOn?: string;
   /**
    * The main commit the PR was checked against is no longer main's tip (main moved during the
-   * run): a passing result is posted as `pending`, never `success`, so it cannot overwrite the
-   * newer verdict.
+   * run, or its tip could not be read: UNKNOWN_TIP): a passing result is posted as `pending`, never
+   * `success`, so it cannot overwrite the newer verdict.
    */
   mainMovedTo?: string;
 }
@@ -91,8 +94,10 @@ export async function publish(report: MigrationsReport, o: PublishOptions): Prom
         ? `${plural(errors, "migration error")} against ${report.main.ref}`
         : failed
           ? `${plural(warnings, "migration warning")} against ${report.main.ref} (fail-on: warning)`
-          : o.mainMovedTo
-            ? `${report.main.ref} moved to ${o.mainMovedTo.slice(0, 7)} during the check; re-run it`
+          : o.mainMovedTo === UNKNOWN_TIP
+            ? `Could not confirm ${report.main.ref}'s tip after the check; re-run it`
+            : o.mainMovedTo
+              ? `${report.main.ref} moved to ${o.mainMovedTo.slice(0, 7)} during the check; re-run it`
             : report.roots.length
               ? `Migrations consistent with ${report.main.ref}`
               : 'No migrations found for a supported framework: nothing checked'

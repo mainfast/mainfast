@@ -7375,6 +7375,7 @@ __export(index_exports, {
   KNOWN_KEYS: () => KNOWN_KEYS,
   MAIN_REF: () => MAIN_REF,
   Tree: () => Tree,
+  UNKNOWN_TIP: () => UNKNOWN_TIP,
   analyze: () => analyze,
   analyzeTrees: () => analyzeTrees,
   discoverRoots: () => discoverRoots,
@@ -8578,17 +8579,18 @@ function mergeBase(repo, a, b) {
 var MAX_FILE_BYTES = 256 * 1024;
 var TimeBudgetError = class extends Error {
 };
+var oversizedBlobs = /* @__PURE__ */ new Map();
 var Tree = class _Tree {
-  constructor(repo, entries, label, readBlob = (sha) => git(repo, ["cat-file", "blob", sha])) {
+  constructor(repo, entries, label, readBlob, blobSize) {
     this.repo = repo;
     this.entries = entries;
     this.label = label;
-    this.readBlob = readBlob;
+    this.readBlob = readBlob ?? ((sha) => git(repo, ["cat-file", "blob", sha]));
+    this.blobSize = blobSize ?? (readBlob ? () => void 0 : (sha) => Number(git(repo, ["cat-file", "-s", sha]).trim()));
   }
   repo;
   entries;
   label;
-  readBlob;
   cache = /* @__PURE__ */ new Map();
   /** Paths read() refused because they are over MAX_FILE_BYTES, with their size in bytes. */
   refused = /* @__PURE__ */ new Map();
@@ -8596,6 +8598,8 @@ var Tree = class _Tree {
   trusted;
   /** Date.now() after which read() throws TimeBudgetError. */
   deadline;
+  readBlob;
+  blobSize;
   /** The blob shas of every file in this tree. */
   shas() {
     const out = /* @__PURE__ */ new Set();
@@ -8603,13 +8607,13 @@ var Tree = class _Tree {
     return out;
   }
   static atRef(repo, ref, label = ref) {
-    const out = git(repo, ["ls-tree", "-r", "-z", "--full-tree", ref]);
+    const out = git(repo, ["ls-tree", "-r", "-z", "-l", "--full-tree", ref]);
     const entries = /* @__PURE__ */ new Map();
     for (const rec of out.split("\0")) {
       if (!rec) continue;
       const tab = rec.indexOf("	");
-      const [, type, sha] = rec.slice(0, tab).split(" ");
-      if (type === "blob" && sha) entries.set(rec.slice(tab + 1), { sha });
+      const [, type, sha, size] = rec.slice(0, tab).split(/ +/);
+      if (type === "blob" && sha) entries.set(rec.slice(tab + 1), /^\d+$/.test(size ?? "") ? { sha, size: Number(size) } : { sha });
     }
     return new _Tree(repo, entries, label);
   }
@@ -8623,20 +8627,26 @@ var Tree = class _Tree {
     if (this.deadline !== void 0 && Date.now() > this.deadline) throw new TimeBudgetError(`time budget exceeded while reading ${path}`);
     const blob = this.entries.get(path);
     if (!blob) return void 0;
-    let text;
-    if ("content" in blob) text = blob.content;
-    else {
-      const cached = this.cache.get(blob.sha);
-      if (cached !== void 0) return cached;
-      if (this.refused.has(path)) return void 0;
-      text = this.readBlob(blob.sha, path);
-      if (this.trusted?.has(blob.sha) || !oversized(text)) {
-        this.cache.set(blob.sha, text);
-        return text;
-      }
+    if ("content" in blob) {
+      if (!oversized(blob.content)) return blob.content;
+      this.refused.set(path, Buffer.byteLength(blob.content));
+      return void 0;
     }
-    if (!oversized(text)) return text;
-    this.refused.set(path, Buffer.byteLength(text));
+    const cached = this.cache.get(blob.sha);
+    if (cached !== void 0) return cached;
+    const trusted = this.trusted?.has(blob.sha) ?? false;
+    if (!trusted) {
+      const size = oversizedBlobs.get(blob.sha) ?? blob.size ?? this.blobSize(blob.sha);
+      if (size !== void 0 && size > MAX_FILE_BYTES) return this.refuse(path, blob.sha, size);
+    }
+    const text = this.readBlob(blob.sha, path);
+    if (!trusted && oversized(text)) return this.refuse(path, blob.sha, Buffer.byteLength(text));
+    this.cache.set(blob.sha, text);
+    return text;
+  }
+  refuse(path, sha, size) {
+    oversizedBlobs.set(sha, size);
+    this.refused.set(path, size);
     return void 0;
   }
   /** Files directly or recursively under `dir` ("" means the whole tree). */
@@ -8675,7 +8685,7 @@ function mergedTree(base, main, head, dir, mergeFile) {
     if (!pick) continue;
     entries.set(p, "sha" in pick ? pick : { content: pick.content });
   }
-  const t = new Tree(main.repo, entries, `merge(${main.label}, ${head.label})`, main.readBlob);
+  const t = new Tree(main.repo, entries, `merge(${main.label}, ${head.label})`, main.readBlob, main.blobSize);
   t.trusted = main.trusted;
   t.deadline = main.deadline ?? head.deadline;
   return t;
@@ -9097,6 +9107,7 @@ ${body}`;
 }
 
 // src/publish.ts
+var UNKNOWN_TIP = "unknown";
 var plural3 = (n, noun) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 async function publish(report, o) {
   const stale = !report.ok;
@@ -9138,7 +9149,7 @@ Resolved: migrations are consistent with ${mdCode(report.main.ref)} at ${report.
     const warnings = report.findings.length - errors;
     const failed = stale || o.failOn === "warning" && warnings > 0;
     const state = failed ? "failure" : o.mainMovedTo ? "pending" : "success";
-    await postStatus(o, report.head.sha, state, stale ? `${plural3(errors, "migration error")} against ${report.main.ref}` : failed ? `${plural3(warnings, "migration warning")} against ${report.main.ref} (fail-on: warning)` : o.mainMovedTo ? `${report.main.ref} moved to ${o.mainMovedTo.slice(0, 7)} during the check; re-run it` : report.roots.length ? `Migrations consistent with ${report.main.ref}` : "No migrations found for a supported framework: nothing checked");
+    await postStatus(o, report.head.sha, state, stale ? `${plural3(errors, "migration error")} against ${report.main.ref}` : failed ? `${plural3(warnings, "migration warning")} against ${report.main.ref} (fail-on: warning)` : o.mainMovedTo === UNKNOWN_TIP ? `Could not confirm ${report.main.ref}'s tip after the check; re-run it` : o.mainMovedTo ? `${report.main.ref} moved to ${o.mainMovedTo.slice(0, 7)} during the check; re-run it` : report.roots.length ? `Migrations consistent with ${report.main.ref}` : "No migrations found for a supported framework: nothing checked");
     result.status = state;
   }
   return result;
@@ -9239,6 +9250,11 @@ async function recheckOpenPrs(o) {
     }
     const now = live(p.number);
     const analysedHead = entry.report?.head.sha ?? (fetchErrors.has(p.number) ? void 0 : tryGit(o.repoDir, ["rev-parse", "--verify", "--quiet", `${prRef(p.number)}^{commit}`]));
+    if (!o.noFetch && !now?.main) {
+      mainMoved = `could not read ${o.mainBranch}'s tip on ${remote} (git ls-remote failed), so nothing more is posted; the next re-check covers this PR`;
+      entry.skipped = mainMoved;
+      continue;
+    }
     if (now?.main && now.main !== mainSha) {
       mainMoved = `${o.mainBranch} moved to ${now.main.slice(0, 7)} during this re-check; the re-check for that push covers this PR`;
       entry.skipped = mainMoved;
@@ -9306,6 +9322,7 @@ function recheckMarkdown(entries, mainBranch) {
   KNOWN_KEYS,
   MAIN_REF,
   Tree,
+  UNKNOWN_TIP,
   analyze,
   analyzeTrees,
   discoverRoots,
