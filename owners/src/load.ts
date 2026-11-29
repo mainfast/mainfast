@@ -4,7 +4,7 @@
 // a local checkout.
 import { execFileSync } from 'node:child_process';
 import type { CodeownersFile, OwnersApi, PrFile } from './api.js';
-import { CODEOWNERS_LOCATIONS } from './codeowners.js';
+import { CODEOWNERS_LOCATIONS, LOCATIONS, type Dialect } from './codeowners.js';
 import type { OwnersInput } from './audit.js';
 import { CONFIG_FILE, CONFIG_FILE_ALT } from './brand.js';
 import { configFromDoc, parseConfig, type OwnersConfig } from './config.js';
@@ -18,8 +18,8 @@ export function localFiles(repoDir: string): string[] {
     .filter(Boolean);
 }
 
-export function localCodeowners(repoDir: string): CodeownersFile | undefined {
-  for (const p of CODEOWNERS_LOCATIONS) {
+export function localCodeowners(repoDir: string, dialect: Dialect = 'github'): CodeownersFile | undefined {
+  for (const p of LOCATIONS[dialect]) {
     const text = readRepoFile(repoDir, p);
     if (text !== undefined) return { path: p, text, size: Buffer.byteLength(text) };
   }

@@ -1,0 +1,64 @@
+# Mainfast checks for Bitbucket Pipelines (mainfast 0.4.0). Docs: https://github.com/mainfast/mainfast/blob/main/docs/bitbucket.md
+# Token: MAINFAST_BITBUCKET_TOKEN (secured repository variable: a repository access token with
+# repository read and pull requests write; repository admin for Rollcall). Without it, each step
+# posts only its Code Insights report (through the Pipelines proxy) and fails on findings.
+# To block merges on a failing check: a "passing builds" merge check, enforced (Premium).
+definitions:
+  steps:
+    - step: &mainfast-intact
+        name: Mainfast Intact
+        image: node:22-bookworm@sha256:7c400d78797d8cbe3f6bb21d2227b86af4cd24b0014cc9f62ff989cc16de988e
+        clone:
+          depth: full
+        script:
+          - npx --yes mainfast@0.4.0 ci intact
+    - step: &mainfast-migrations
+        name: Mainfast Migrations
+        image: node:22-bookworm@sha256:7c400d78797d8cbe3f6bb21d2227b86af4cd24b0014cc9f62ff989cc16de988e
+        clone:
+          depth: full
+        script:
+          - npx --yes mainfast@0.4.0 ci migrations
+    - step: &mainfast-rollcall
+        name: Mainfast Rollcall
+        image: node:22-bookworm@sha256:7c400d78797d8cbe3f6bb21d2227b86af4cd24b0014cc9f62ff989cc16de988e
+        clone:
+          depth: full
+        script:
+          - npx --yes mainfast@0.4.0 ci rollcall
+    - step: &mainfast-owners
+        name: Mainfast Owners
+        image: node:22-bookworm@sha256:7c400d78797d8cbe3f6bb21d2227b86af4cd24b0014cc9f62ff989cc16de988e
+        clone:
+          depth: full
+        script:
+          - npx --yes mainfast@0.4.0 ci owners
+    - step: &mainfast-evidence
+        name: Mainfast Evidence
+        image: node:22-bookworm@sha256:7c400d78797d8cbe3f6bb21d2227b86af4cd24b0014cc9f62ff989cc16de988e
+        clone:
+          depth: full
+        script:
+          - npx --yes mainfast@0.4.0 ci evidence
+pipelines:
+  pull-requests:
+    "**":
+      # Your build and test steps go here, before the Mainfast steps.
+      - parallel:
+          - step: *mainfast-intact
+          - step: *mainfast-migrations
+          - step: *mainfast-owners
+          - step: *mainfast-evidence
+  branches:
+    "main":
+      - step: *mainfast-intact
+      - step: *mainfast-migrations
+  custom:
+    # Run on a schedule: Repository settings > Pipelines > Schedules, pipeline "mainfast-audit".
+    mainfast-audit:
+      - variables:
+          - name: MAINFAST_EVENT
+            default: schedule
+      - parallel:
+          - step: *mainfast-rollcall
+          - step: *mainfast-owners

@@ -8,11 +8,13 @@ import { isTrustedPr, loadAudit, loadConfigFromRepo, loadPr, localCodeowners, lo
 import { publishComment } from './publish.js';
 import { toMarkdown, toText } from './report.js';
 import { GitHub, resolveCommentAuthor, splitRepo } from '@mainfast/shared/github';
+import { readRepoFile } from '@mainfast/shared/repo-file';
+import { DIALECTS, type Dialect } from './codeowners.js';
 
 const USAGE = `${PRODUCT} ${VERSION}
 
 Usage:
-  ${CLI_NAME} lint  [--repo DIR]                                   offline: syntax, dead patterns, unowned files
+  ${CLI_NAME} lint  [--repo DIR] [--dialect github|gitlab|bitbucket] offline: syntax, dead patterns, unowned files
   ${CLI_NAME} audit --github-repo OWNER/NAME [--ref REF] [--dormant-days N]
   ${CLI_NAME} pr    --github-repo OWNER/NAME --pr N [--comment] [--comment-author LOGIN]
 Common: [--format text|json|md] [--config FILE] [--token TOKEN] [--org-token TOKEN]
@@ -45,6 +47,7 @@ export async function main(argv: string[]): Promise<number> {
       comment: { type: 'boolean', default: false },
       'comment-author': { type: 'string' },
       format: { type: 'string', default: 'text' },
+      dialect: { type: 'string', default: 'github' },
     },
   });
   if (!['text', 'json', 'md'].includes(values.format!)) throw new Error('--format: expected text, json or md');
@@ -52,7 +55,10 @@ export async function main(argv: string[]): Promise<number> {
   let report;
   if (cmd === 'lint') {
     const dir = values.repo ?? '.';
-    report = await auditOwners({ repository: dir, files: localFiles(dir), codeowners: localCodeowners(dir), config: config ?? parseConfig(undefined) });
+    const dialect = values.dialect as Dialect;
+    if (!DIALECTS.includes(dialect)) throw new Error('--dialect: expected github, gitlab or bitbucket');
+    const teamsYaml = dialect === 'bitbucket' ? readRepoFile(dir, '.bitbucket/teams.yaml') : undefined;
+    report = await auditOwners({ repository: dir, files: localFiles(dir), codeowners: localCodeowners(dir, dialect), config: config ?? parseConfig(undefined), dialect, teamsYaml });
   } else {
     if (!values['github-repo']) throw new Error(`${cmd} needs --github-repo OWNER/NAME`);
     const { owner, repo } = splitRepo(values['github-repo']);

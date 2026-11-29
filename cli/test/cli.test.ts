@@ -543,3 +543,64 @@ describe("mcp client roots", () => {
     }
   });
 });
+
+describe("init and doctor on GitLab and Bitbucket", () => {
+  it("takes the platform from a GitLab origin and writes .gitlab-ci.yml with the components", () => {
+    const d = repo();
+    git(d, "remote", "add", "origin", "git@gitlab.com:acme/sub/app.git");
+    const r = run(d, ["init", "--json"]);
+    expect(r.code).toBe(0);
+    const j = r.json();
+    expect(j.platform).toBe("gitlab");
+    expect(j.written).toEqual([".gitlab-ci.yml", ".mainfast.yml"]);
+    const ci = readFileSync(join(d, ".gitlab-ci.yml"), "utf8");
+    for (const s of ["intact", "migrations", "rollcall", "owners", "evidence"]) expect(ci).toContain(`component: gitlab.com/mainfast-ci/mainfast/${s}@`);
+    expect(j.next_steps.join(" ")).toContain("MAINFAST_GITLAB_TOKEN");
+    expect(j.next_steps.join(" ")).toContain("Pipelines must succeed");
+    expect(existsSync(join(d, ".github"))).toBe(false);
+    const doc = run(d, ["doctor", "--json"]).json();
+    expect(doc.platform).toBe("gitlab");
+    expect(doc.checks.owners.installed).toBe(true);
+    expect(doc.host_repo).toBe("acme/sub/app");
+  });
+
+  it("never edits an existing .gitlab-ci.yml: it says what to add", () => {
+    const d = repo();
+    writeFileSync(join(d, ".gitlab-ci.yml"), "test:\n  script: [make test]\n");
+    const j = run(d, ["init", "--platform", "gitlab", "--checks", "intact", "--include", "remote", "--json"]).json();
+    expect(readFileSync(join(d, ".gitlab-ci.yml"), "utf8")).toBe("test:\n  script: [make test]\n");
+    expect(j.skipped[0].path).toBe(".gitlab-ci.yml");
+    expect(j.next_steps[0]).toContain("- remote: https://raw.githubusercontent.com/mainfast/mainfast/v");
+  });
+
+  it("writes bitbucket-pipelines.yml for a Bitbucket origin, with the repository's main branch", () => {
+    const d = repo();
+    git(d, "remote", "add", "origin", "https://bitbucket.org/ws/app.git");
+    const j = run(d, ["init", "--checks", "intact,owners", "--json"]).json();
+    expect(j.platform).toBe("bitbucket");
+    const bb = readFileSync(join(d, "bitbucket-pipelines.yml"), "utf8");
+    expect(bb).toContain("ci intact");
+    expect(bb).toContain('    "main":');
+    expect(bb).not.toContain("ci evidence");
+    expect(j.next_steps.join(" ")).toContain("MAINFAST_BITBUCKET_TOKEN");
+  });
+
+  it("lints CODEOWNERS with GitLab's rules on a GitLab repository", () => {
+    const d = repo();
+    writeFileSync(join(d, "CODEOWNERS"), "[App] @team\n/app.txt\n^[Docs]\n/docs/ @writer\n");
+    git(d, "add", ".");
+    git(d, "commit", "-qm", "owners");
+    const gl = run(d, ["audit", "owners", "--platform", "gitlab", "--json"]).json();
+    expect(gl.report.findings.filter((f: { code: string }) => f.code === "invalid-line")).toEqual([]);
+    const gh = run(d, ["audit", "owners", "--platform", "github", "--json"]).json();
+    expect(gh.report.findings.some((f: { code: string }) => f.code === "invalid-line")).toBe(true);
+  });
+
+  it("refuses --platform values it does not know, and ci outside a pipeline", () => {
+    const d = repo();
+    expect(run(d, ["init", "--platform", "gitea"]).code).toBe(2);
+    const r = run(d, ["ci", "intact"], { ...CLEAN_ENV, GITHUB_ACTIONS: "", GITLAB_CI: "", BITBUCKET_BUILD_NUMBER: "" });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain("runs inside a pipeline");
+  });
+});

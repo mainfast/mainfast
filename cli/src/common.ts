@@ -38,6 +38,36 @@ export function githubRepo(root: string): string | undefined {
   return m ? `${m[1]}/${m[2]}` : undefined;
 }
 
+export type HostPlatform = "github" | "gitlab" | "bitbucket";
+export const HOST_PLATFORMS: readonly HostPlatform[] = ["github", "gitlab", "bitbucket"];
+
+/** The code host of the origin remote: github.com, gitlab.com (or a host named gitlab.*) or bitbucket.org. */
+export function originHost(root: string): { platform: HostPlatform; repo: string; server: string } | undefined {
+  const url = git(root, ["remote", "get-url", "origin"]);
+  if (!url) return undefined;
+  const m = /^(?:https?:\/\/(?:[^@/]+@)?|ssh:\/\/(?:[^@/]+@)?|[^@/]+@)([^/:]+)(?::\d+)?[:/](.+?)(?:\.git)?\/?$/.exec(url);
+  if (!m) return undefined;
+  const host = m[1]!.toLowerCase();
+  const repo = m[2]!.replace(/^\/+/, "");
+  if (host === "github.com") return { platform: "github", repo, server: "https://github.com" };
+  if (host === "bitbucket.org") return { platform: "bitbucket", repo, server: "https://bitbucket.org" };
+  if (host === "gitlab.com" || host.startsWith("gitlab.")) return { platform: "gitlab", repo, server: `https://${host}` };
+  return undefined;
+}
+
+/** The platform to set up: the flag, else the origin remote's host, else files already present, else GitHub. */
+export function platformFor(root: string, given?: string): HostPlatform {
+  if (given) {
+    if (!HOST_PLATFORMS.includes(given as HostPlatform)) throw new CliError(`--platform: expected github, gitlab or bitbucket, got ${given}`);
+    return given as HostPlatform;
+  }
+  const o = originHost(root);
+  if (o) return o.platform;
+  if (git(root, ["ls-files", ".gitlab-ci.yml"])) return "gitlab";
+  if (git(root, ["ls-files", "bitbucket-pipelines.yml"])) return "bitbucket";
+  return "github";
+}
+
 /** A ref given by a caller goes to git as an argument, so it must not read as an option. */
 export function safeRef(name: string, value: string): string {
   if (!/^[\w./~^@{}+-]+$/.test(value) || value.startsWith("-")) throw new CliError(`${name}: not a valid git ref: ${value}`);
@@ -64,9 +94,9 @@ export function githubToken(env: NodeJS.ProcessEnv = process.env): { name: strin
 
 export function redact(text: string, env: NodeJS.ProcessEnv = process.env): string {
   let out = text;
-  for (const name of ["GITHUB_TOKEN", "GH_TOKEN"]) {
+  for (const name of ["GITHUB_TOKEN", "GH_TOKEN", "MAINFAST_GITLAB_TOKEN", "GITLAB_TOKEN", "GL_TOKEN", "MAINFAST_BITBUCKET_TOKEN", "BITBUCKET_TOKEN", "CI_JOB_TOKEN"]) {
     const value = env[name];
-    if (value) out = out.split(value).join("[token]");
+    if (value && value.length >= 8) out = out.split(value).join("[token]");
   }
   return out;
 }

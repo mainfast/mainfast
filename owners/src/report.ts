@@ -41,7 +41,8 @@ export function headline(r: OwnersReport): string {
     const files = r.unowned.length ? `${r.unowned.length} of ${plural(r.checkedFiles, "changed file")} ${r.unowned.length === 1 ? "has" : "have"} no code owner` : 'every changed file has a code owner';
     const pe = errors(proposed);
     const pw = proposed.length - pe;
-    const p = r.proposed ? (proposed.length ? `; this PR's CODEOWNERS: ${plural(pe, "error")}, ${plural(pw, "warning")}` : "; this PR's CODEOWNERS looks right") : '';
+    const pr = r.dialect === 'gitlab' ? 'MR' : 'PR';
+    const p = r.proposed ? (proposed.length ? `; this ${pr}'s CODEOWNERS: ${plural(pe, "error")}, ${plural(pw, "warning")}` : `; this ${pr}'s CODEOWNERS looks right`) : '';
     return plainText(`${files}${p}`, 255, true);
   }
   const e = errors(current);
@@ -66,11 +67,12 @@ export interface MarkdownOptions {
 
 /** PR comment and job summary (under GitHub's 65536-character comment limit). */
 export function toMarkdown(r: OwnersReport, o: MarkdownOptions = {}): string {
-  const out: string[] = [`### ${PRODUCT}`, '', `**${headline(r)}**${r.pr ? ` (#${r.pr})` : ''}.`, ''];
+  const host = r.dialect === 'gitlab' ? 'GitLab' : r.dialect === 'bitbucket' ? 'Bitbucket' : 'GitHub';
+  const out: string[] = [`### ${PRODUCT}`, '', `**${headline(r)}**${r.pr ? ` (${r.dialect === 'gitlab' ? '!' : '#'}${r.pr})` : ''}.`, ''];
   if (r.mode === 'pr' && r.unowned.length) {
     const after = new Set(r.ownedAfterMerge);
-    out.push(`Judged with ${mdCode(r.codeownersPath ?? 'CODEOWNERS')} on ${mdCode(r.ref ?? 'the base branch')}, the file GitHub uses to request reviews. Unowned paths:`, '');
-    for (const p of r.unowned.slice(0, MAX_PATHS)) out.push(`- ${mdCode(p)}${after.has(p) ? " (this PR's CODEOWNERS owns it once merged)" : ''}`);
+    out.push(`Judged with ${mdCode(r.codeownersPath ?? 'CODEOWNERS')} on ${mdCode(r.ref ?? 'the base branch')}, the file ${host} uses to request reviews. Unowned paths:`, '');
+    for (const p of r.unowned.slice(0, MAX_PATHS)) out.push(`- ${mdCode(p)}${after.has(p) ? ` (this ${r.dialect === 'gitlab' ? 'MR' : 'PR'}'s CODEOWNERS owns it once merged)` : ''}`);
     if (r.unowned.length > MAX_PATHS) out.push(`- …and ${r.unowned.length - MAX_PATHS} more (see the \`unowned\` output)`);
     const dirs = [...new Set(r.unowned.filter((p) => !after.has(p)).map(dirOf))].slice(0, 10);
     if (dirs.length)

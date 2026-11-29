@@ -1,10 +1,12 @@
 // `init`: write the workflows and a starter config. Touches only fixed paths inside the repository,
 // never overwrites without force, never pushes and never changes branch protection.
+import { execFileSync } from "node:child_process";
 import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { readRepoFile, repoPathKind } from "@mainfast/shared/repo-file";
 import { PRODUCT_SLUGS, product, SUITE, type ProductSlug } from "@mainfast/shared/brand";
-import { CliError, repoRoot, SCHEMA, type Result } from "./common.ts";
+import { CliError, platformFor, repoRoot, SCHEMA, type HostPlatform, type Result } from "./common.ts";
+import { bitbucketPipelines, CLI_VERSION, gitlabInclude, GITLAB_COMPONENT_PROJECT } from "./platform-templates.ts";
 import { codeownersIn, migrationsFacts, nothingToMigrate, otherWorkflowNames } from "./facts.ts";
 import { PINS, STARTER_CONFIG, WORKFLOWS, workflowPath } from "./templates.ts";
 
@@ -13,6 +15,63 @@ export interface InitOptions {
   checks?: readonly string[];
   dryRun?: boolean;
   force?: boolean;
+  /** github (default from the origin remote), gitlab or bitbucket. */
+  platform?: string;
+  /** GitLab: include the CI/CD components (default) or the same files as remote includes. */
+  include?: string;
+}
+
+/** Where each platform's checks are set up. */
+export const PIPELINE_FILE: Record<Exclude<HostPlatform, "github">, string> = { gitlab: ".gitlab-ci.yml", bitbucket: "bitbucket-pipelines.yml" };
+
+/** Whether a GitLab or Bitbucket pipeline file sets up this check. */
+export function installedInPipeline(root: string, platform: Exclude<HostPlatform, "github">, slug: ProductSlug): string[] {
+  const rel = PIPELINE_FILE[platform];
+  let text: string | undefined;
+  try {
+    text = readRepoFile(root, rel);
+  } catch {
+    return [];
+  }
+  if (!text) return [];
+  const markers = platform === "gitlab" ? [`/${slug}@`, `/templates/${slug}.yml`, ` ci ${slug}`] : [` ci ${slug}`];
+  return markers.some((m) => text!.includes(m)) ? [rel] : [];
+}
+
+/** Next steps on GitLab and Bitbucket. */
+export function platformSteps(platform: Exclude<HostPlatform, "github">, slugs: readonly ProductSlug[], root: string, merge?: string): string[] {
+  const steps = [merge ?? "Review the new files, commit them and open a merge request. Nothing has been pushed."];
+  if (platform === "gitlab") {
+    steps.push("Add a masked CI/CD variable MAINFAST_GITLAB_TOKEN: a project access token with the api scope and the Developer role (Settings > Access tokens). Without it the jobs still run and fail on findings, but post no status or MR note.");
+    steps.push('To block merges on findings: Settings > Merge requests > "Pipelines must succeed" on, and "Skipped pipelines are considered successful" off. The failing job (and its mainfast/<check> status) then blocks the merge.');
+    if (slugs.includes("intact")) steps.push("Intact is report-only as installed: on a finding its status stays green. To block, include it with inputs: { fail_on: error }.");
+    if (slugs.includes("rollcall") || slugs.includes("owners")) steps.push(`Rollcall${slugs.includes("owners") ? " and the full Owners audit" : ""} run on a schedule: Build > Pipeline schedules > New schedule (weekly) on the default branch.`);
+    if (slugs.includes("evidence")) steps.push("Evidence runs in the .post stage, after your test jobs; it reads their results from the MR's head commit (job names matching test, spec, jest, pytest, …; set evidence.test_checks in .mainfast.yml for others).");
+    if (slugs.includes("owners")) steps.push("Owners reads CODEOWNERS (root, docs/ or .gitlab/) with GitLab's rules: [Sections], ^[Optional] sections, default owners and !exclusions. Code owner approval itself needs GitLab Premium.");
+  } else {
+    steps.push("Add a secured repository variable MAINFAST_BITBUCKET_TOKEN: a repository access token with repository read and pull requests write (repository admin for Rollcall). Without it the steps post build statuses and Code Insights reports through the Pipelines proxy, but no PR comment.");
+    steps.push('To block merges on findings: Repository settings > Branch restrictions on your main branch: "Minimum number of successful builds" with no failed builds, and "Prevent a merge with unresolved merge checks" (Premium).');
+    if (slugs.includes("intact")) steps.push("Intact is report-only as installed: add --fail-on error to its script line to block on findings.");
+    if (slugs.includes("rollcall") || slugs.includes("owners")) steps.push('Rollcall and the Owners audit are in the custom pipeline "mainfast-audit": Repository settings > Pipelines > Schedules, weekly.');
+    if (slugs.includes("evidence")) steps.push("Evidence is the last step of the pull-requests pipeline: put your build and test steps before it.");
+    if (slugs.includes("owners")) steps.push("Owners reads .bitbucket/CODEOWNERS with Bitbucket's rules, and .bitbucket/teams.yaml for @teams/ owners.");
+  }
+  void root;
+  return steps;
+}
+
+function defaultBranchOf(root: string): string {
+  try {
+    const head = execFileSync("git", ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    if (head) return head.replace(/^origin\//, "");
+  } catch {
+    /* no origin HEAD */
+  }
+  try {
+    return execFileSync("git", ["symbolic-ref", "--short", "HEAD"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || "main";
+  } catch {
+    return "main";
+  }
 }
 
 export const hostedAppUrl = () => `https://github.com/apps/${SUITE.githubOrg}`;
@@ -65,6 +124,7 @@ export function nextSteps(root: string, slugs: readonly ProductSlug[]): string[]
 
 export function runInit(opts: InitOptions): Result {
   const root = repoRoot(opts.dir);
+  const platform = platformFor(root, opts.platform);
   const wanted = opts.checks?.length ? opts.checks : PRODUCT_SLUGS;
   for (const c of wanted) if (!PRODUCT_SLUGS.includes(c as ProductSlug)) throw new CliError(`unknown check: ${c} (expected one of ${PRODUCT_SLUGS.join(", ")})`);
   const slugs = [...new Set(wanted)] as ProductSlug[];
@@ -87,19 +147,39 @@ export function runInit(opts: InitOptions): Result {
     (exists ? overwritten : written).push(rel);
   };
 
-  for (const slug of slugs) {
-    const rel = workflowPath(slug);
-    const others = installedIn(root, slug).filter((f) => f !== rel);
-    if (others.length) skipped.push({ path: rel, reason: `already installed in ${others.join(", ")}` });
-    else place(rel, WORKFLOWS[slug]);
+  let mergeNote: string | undefined;
+  if (platform === "github") {
+    for (const slug of slugs) {
+      const rel = workflowPath(slug);
+      const others = installedIn(root, slug).filter((f) => f !== rel);
+      if (others.length) skipped.push({ path: rel, reason: `already installed in ${others.join(", ")}` });
+      else place(rel, WORKFLOWS[slug]);
+    }
+  } else {
+    if (opts.include && !["component", "remote"].includes(opts.include)) throw new CliError("--include: expected component or remote");
+    const rel = PIPELINE_FILE[platform];
+    const missing = slugs.filter((s) => !installedInPipeline(root, platform, s).length);
+    const content = platform === "gitlab" ? gitlabInclude(slugs, (opts.include as "component" | "remote") ?? "component") : bitbucketPipelines(slugs, CLI_VERSION, defaultBranchOf(root));
+    const current = readRepoFile(root, rel);
+    if (current === undefined || opts.force) place(rel, content);
+    else if (!missing.length) unchanged.push(rel);
+    else {
+      // Never edit someone's pipeline: say exactly what to add.
+      const part = platform === "gitlab" ? gitlabInclude(missing, (opts.include as "component" | "remote") ?? "component").split("\n").filter((l) => l.startsWith("  - ")).join("\n") : bitbucketPipelines(missing, CLI_VERSION, defaultBranchOf(root));
+      skipped.push({ path: rel, reason: `exists; add the ${missing.join(", ")} check${missing.length === 1 ? "" : "s"} yourself (below)` });
+      mergeNote = platform === "gitlab"
+        ? `Add to the include: list of ${rel}:\n${part}`
+        : `Merge the steps and pipelines below into ${rel} (anchors under definitions: steps:, the step references under pipelines:):\n${part}`;
+    }
   }
   if (repoPathKind(root, SUITE.configFileAlt)) skipped.push({ path: SUITE.configFile, reason: `${SUITE.configFileAlt} already exists` });
   else place(SUITE.configFile, STARTER_CONFIG);
 
-  const steps = nextSteps(root, slugs);
+  const steps = platform === "github" ? nextSteps(root, slugs) : platformSteps(platform, slugs, root, mergeNote);
   // A dry run lists files under would_write / would_overwrite: nothing is under written.
   const files = opts.dryRun ? { written: [], overwritten: [], would_write: written, would_overwrite: overwritten } : { written, overwritten };
-  const json = { schema: SCHEMA, command: "init", ok: true, repo: root, dry_run: Boolean(opts.dryRun), checks: slugs, ...files, unchanged, skipped, next_steps: steps, pinned: { version: PINS.version, actions: Object.fromEntries(slugs.map((s) => [s, PINS.actions[s]])) }, hosted_app: hostedAppUrl() };
+  const pinned = platform === "github" ? { version: PINS.version, actions: Object.fromEntries(slugs.map((s) => [s, PINS.actions[s]])) } : { version: CLI_VERSION, component: platform === "gitlab" ? GITLAB_COMPONENT_PROJECT : undefined };
+  const json = { schema: SCHEMA, command: "init", ok: true, repo: root, platform, dry_run: Boolean(opts.dryRun), checks: slugs, ...files, unchanged, skipped, next_steps: steps, pinned, hosted_app: platform === "github" ? hostedAppUrl() : null };
   const verb = opts.dryRun ? "would write" : "wrote";
   const lines = [
     ...written.map((f) => `${verb}  ${f}`),
@@ -109,7 +189,7 @@ export function runInit(opts: InitOptions): Result {
     "",
     "Next:",
     ...steps.map((s) => `- ${s}`),
-    `- Optional, for organizations: ${SUITE.name} Enterprise, the hosted GitHub App, runs these without workflow files and adds a dashboard and alerts: ${SUITE.pricingUrl}`,
+    ...(platform === "github" ? [`- Optional, for organizations: ${SUITE.name} Enterprise, the hosted GitHub App, runs these without workflow files and adds a dashboard and alerts: ${SUITE.pricingUrl}`] : []),
   ];
   return { exitCode: 0, json, text: lines.join("\n") };
 }

@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.4.0 (2026-11-29)
+
+GitLab and Bitbucket. The five checks run in GitLab CI and Bitbucket Pipelines, with the same engines
+as the GitHub Actions. What each check means on each host: [docs/platforms.md](docs/platforms.md).
+
+- `mainfast ci <check>` runs one check in a GitLab CI job, a Bitbucket Pipelines step or a GitHub
+  Actions job, on the merge request or pull request the pipeline is for, and posts the result.
+  GitLab: a `mainfast/<check>` commit status in the pipeline, one merge request note kept up to
+  date, a Code Quality report (`--codequality`). Bitbucket: a `mainfast-<check>` build status, one
+  pull request comment, a Code Insights report with annotations. The exit code fails the job.
+- GitLab CI/CD components `gitlab.com/mainfast-ci/mainfast/<check>@0.4.0`, and the same files for
+  `include: remote:` from `gitlab/templates/` at the release tag. Bitbucket steps in
+  `bitbucket/bitbucket-pipelines.yml`: your tests first, then the checks in parallel.
+- `mainfast init --platform gitlab|bitbucket` writes `.gitlab-ci.yml` or `bitbucket-pipelines.yml`
+  (an existing one is never edited: init prints what to add). The platform defaults to the origin
+  remote's host. `doctor` and `audit` take `--platform` too; on GitLab and Bitbucket `audit rollcall`
+  audits the merge settings and `audit owners` reads CODEOWNERS with that host's rules.
+- Owners reads CODEOWNERS in three dialects. GitLab: `CODEOWNERS`, `docs/` or `.gitlab/`,
+  `[Section]`, `^[Optional]`, `[Section][n]`, default section owners, `!` exclusions, groups,
+  subgroups and `@@role` owners, the last match in each section. Bitbucket: `.bitbucket/CODEOWNERS`
+  with `@teams/` owners from `teams.yaml` and reviewer strategies. On GitHub nothing changes:
+  GitLab sections are still invalid lines there.
+- Migrations re-checks open merge requests and pull requests when main moves: on GitLab into the
+  MR's own pipeline (which turns red), on Bitbucket as the PR head's build status.
+- Rollcall on GitLab: "Pipelines must succeed", "Skipped pipelines are considered successful", the
+  default branch's protection, and merged MRs that lacked or failed a Mainfast status, with one
+  tracking issue. On Bitbucket: the passing-builds merge check, enforced merge checks, history and
+  push restrictions, and merged PRs.
+- Evidence reads test results from GitLab jobs and Bitbucket pipeline steps on the head commit.
+- The hosted App stays GitHub only.
+
 ## 0.3.1 (2026-11-29)
 
 Migrations:

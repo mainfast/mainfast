@@ -1,19 +1,26 @@
 # mainfast
 
-Set up and run [Mainfast](https://mainfast.dev), GitHub checks that stop merges from silently
-breaking main. It works the same for people and for coding agents.
+Set up and run [Mainfast](https://mainfast.dev), checks that stop merges from silently breaking
+main, on GitHub, GitLab and Bitbucket. It works the same for people and for coding agents.
 
 ```bash
 npx mainfast init      # write the workflows and a starter .mainfast.yml
 npx mainfast doctor    # what is installed, what is missing
 npx mainfast check     # run Intact on this branch's merge commits, before you push
 npx mainfast audit owners  # run one check now: rollcall, owners, migrations or evidence
+npx mainfast init --platform gitlab   # or bitbucket: the pipeline config instead of workflows
 ```
+
+In a GitLab CI job or a Bitbucket Pipelines step, `mainfast ci <check>` runs one check and posts its
+result (a status, one note or comment, a Code Quality or Code Insights report). Setup:
+[GitLab](https://github.com/mainfast/mainfast/blob/main/docs/gitlab.md),
+[Bitbucket](https://github.com/mainfast/mainfast/blob/main/docs/bitbucket.md).
 
 `init` never overwrites a file unless you pass `--force`, and it does not commit, push or change
 branch protection. Every command takes `--help` and `--json`. Exit codes: `0` nothing failed
 (warnings may still be listed), `1` a finding that fails or something missing, `2` error. The
-token comes only from `GITHUB_TOKEN` or `GH_TOKEN` and is never printed.
+token comes only from `GITHUB_TOKEN` or `GH_TOKEN` (on GitLab `MAINFAST_GITLAB_TOKEN`, on Bitbucket
+`MAINFAST_BITBUCKET_TOKEN`) and is never printed.
 
 ## MCP
 
