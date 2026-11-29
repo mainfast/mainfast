@@ -20263,7 +20263,7 @@ function analyzeTwoParent(git4, report, opts) {
   const mainIdx = report.mainParent ?? 1;
   for (const [idx, parent] of [p1, p2].entries()) {
     const side = idx === mainIdx ? "main" : "branch";
-    findings.push(...findDrops(git4, { base, parent, merge: m, side, changed, auto, config: config2, mainSha: opts.mainSha }));
+    findings.push(...findDrops(git4, { base, parent, other: idx === 0 ? p2 : p1, merge: m, side, changed, auto, config: config2, mainSha: opts.mainSha }));
   }
   findings.push(...findEvil(git4, { merge: m, p1, p2, auto, files: relevant, drops: findings, config: config2, report }));
   for (const f of findings) f.level = levelFor(config2, f.path, f.level);
@@ -20286,7 +20286,7 @@ function mainParentIndex(git4, m, p1, p2, mainSha) {
 }
 var SIDE_DIFF = ["diff", "--no-color", "--no-ext-diff", "--text", "--no-textconv", "--find-renames", "-U0"];
 function findDrops(git4, ctx) {
-  const { base, parent, merge: merge2, changed, auto, config: config2, mainSha } = ctx;
+  const { base, parent, other, merge: merge2, changed, auto, config: config2, mainSha } = ctx;
   const sideFiles = parseDiff(git4.out([...SIDE_DIFF, base, parent])).filter(
     (f) => !isIgnored(config2, f.oldPath, f.newPath)
   );
@@ -20354,21 +20354,37 @@ function findDrops(git4, ctx) {
         commit: introducingCommit(attr2, { paths: [p, sf.oldPath], kind: "any" })
       }));
     }
-    const basePath = sf.oldPath ?? p;
-    const inBase = git4.blobId(base, basePath) !== void 0;
-    if (git4.isBinaryBlob(parent, p) && (!inBase || git4.isBinaryBlob(base, basePath))) {
+    if (git4.isBinaryBlob(parent, p)) {
+      const trusted = [base, ...unmerged ? [mainSha] : []].map((rev) => ({ rev, path: rev === base ? sf.oldPath ?? p : p })).filter((t) => git4.blobId(t.rev, t.path) !== void 0);
       const mBlob = git4.blobId(merge2, mPath);
-      const baseBlob = git4.blobId(base, sf.oldPath ?? p);
-      if (mBlob && mBlob === baseBlob) {
-        out.push(mk("dropped", {
-          path: mPath,
-          parentPath: p !== mPath ? p : void 0,
-          conflicted,
-          message: `binary file: the merge has the merge-base version, ${sideWord}'s change is gone`,
-          commit: introducingCommit(attr2, { paths: [p], kind: "any" })
-        }));
+      if (trusted.length > 0 && trusted.every((t) => git4.isBinaryBlob(t.rev, t.path))) {
+        const baseBlob = git4.blobId(base, sf.oldPath ?? p);
+        if (mBlob && mBlob === baseBlob) {
+          out.push(mk("dropped", {
+            path: mPath,
+            parentPath: p !== mPath ? p : void 0,
+            conflicted,
+            message: `binary file: the merge has the merge-base version, ${sideWord}'s change is gone`,
+            commit: introducingCommit(attr2, { paths: [p], kind: "any" })
+          }));
+        }
+        continue;
       }
-      continue;
+      if (trusted.length === 0) {
+        if (mBlob !== git4.blobId(parent, p) && mBlob !== git4.blobId(other, p)) {
+          out.push({
+            ...mk("dropped", {
+              path: mPath,
+              parentPath: p !== mPath ? p : void 0,
+              conflicted,
+              message: `binary-looking file with no trusted version: the merge keeps neither parent's version, so it cannot be checked`,
+              commit: introducingCommit(attr2, { paths: [p], kind: "any" })
+            }),
+            level: "error"
+          });
+        }
+        continue;
+      }
     }
     const psLines = splitLines(git4.show(parent, p) ?? "");
     const mLines = splitLines(git4.show(merge2, mPath) ?? "");

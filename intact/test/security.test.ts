@@ -284,3 +284,51 @@ describe("follow-up: nothing the branch writes can soften or skip main's change"
     }
   });
 });
+
+describe("follow-up: a file the merge base lacks is binary only on trusted evidence", () => {
+  it("compares main's text file line by line when a branch parent made it binary-looking", () => {
+    const repo = makeRepo();
+    repo.write("a.txt", "a\n");
+    repo.commit("base");
+    repo.git("checkout", "-q", "-b", "feat");
+    repo.write("b.txt", "branch\n");
+    repo.commit("branch work");
+    repo.git("checkout", "-q", "main");
+    repo.write("f.txt", "fix = 1\nlimit = 2\n");
+    const fix = repo.commit("add f", "Ana Main");
+    repo.write("later.txt", "later\n");
+    repo.commit("main moves on");
+    // A parent built on main's fix (not its tip) that makes f.txt binary-looking, merged with the branch.
+    repo.git("checkout", "-q", "-b", "trojan", fix);
+    repo.write("f.txt", "fix = 1\nlimit = 2\n\u0000\n");
+    repo.commit("nul");
+    repo.git("merge", "-q", "--no-ff", "--no-commit", "feat");
+    repo.write("f.txt", "\u0000\n");
+    repo.git("add", "-A");
+    repo.git("commit", "-q", "-m", "Merge feat");
+    for (const s of STRATEGIES) {
+      const f = check(repo, "HEAD", s).findings.find((x) => x.path === "f.txt" && x.kind !== "evil");
+      expect(f?.side, s).toBe("main");
+      expect(f?.commit?.sha, s).toBe(fix);
+    }
+  });
+
+  it("is an error when nothing trusted has the file and the merge keeps neither version", () => {
+    const bin = (s: string) => `\u0000${s}\u0000`;
+    const repo = makeRepo();
+    repo.write("a.txt", "a\n");
+    repo.commit("base");
+    repo.git("checkout", "-q", "-b", "feat");
+    repo.write("blob.bin", bin("branch"));
+    repo.commit("branch blob");
+    repo.git("checkout", "-q", "-b", "other", "main");
+    repo.write("blob.bin", bin("other"));
+    repo.commit("other blob");
+    repo.git("checkout", "-q", "feat");
+    mergeInto(repo, "other", () => repo.write("blob.bin", bin("third")));
+    for (const s of STRATEGIES) {
+      const r = check(repo, "HEAD", s, "main");
+      expect(r.findings.some((f) => f.path === "blob.bin" && f.level === "error"), `${s}: ${JSON.stringify(r.findings)}`).toBe(true);
+    }
+  });
+});
