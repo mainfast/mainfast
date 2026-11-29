@@ -37,8 +37,8 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      # Pinned to the v0.5.0 release commit. To follow every v0 release instead, use mainfast/intact@v0.
-      - uses: mainfast/intact@cf14edc41a56096e719d9ca81f421a409bf22da8 # v0.5.0
+      # Pinned to the v0.5.1 release commit. To follow every v0 release instead, use mainfast/intact@v0.
+      - uses: mainfast/intact@278048e7fa618dd1172e139efd0e15601ecfe070 # v0.5.1
         # with:
         #   fail-on: error                             # block instead of only reporting
 ```

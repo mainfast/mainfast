@@ -95,8 +95,8 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with: { fetch-depth: 0 }   # credentials stay: the action fetches refs/pull/<n>/head
-      # Pinned to the v0.5.0 release commit. To follow every v0 release instead, use mainfast/migrations@v0.
-      - uses: mainfast/migrations@d4ffedc1ecddbeec9df7107534dbc45739950a28 # v0.5.0
+      # Pinned to the v0.5.1 release commit. To follow every v0 release instead, use mainfast/migrations@v0.
+      - uses: mainfast/migrations@3da9abd87cf509ab8bd6f52fea7a0bb02f57db9f # v0.5.1
 ```
 
 The action is pinned to the commit of a release, as `npx mainfast init` writes it (the commits:

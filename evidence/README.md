@@ -208,14 +208,14 @@ jobs:
     runs-on: ubuntu-latest
     permissions: { contents: read, checks: write, pull-requests: write, statuses: read, actions: read }
     steps:
-      - uses: mainfast/evidence@4f6edb0a34a021284fd63bfd931dd2487139023b # v0.5.0
+      - uses: mainfast/evidence@302402357653a166702f9e44a226e2c4cddbc514 # v0.5.1
         with: { local-diff: "false" }
   ci:   # after CI finishes on the PR head. No checkout.
     if: github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
     permissions: { contents: read, checks: write, pull-requests: write, statuses: read, actions: read }
     steps:
-      - uses: mainfast/evidence@4f6edb0a34a021284fd63bfd931dd2487139023b # v0.5.0
+      - uses: mainfast/evidence@302402357653a166702f9e44a226e2c4cddbc514 # v0.5.1
         with: { local-diff: "false" }
 ```
 

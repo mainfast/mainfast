@@ -24388,17 +24388,17 @@ var import_node_crypto = require("node:crypto");
 // src/pins.json
 var pins_default = {
   _comment: "The release commit of each action repository, written into the workflows `init` installs, and the commit of the GitLab CI/CD Catalog project's X.Y.Z tag, written into the components `init --platform gitlab` includes. Updated at each release once the action repositories and the Catalog project are tagged (see RELEASING.md).",
-  version: "0.5.0",
+  version: "0.5.1",
   actions: {
-    intact: "cf14edc41a56096e719d9ca81f421a409bf22da8",
-    migrations: "d4ffedc1ecddbeec9df7107534dbc45739950a28",
-    rollcall: "3daba6ebe54bc414a2e8661181f55a6d96c92f81",
-    owners: "863dc7d53c295bb219d4f284f360c2adbf051b7c",
-    evidence: "4f6edb0a34a021284fd63bfd931dd2487139023b"
+    intact: "278048e7fa618dd1172e139efd0e15601ecfe070",
+    migrations: "3da9abd87cf509ab8bd6f52fea7a0bb02f57db9f",
+    rollcall: "0e0d7ef12558baec4c1227d01318d1ad54c0ce25",
+    owners: "67d5bfff56abc34898d5d9d3f46ad43c830d4872",
+    evidence: "302402357653a166702f9e44a226e2c4cddbc514"
   },
   gitlab: {
-    version: "0.5.0",
-    commit: "19e1abddcc7f2433eeb75861031b1f3607d1aa5d"
+    version: "0.5.1",
+    commit: "559cbedd17f800476660c3b517bda91527500334"
   }
 };
 
@@ -24661,8 +24661,8 @@ jobs:
       cancel-in-progress: true
     steps:
       # No actions/checkout: PR code never lands on this job's disk.
-      # Pinned to the v0.5.0 release commit. To follow every v0 release instead, use mainfast/evidence@v0.
-      - uses: mainfast/evidence@4f6edb0a34a021284fd63bfd931dd2487139023b # v0.5.0
+      # Pinned to the v0.5.1 release commit. To follow every v0 release instead, use mainfast/evidence@v0.
+      - uses: mainfast/evidence@302402357653a166702f9e44a226e2c4cddbc514 # v0.5.1
         with:
           local-diff: "false" # no checkout: the diff comes from the API
 
@@ -24690,18 +24690,18 @@ jobs:
           run-id: \${{ github.event.workflow_run.id }}
           github-token: \${{ github.token }}
 
-      # Pinned to the v0.5.0 release commit. To follow every v0 release instead, use mainfast/evidence@v0.
-      - uses: mainfast/evidence@4f6edb0a34a021284fd63bfd931dd2487139023b # v0.5.0
+      # Pinned to the v0.5.1 release commit. To follow every v0 release instead, use mainfast/evidence@v0.
+      - uses: mainfast/evidence@302402357653a166702f9e44a226e2c4cddbc514 # v0.5.1
         with:
           coverage-files: coverage/lcov.info
           local-diff: "false" # no checkout: the diff comes from the API
 `;
 
 // raw:../intact/examples/mainfast-intact.yml
-var mainfast_intact_default = '# Copy to .github/workflows/mainfast-intact.yml\nname: Mainfast Intact\n\non:\n  pull_request:         # posts the "Mainfast Intact" check run on every PR, with or without merge commits\n  # To also check branches that have no pull request, add a push trigger. On a branch with an open\n  # PR it runs the check a second time for the same commit.\n  # push:\n  #   branches-ignore: [main]   # your default branch: PR merges into it are clean by construction\n\npermissions:\n  contents: read\n  checks: write         # optional: without it the action reports via job summary + annotations\n\njobs:\n  intact:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0\n        with:\n          fetch-depth: 0                                   # the check needs both parents and the merge base\n          ref: ${{ github.event.pull_request.head.sha || github.sha }}\n          persist-credentials: false                       # the check reads git; nothing needs the token in .git/config\n      # Pinned to the v0.5.0 release commit. To follow every v0 release instead, use mainfast/intact@v0.\n      - uses: mainfast/intact@cf14edc41a56096e719d9ca81f421a409bf22da8 # v0.5.0\n        # Report-only by default: findings show as annotations and a neutral check run, which\n        # GitHub counts as passing, so requiring "Mainfast Intact" blocks nothing yet. To block,\n        # uncomment `with:` and `fail-on:` (error fails on dropped changes; warning also fails on\n        # evil merges and partial drops), then make "Mainfast Intact" required.\n        # with:\n        #   fail-on: error\n';
+var mainfast_intact_default = '# Copy to .github/workflows/mainfast-intact.yml\nname: Mainfast Intact\n\non:\n  pull_request:         # posts the "Mainfast Intact" check run on every PR, with or without merge commits\n  # To also check branches that have no pull request, add a push trigger. On a branch with an open\n  # PR it runs the check a second time for the same commit.\n  # push:\n  #   branches-ignore: [main]   # your default branch: PR merges into it are clean by construction\n\npermissions:\n  contents: read\n  checks: write         # optional: without it the action reports via job summary + annotations\n\njobs:\n  intact:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0\n        with:\n          fetch-depth: 0                                   # the check needs both parents and the merge base\n          ref: ${{ github.event.pull_request.head.sha || github.sha }}\n          persist-credentials: false                       # the check reads git; nothing needs the token in .git/config\n      # Pinned to the v0.5.1 release commit. To follow every v0 release instead, use mainfast/intact@v0.\n      - uses: mainfast/intact@278048e7fa618dd1172e139efd0e15601ecfe070 # v0.5.1\n        # Report-only by default: findings show as annotations and a neutral check run, which\n        # GitHub counts as passing, so requiring "Mainfast Intact" blocks nothing yet. To block,\n        # uncomment `with:` and `fail-on:` (error fails on dropped changes; warning also fails on\n        # evil merges and partial drops), then make "Mainfast Intact" required.\n        # with:\n        #   fail-on: error\n';
 
 // raw:../migrations/examples/mainfast-migrations.yml
-var mainfast_migrations_default = '# Copy to .github/workflows/mainfast-migrations.yml.\n#\n# pull_request:   checks this PR\'s migrations against the current main.\n# push to main:   re-checks every open PR, because main moving can make a clean PR stale.\n# Both set the commit status `mainfast/migrations` on the PR head (failure = stale, success = clean).\n# Only that status blocks a merge, and only once branch protection (or a ruleset) requires it:\n#   Settings > Branches > main > Require status checks > add "mainfast/migrations".\nname: Mainfast Migrations\non:\n  pull_request:\n  push:\n    branches: [main]\n\npermissions:\n  contents: read\n  pull-requests: write # sticky comment + stale label on PRs\n  statuses: write # the blocking mainfast/migrations commit status\n\nconcurrency:\n  group: mainfast-migrations-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: true\n\njobs:\n  migrations:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0\n        with:\n          fetch-depth: 0 # the merge-base must be reachable\n          # persist-credentials stays on (the default): the action fetches refs/pull/<n>/head with\n          # git, which needs the job token on a private repository. Only this pinned action runs\n          # after the checkout, and the token can only read code, comment and set statuses.\n      # Pinned to the v0.5.0 release commit. To follow every v0 release instead, use mainfast/migrations@v0.\n      - uses: mainfast/migrations@d4ffedc1ecddbeec9df7107534dbc45739950a28 # v0.5.0\n        # with:\n        #   status: false   # no commit status: comment + label only (then nothing blocks the merge)\n';
+var mainfast_migrations_default = '# Copy to .github/workflows/mainfast-migrations.yml.\n#\n# pull_request:   checks this PR\'s migrations against the current main.\n# push to main:   re-checks every open PR, because main moving can make a clean PR stale.\n# Both set the commit status `mainfast/migrations` on the PR head (failure = stale, success = clean).\n# Only that status blocks a merge, and only once branch protection (or a ruleset) requires it:\n#   Settings > Branches > main > Require status checks > add "mainfast/migrations".\nname: Mainfast Migrations\non:\n  pull_request:\n  push:\n    branches: [main]\n\npermissions:\n  contents: read\n  pull-requests: write # sticky comment + stale label on PRs\n  statuses: write # the blocking mainfast/migrations commit status\n\nconcurrency:\n  group: mainfast-migrations-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: true\n\njobs:\n  migrations:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0\n        with:\n          fetch-depth: 0 # the merge-base must be reachable\n          # persist-credentials stays on (the default): the action fetches refs/pull/<n>/head with\n          # git, which needs the job token on a private repository. Only this pinned action runs\n          # after the checkout, and the token can only read code, comment and set statuses.\n      # Pinned to the v0.5.1 release commit. To follow every v0 release instead, use mainfast/migrations@v0.\n      - uses: mainfast/migrations@3da9abd87cf509ab8bd6f52fea7a0bb02f57db9f # v0.5.1\n        # with:\n        #   status: false   # no commit status: comment + label only (then nothing blocks the merge)\n';
 
 // raw:../owners/examples/owners.yml
 var owners_default = `# Copy to .github/workflows/mainfast-owners.yml.
@@ -24744,8 +24744,8 @@ jobs:
       pull-requests: write # PR files + the one sticky comment
       checks: write # the "Mainfast Owners" check run on each PR
     steps:
-      # Pinned to the v0.5.0 release commit. To follow every v0 release instead, use mainfast/owners@v0.
-      - uses: mainfast/owners@863dc7d53c295bb219d4f284f360c2adbf051b7c # v0.5.0
+      # Pinned to the v0.5.1 release commit. To follow every v0 release instead, use mainfast/owners@v0.
+      - uses: mainfast/owners@67d5bfff56abc34898d5d9d3f46ad43c830d4872 # v0.5.1
 
   audit:
     # schedule always runs on the default branch; workflow_dispatch only when started from it.
@@ -24755,8 +24755,8 @@ jobs:
     permissions:
       contents: read # CODEOWNERS, .mainfast.yml, git tree
     steps:
-      # Pinned to the v0.5.0 release commit. To follow every v0 release instead, use mainfast/owners@v0.
-      - uses: mainfast/owners@863dc7d53c295bb219d4f284f360c2adbf051b7c # v0.5.0
+      # Pinned to the v0.5.1 release commit. To follow every v0 release instead, use mainfast/owners@v0.
+      - uses: mainfast/owners@67d5bfff56abc34898d5d9d3f46ad43c830d4872 # v0.5.1
         with:
           # Optional: org membership, team existence and team access. A fine-grained token (or
           # GitHub App token, see owners-app-token.yml) with Organization > Members: read.
@@ -24765,7 +24765,7 @@ jobs:
 `;
 
 // raw:../rollcall/examples/rollcall.yml
-var rollcall_default = '# Copy to .github/workflows/mainfast-rollcall.yml.\n# No checkout step: Rollcall reads .mainfast.yml (default branch) and .github/workflows (audited\n# branch) through the API, so a manual run from any branch audits exactly what the schedule does.\nname: Mainfast Rollcall\non:\n  schedule:\n    - cron: "17 6 * * 1" # Mondays: also catches ruleset changes, which trigger no workflow event\n  workflow_dispatch: # run it by hand after editing a ruleset\n  branch_protection_rule: # classic branch protection created / edited / deleted\n  push:\n    branches: [main]\n    paths: [".github/workflows/**", ".mainfast.yml"]\n\npermissions:\n  contents: read # .mainfast.yml, workflow files, "Get a branch" (classic required checks)\n  pull-requests: read # the merged and open PRs to sample\n  statuses: read # commit statuses on each sampled PR head\n  checks: write # read check runs, post the Rollcall check run\n  issues: write # the one tracking issue\n\nconcurrency:\n  group: mainfast-rollcall\n  cancel-in-progress: true\n\njobs:\n  rollcall:\n    runs-on: ubuntu-latest\n    steps:\n      # Pinned to the v0.5.0 release commit. To follow every v0 release instead, use mainfast/rollcall@v0.\n      - uses: mainfast/rollcall@3daba6ebe54bc414a2e8661181f55a6d96c92f81 # v0.5.0\n        with:\n          pulls: 30\n';
+var rollcall_default = '# Copy to .github/workflows/mainfast-rollcall.yml.\n# No checkout step: Rollcall reads .mainfast.yml (default branch) and .github/workflows (audited\n# branch) through the API, so a manual run from any branch audits exactly what the schedule does.\nname: Mainfast Rollcall\non:\n  schedule:\n    - cron: "17 6 * * 1" # Mondays: also catches ruleset changes, which trigger no workflow event\n  workflow_dispatch: # run it by hand after editing a ruleset\n  branch_protection_rule: # classic branch protection created / edited / deleted\n  push:\n    branches: [main]\n    paths: [".github/workflows/**", ".mainfast.yml"]\n\npermissions:\n  contents: read # .mainfast.yml, workflow files, "Get a branch" (classic required checks)\n  pull-requests: read # the merged and open PRs to sample\n  statuses: read # commit statuses on each sampled PR head\n  checks: write # read check runs, post the Rollcall check run\n  issues: write # the one tracking issue\n\nconcurrency:\n  group: mainfast-rollcall\n  cancel-in-progress: true\n\njobs:\n  rollcall:\n    runs-on: ubuntu-latest\n    steps:\n      # Pinned to the v0.5.1 release commit. To follow every v0 release instead, use mainfast/rollcall@v0.\n      - uses: mainfast/rollcall@0e0d7ef12558baec4c1227d01318d1ad54c0ce25 # v0.5.1\n        with:\n          pulls: 30\n';
 
 // src/templates.ts
 var PINS = pins_default;
