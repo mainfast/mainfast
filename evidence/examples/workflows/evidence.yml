@@ -38,8 +38,8 @@ jobs:
       cancel-in-progress: true
     steps:
       # No actions/checkout: PR code never lands on this job's disk.
-      # Pinned to the v0.4.1 release commit. To follow every v0 release instead, use mainfast/evidence@v0.
-      - uses: mainfast/evidence@7e1487a5b915eb6d06197c16f5390ccd412d14a6 # v0.4.1
+      # Pinned to the v0.5.0 release commit. To follow every v0 release instead, use mainfast/evidence@v0.
+      - uses: mainfast/evidence@4f6edb0a34a021284fd63bfd931dd2487139023b # v0.5.0
         with:
           local-diff: "false" # no checkout: the diff comes from the API
 
@@ -67,8 +67,8 @@ jobs:
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
 
-      # Pinned to the v0.4.1 release commit. To follow every v0 release instead, use mainfast/evidence@v0.
-      - uses: mainfast/evidence@7e1487a5b915eb6d06197c16f5390ccd412d14a6 # v0.4.1
+      # Pinned to the v0.5.0 release commit. To follow every v0 release instead, use mainfast/evidence@v0.
+      - uses: mainfast/evidence@4f6edb0a34a021284fd63bfd931dd2487139023b # v0.5.0
         with:
           coverage-files: coverage/lcov.info
           local-diff: "false" # no checkout: the diff comes from the API

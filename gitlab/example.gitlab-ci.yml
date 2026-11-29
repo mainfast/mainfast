@@ -1,10 +1,10 @@
-# Mainfast checks (mainfast 0.4.1, GitLab CI/CD Catalog). Docs: https://github.com/mainfast/mainfast/blob/main/docs/gitlab.md
+# Mainfast checks (mainfast 0.5.0, GitLab CI/CD Catalog). Docs: https://github.com/mainfast/mainfast/blob/main/docs/gitlab.md
 # MAINFAST_GITLAB_TOKEN: a PROTECTED and masked CI/CD variable (docs/gitlab.md#the-tokens). Merge request
 # pipelines run without it: jobs fail on findings and write Code Quality reports, but post nothing.
 # A passing pipeline does not prove these jobs ran: see docs/gitlab.md#blocking-merges.
 include:
-  - component: gitlab.com/mainfast-ci/mainfast/intact@cbaf6d32d3cf4ba4624909aa74f55ea3687918fc # 0.4.1
-  - component: gitlab.com/mainfast-ci/mainfast/migrations@cbaf6d32d3cf4ba4624909aa74f55ea3687918fc # 0.4.1
-  - component: gitlab.com/mainfast-ci/mainfast/rollcall@cbaf6d32d3cf4ba4624909aa74f55ea3687918fc # 0.4.1
-  - component: gitlab.com/mainfast-ci/mainfast/owners@cbaf6d32d3cf4ba4624909aa74f55ea3687918fc # 0.4.1
-  - component: gitlab.com/mainfast-ci/mainfast/evidence@cbaf6d32d3cf4ba4624909aa74f55ea3687918fc # 0.4.1
+  - component: gitlab.com/mainfast-ci/mainfast/intact@19e1abddcc7f2433eeb75861031b1f3607d1aa5d # 0.5.0
+  - component: gitlab.com/mainfast-ci/mainfast/migrations@19e1abddcc7f2433eeb75861031b1f3607d1aa5d # 0.5.0
+  - component: gitlab.com/mainfast-ci/mainfast/rollcall@19e1abddcc7f2433eeb75861031b1f3607d1aa5d # 0.5.0
+  - component: gitlab.com/mainfast-ci/mainfast/owners@19e1abddcc7f2433eeb75861031b1f3607d1aa5d # 0.5.0
+  - component: gitlab.com/mainfast-ci/mainfast/evidence@19e1abddcc7f2433eeb75861031b1f3607d1aa5d # 0.5.0
