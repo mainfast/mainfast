@@ -64,10 +64,67 @@ describe("init", () => {
     const j = r.json();
     expect(j.written).toHaveLength(6);
     for (const f of j.written) expect(existsSync(join(d, f)), f).toBe(true);
-    expect(readFileSync(join(d, ".github/workflows/mainfast-intact.yml"), "utf8")).toBe(readFileSync(join(CLI_DIR, "../intact/examples/mainfast-intact.yml"), "utf8"));
-    expect(readFileSync(join(d, ".github/workflows/mainfast-intact.yml"), "utf8")).toMatch(/actions\/checkout@[0-9a-f]{40}/);
+    const installed = readFileSync(join(d, ".github/workflows/mainfast-intact.yml"), "utf8");
+    const example = readFileSync(join(CLI_DIR, "../intact/examples/mainfast-intact.yml"), "utf8");
+    // the example, minus its "Copy to" line, with mainfast/intact pinned to the release commit
+    expect(installed).not.toMatch(/^# Copy to/);
+    expect(installed).toMatch(/actions\/checkout@[0-9a-f]{40}/);
+    expect(installed.replace(/\n *# Pinned to [^\n]*/, "").replace(/mainfast\/intact@[0-9a-f]{40} # v[\d.]+/, "mainfast/intact@v0")).toBe(example.replace(/^# Copy to [^\n]*\n/, ""));
     expect(j.next_steps.join(" ")).toMatch(/require/);
     expect(j.hosted_app).toMatch(/^https:\/\/github\.com\/apps\//);
+  });
+
+  it("pins every mainfast action to the release commit and keeps @v0 as the documented alternative", () => {
+    const d = repo();
+    const j = run(d, ["init", "--json"]).json();
+    const pins = JSON.parse(readFileSync(join(CLI_DIR, "src/pins.json"), "utf8"));
+    for (const slug of ["intact", "migrations", "rollcall", "owners", "evidence"]) {
+      const text = readFileSync(join(d, `.github/workflows/mainfast-${slug}.yml`), "utf8");
+      expect(text, slug).not.toMatch(/uses: mainfast\/[\w-]+@v\d/);
+      const refs = [...text.matchAll(/uses: mainfast\/([\w-]+)@(\S+) # (v[\d.]+)/g)];
+      expect(refs.length, slug).toBeGreaterThan(0);
+      for (const [, name, sha, tag] of refs) expect([name, sha, tag]).toEqual([slug, pins.actions[slug], `v${pins.version}`]);
+      expect(text).toContain(`To follow every v0 release instead, use mainfast/${slug}@v0.`);
+      expect(text).toMatch(new RegExp(`^name: Mainfast ${slug[0]!.toUpperCase()}${slug.slice(1)}$`, "m"));
+      for (const line of text.split("\n")) if (/^\s*-? ?uses: /.test(line)) expect(line).toMatch(/@[0-9a-f]{40} # v/);
+    }
+    expect(j.pinned.actions.intact).toBe(pins.actions.intact);
+    expect(j.next_steps.join(" ")).toContain("change that ref to v0");
+  });
+
+  it("names only checks that are posted on every PR, and says Intact is report-only until fail-on is set", () => {
+    const steps = run(repo(), ["init", "--json"]).json().next_steps.join("\n");
+    const required = steps.split("\n").find((s: string) => s.startsWith("To block merges"))!;
+    expect(required).toContain('"Mainfast Owners"');
+    expect(required).toContain('"Mainfast Evidence"');
+    expect(required).toContain('"mainfast/migrations"');
+    expect(required).not.toContain("Mainfast Intact");
+    expect(steps).toMatch(/Intact is report-only as installed.*fail-on: error/);
+  });
+
+  it("tailors the next steps to the repository: CODEOWNERS, test workflow, migrations", () => {
+    const bare = run(repo(), ["init", "--json"]).json().next_steps.join("\n");
+    expect(bare).toContain("Owners needs a CODEOWNERS file");
+    expect(bare).toContain("set workflows: [CI]");
+    expect(bare).toContain("Migrations found no migrations for a supported framework");
+
+    const d = repo();
+    mkdirSync(join(d, ".github/workflows"), { recursive: true });
+    writeFileSync(join(d, ".github/CODEOWNERS"), "* @acme/core\n");
+    writeFileSync(join(d, ".github/workflows/ci.yml"), "name: CI\non: pull_request\njobs: {}\n");
+    mkdirSync(join(d, "db/migrate"), { recursive: true });
+    writeFileSync(join(d, "db/migrate/20260101000000_init.rb"), "class Init < ActiveRecord::Migration[7.1]; end\n");
+    git(d, "add", ".");
+    git(d, "commit", "-qm", "app");
+    const tailored = run(d, ["init", "--json"]).json().next_steps.join("\n");
+    expect(tailored).not.toContain("Owners needs a CODEOWNERS file");
+    expect(tailored).not.toContain("set workflows: [CI]");
+    expect(tailored).not.toContain("Migrations found no migrations");
+
+    const e = repo();
+    mkdirSync(join(e, ".github/workflows"), { recursive: true });
+    writeFileSync(join(e, ".github/workflows/test.yml"), "name: Tests\non: pull_request\njobs: {}\n");
+    expect(run(e, ["init", "--json"]).json().next_steps.join("\n")).toContain('this repository has "Tests"');
   });
 
   it("changes nothing when run again", () => {
@@ -95,7 +152,8 @@ describe("init", () => {
     const d = repo();
     const j = run(d, ["init", "--dry-run", "--json"]).json();
     expect(j.dry_run).toBe(true);
-    expect(j.written).toHaveLength(6);
+    expect(j.written).toEqual([]);
+    expect(j.would_write).toHaveLength(6);
     expect(existsSync(join(d, ".github"))).toBe(false);
     expect(existsSync(join(d, ".mainfast.yml"))).toBe(false);
   });
@@ -159,6 +217,41 @@ describe("doctor", () => {
     const r = run(d, ["doctor", "--json"], { ...process.env, GITHUB_TOKEN: "", GH_TOKEN: secret });
     expect(r.json().token).toEqual({ present: true, source: "GH_TOKEN" });
     expect(r.stdout + r.stderr).not.toContain(secret);
+  });
+
+  it("reports a mistyped key inside a section, which that check rejects", () => {
+    const d = repo();
+    run(d, ["init", "--checks", "owners,evidence"]);
+    writeFileSync(join(d, ".mainfast.yml"), "version: 1\nowners:\n  requireOwner: false\nevidence:\n  test_check: [api]\n");
+    const r = run(d, ["doctor", "--json"]);
+    expect(r.code).toBe(1);
+    const j = r.json();
+    expect(j.config.ok).toBe(false);
+    expect(j.config.error).toMatch(/owners: .*requireOwner/);
+    expect(j.config.error).toMatch(/evidence: .*test_check/);
+    expect(run(d, ["doctor"]).stdout).toContain(".mainfast.yml has errors");
+    for (const f of ["schema/example.mainfast.yml", "owners/.mainfast.example.yml", "migrations/.mainfast.example.yml"]) {
+      writeFileSync(join(d, ".mainfast.yml"), readFileSync(join(CLI_DIR, "..", f), "utf8"));
+      expect(run(d, ["doctor", "--json"]).json().config, f).toMatchObject({ ok: true });
+    }
+  });
+
+  it("warns when Migrations is installed but finds nothing it can check", () => {
+    const d = repo();
+    writeFileSync(join(d, "knexfile.js"), "module.exports = {};\n");
+    git(d, "add", ".");
+    git(d, "commit", "-qm", "knex");
+    run(d, ["init", "--checks", "migrations"]);
+    const j = run(d, ["doctor", "--json"]).json();
+    expect(j.migrations).toEqual({ checked: false, roots: [], unsupported: ["knex (knexfile.js)"] });
+    expect(j.missing.join(" ")).toMatch(/Migrations found no migrations for a supported framework.*It does not read knex \(knexfile\.js\)/);
+    mkdirSync(join(d, "src/migrations"), { recursive: true });
+    writeFileSync(join(d, "src/migrations/1700000000000-Init.ts"), "export class Init1700000000000 implements MigrationInterface {}\n");
+    git(d, "add", ".");
+    git(d, "commit", "-qm", "typeorm");
+    const k = run(d, ["doctor", "--json"]).json();
+    expect(k.migrations.roots).toEqual([{ framework: "typeorm", root: "src/migrations" }]);
+    expect(k.missing.join(" ")).not.toMatch(/Migrations found no migrations/);
   });
 
   it("reports a config that does not parse", () => {
@@ -362,7 +455,7 @@ describe("mcp", () => {
 
       const dry = (await send("tools/call", { name: "init", arguments: { dry_run: true, checks: ["intact"] } })).result;
       expect(dry.isError).toBeFalsy();
-      expect(dry.structuredContent.written).toContain(".github/workflows/mainfast-intact.yml");
+      expect(dry.structuredContent.would_write).toContain(".github/workflows/mainfast-intact.yml");
       expect(existsSync(join(d, ".github"))).toBe(false);
 
       const check = (await send("tools/call", { name: "check", arguments: { main: "main" } })).result;
@@ -410,7 +503,7 @@ describe("the npm package", () => {
     const d = repo();
     const run_ = spawnSync("npx", ["--yes", "--package", join(dest, pack.filename), "mainfast", "init", "--dry-run", "--json"], { cwd: d, env: { ...CLEAN_ENV, npm_config_cache: tmp() }, encoding: "utf8" });
     expect(run_.status, run_.stderr).toBe(0);
-    expect(JSON.parse(run_.stdout).written).toHaveLength(6);
+    expect(JSON.parse(run_.stdout).would_write).toHaveLength(6);
   });
 });
 

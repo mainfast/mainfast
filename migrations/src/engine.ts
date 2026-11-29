@@ -18,6 +18,10 @@ export interface MigrationsReport {
   head: { ref: string; sha: string };
   mergeBase: string;
   roots: MigrationRoot[];
+  /** False when no migration directory of a supported framework was found: nothing was checked. */
+  checked: boolean;
+  /** Migration tools found in the tree that this check does not read, e.g. "knex (knexfile.js)". */
+  unsupported: string[];
   /** Problems this PR would bring to main. */
   findings: Finding[];
   /** Problems main already has; not this PR's fault, reported for context. */
@@ -57,6 +61,25 @@ export function discoverRoots(main: Tree, head: Tree, config: MigrationsConfig):
     const explicit = config.paths[id];
     const roots = explicit?.length ? explicit : frameworks[id].detect(files, read);
     for (const root of roots) if (!matchesAny(root, config.ignore)) out.push({ framework: id, root });
+  }
+  return out;
+}
+
+/** Migration tools this check does not read, recognised by a file they always have. */
+const UNSUPPORTED: Array<{ tool: string; test: RegExp }> = [
+  { tool: 'knex', test: /(^|\/)knexfile\.[cm]?[jt]s$/ },
+  { tool: 'sequelize', test: /(^|\/)\.sequelizerc$/ },
+  { tool: 'liquibase', test: /(^|\/)(db\.)?changelog(-master)?\.(xml|ya?ml|json|sql)$/ },
+  { tool: 'ecto', test: /(^|\/)priv\/repo\/migrations\/\d+_[^/]+\.exs$/ },
+  { tool: 'golang-migrate or dbmate', test: /(^|\/)\d+_[^/]+\.up\.sql$/ },
+];
+
+/** Tools from UNSUPPORTED found in the tree, with the first file that gave each away. */
+export function unsupportedTools(files: string[]): string[] {
+  const out: string[] = [];
+  for (const { tool, test } of UNSUPPORTED) {
+    const hit = files.find((f) => test.test(f) && !f.includes('node_modules/'));
+    if (hit) out.push(`${tool} (${hit})`);
   }
   return out;
 }
@@ -113,6 +136,8 @@ export function analyzeTrees(opts: AnalyzeTreesOptions): MigrationsReport {
     head: { ref: opts.headRef, sha: headSha },
     mergeBase: baseSha,
     roots,
+    checked: roots.length > 0,
+    unsupported: roots.length ? [] : unsupportedTools(head.files()),
     findings: unique,
     preExisting,
   };

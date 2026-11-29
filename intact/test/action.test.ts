@@ -182,6 +182,31 @@ describe("runAction", () => {
     expect(await runAction()).toBe(0);
     expect(parseOutputs(readFileSync(output, "utf8")).status).toBe("pass");
   });
+  it("posts a success check run on a pull request with no merge commits, so the check can be required", async () => {
+    const repo = makeRepo();
+    repo.write("a.txt", "a\n");
+    const base = repo.commit("base");
+    repo.git("checkout", "-q", "-b", "feat");
+    repo.write("b.txt", "b\n");
+    repo.commit("feature");
+    actionEnv(repo, "pull_request", { pull_request: { base: { sha: base, ref: "main" }, head: { sha: repo.head() } } });
+    process.env.INPUT_TOKEN = "ghs_test";
+    const fetch = mockFetch({ "POST /repos/acme/widgets/check-runs": { status: 201, body: { id: 3 } } });
+    vi.stubGlobal("fetch", fetch);
+    vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    expect(await runAction()).toBe(0);
+    const posts = fetch.calls.filter((c) => c.method === "POST");
+    expect(posts).toHaveLength(1);
+    expect(posts[0]!.body).toMatchObject({ name: "Mainfast Intact", head_sha: repo.head(), conclusion: "success" });
+    expect(posts[0]!.body.output.title).toBe("No merge commits, nothing to check");
+
+    process.env["INPUT_CHECK-RUN"] = "false";
+    const quiet = mockFetch({});
+    vi.stubGlobal("fetch", quiet);
+    expect(await runAction()).toBe(0);
+    expect(quiet.calls).toEqual([]);
+  });
+
   it("a large private repo gets no plan notice and no contributor count or key check: free, no key", async () => {
     const { repo, before } = droppedFixRepo();
     const { summary } = actionEnv(repo, "push", { before, after: repo.head(), repository: { default_branch: "main", private: true } });

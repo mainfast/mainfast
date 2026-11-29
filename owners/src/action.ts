@@ -15,7 +15,7 @@ import { auditOwners } from './audit.js';
 import { PRODUCT, USER_AGENT } from './brand.js';
 import { level, parseConfig, reaches, wholeNumber } from './config.js';
 import { isTrustedPr, loadAudit, loadConfigFromRepo, loadPr } from './load.js';
-import { publishComment } from './publish.js';
+import { publishCheckRun, publishComment } from './publish.js';
 import { annotationText, toMarkdown } from './report.js';
 import { annotate, appendSummary, getBooleanInput, getInput, readContext, setFailed, setOutput } from '@mainfast/shared/actions-io';
 import { GitHub, GitHubError, resolveCommentAuthor, splitRepo } from '@mainfast/shared/github';
@@ -79,7 +79,13 @@ export async function run(): Promise<void> {
       else throw e;
     }
   }
-  if (reaches(report.findings, failOn)) setFailed(`${PRODUCT}: ${plural(report.findings.filter((f) => f.severity === 'error').length, "error")}, ${plural(report.findings.filter((f) => f.severity === 'warning').length, "warning")}`);
+  const failed = reaches(report.findings, failOn);
+  // The named check run is what branch protection can require; the job (`owners`) fails as well.
+  if (mode === 'pr' && pull!.head?.sha && getInput('check-run', 'auto') !== 'false') {
+    const res = await publishCheckRun(gh, owner, repo, pull!.head.sha, report, failed, { runUrl: ctx.runUrl });
+    if (res === 'refused') console.log(`${PRODUCT}: could not create the check run; grant "checks: write" to post "${PRODUCT}" (the job result still stands)`);
+  }
+  if (failed) setFailed(`${PRODUCT}: ${plural(report.findings.filter((f) => f.severity === 'error').length, "error")}, ${plural(report.findings.filter((f) => f.severity === 'warning').length, "warning")}`);
 }
 
 if (!process.env.VITEST) run().catch((e) => setFailed(plainText(e instanceof Error ? e.message : String(e), 4000)));

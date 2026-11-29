@@ -10,7 +10,7 @@ checks as a hosted GitHub App ([how the App works](intact/docs/github-app.md)).
 | Check | What it catches | Runs on | Folder |
 | --- | --- | --- | --- |
 | **Mainfast Intact** | A merge commit that silently dropped main's changes (a conflict "resolved" with `--ours`, a lost hunk) or slipped in an unrelated edit (evil merge) | `pull_request`, `push` | [`intact/`](intact/) |
-| **Mainfast Migrations** | Database migrations that would fork or reorder the migration history once merged (Alembic, Django, Prisma, Rails, Flyway, Drizzle); re-checks open PRs when main moves and blocks the stale ones with a commit status | `pull_request`, `push` to main | [`migrations/`](migrations/) |
+| **Mainfast Migrations** | Database migrations that would fork or reorder the migration history once merged (Alembic, Django, Prisma, Rails, Flyway, Drizzle, TypeORM); re-checks open PRs when main moves and blocks the stale ones with a commit status | `pull_request`, `push` to main | [`migrations/`](migrations/) |
 | **Mainfast Rollcall** | Required checks that do not protect anything: never ran, skipped but counted as passing, renamed, path-filtered, drifted, merged while pending | weekly schedule, `push` to main that changes workflows, `branch_protection_rule`, by hand after a ruleset edit | [`rollcall/`](rollcall/) |
 | **Mainfast Owners** | CODEOWNERS drift: files a PR touches that the base branch's CODEOWNERS does not own, mistakes in a PR's own CODEOWNERS edit (before merge), owners who left or lost access, missing teams, dead patterns. The weekly audit also finds dormant owners | `pull_request`, weekly schedule | [`owners/`](owners/) |
 | **Mainfast Evidence** | Agent-written PRs without proof: tests not run (or skipped) on the head commit, deleted or weakened tests, unbacked "tests pass" claims, edits to workflows or `.mainfast.yml`. By default it gates only agent PRs (other PRs pass as "Not an agent PR"). Fork PRs get a card through `workflow_run`, without any PR code being checked out | `pull_request`, `workflow_run` | [`evidence/`](evidence/) |
@@ -30,8 +30,6 @@ Intact, for example:
 name: Mainfast Intact
 on:
   pull_request:
-  push:
-    branches-ignore: [main]
 permissions:
   contents: read
   checks: write
@@ -44,7 +42,8 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: mainfast/intact@v0
-        # Report-only by default. `with: { fail-on: warning }` fails the job on dropped changes and evil merges.
+        # Report-only by default: a neutral check run, which GitHub counts as passing.
+        # `with: { fail-on: error }` fails it on dropped changes; then require "Mainfast Intact".
 ```
 
 The other checks:
@@ -53,10 +52,27 @@ The other checks:
 | --- | --- | --- | --- |
 | Migrations | [`mainfast-migrations.yml`](migrations/examples/mainfast-migrations.yml) | `contents: read`, `pull-requests: write`, `statuses: write` | Sets the blocking `mainfast/migrations` commit status; require it in branch protection. |
 | Rollcall | [`rollcall.yml`](rollcall/examples/rollcall.yml) | `contents: read`, `pull-requests: read`, `statuses: read`, `checks: write`, `issues: write` | No checkout needed. |
-| Owners | [`owners.yml`](owners/examples/owners.yml) | `contents: read`, `pull-requests: write` | No checkout needed. An optional `org-token` (Organization > Members: read) adds org membership and team checks. |
+| Owners | [`owners.yml`](owners/examples/owners.yml) | `contents: read`, `pull-requests: write`, `checks: write` | No checkout needed. Posts the `Mainfast Owners` check run on each PR; require it (or the job `owners`). An optional `org-token` (Organization > Members: read) adds org membership and team checks. |
 | Evidence | [`evidence.yml`](evidence/examples/workflows/evidence.yml) | `contents: read`, `checks: write`, `pull-requests: write`, `statuses: read`, plus `actions: read` in the `workflow_run` job | Two jobs: one for same-repository PRs, and one that runs after your CI, also covers fork PRs and never checks out PR code. |
 
-The examples use the moving tag `@v0`, which follows each new release. To stay on one exact version and choose when to update, replace `@v0` with a full commit SHA.
+### Pinned releases
+
+`npx mainfast init` pins each Mainfast action to the full commit SHA of the release it ships
+with, like the third-party actions: a new release reaches your workflows only through a change in
+your repository. The examples above use the moving tag `@v0` instead, which follows every v0
+release; use it only if you want that. The release commits:
+
+<!-- pins:start -->
+| Action | v0.2.0 |
+| --- | --- |
+| `mainfast/intact` | `1a8569148a4efb31e7ce07d763e8291eb31a328c` |
+| `mainfast/migrations` | `433b1d8ed4499af005173833b9d3598d62e3b8ca` |
+| `mainfast/rollcall` | `6147ecb71e9e339d8e0b037a3525cabeaa2f9aca` |
+| `mainfast/owners` | `341f1f6bf9c1fee1b890bed9af24d2675e738bb6` |
+| `mainfast/evidence` | `2d229f5478e28b8c9a0a231d201a796c888af1de` |
+<!-- pins:end -->
+
+So a pinned line reads `uses: mainfast/intact@1a8569148a4efb31e7ce07d763e8291eb31a328c # v0.2.0`.
 
 ## Set up with one command
 

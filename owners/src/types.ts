@@ -34,6 +34,8 @@ export interface OwnerStatus {
   problems: string[];
   /** PRs reviewed in the dormancy window, when checked. */
   reviews?: number;
+  /** Users only, searched when `reviews` is 0: PRs they opened in the same window. */
+  authored?: number;
 }
 
 /** Whether org membership and team checks ran. */
@@ -43,7 +45,7 @@ export type OrgChecks =
   | 'refused' // an org-token was given but GitHub refused it
   | 'not-org' // user-owned repository: no org to check
   | 'offline' // no API at all (CLI lint)
-  | 'untrusted-pr'; // PR from a fork or an author without write access: public lookups only
+  | 'untrusted-pr'; // PR from a fork: public lookups only
 
 export interface DormancyInfo {
   /** Days; 0 = off (always off on pull requests). */

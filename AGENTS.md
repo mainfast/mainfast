@@ -11,7 +11,8 @@ own GitHub Actions. Nothing calls a paid service.
 1. Say what you will change before you change it. Preview first:
    `npx mainfast init --dry-run --json` (add `--checks intact,owners` to pick checks).
 2. After the user agrees: `npx mainfast init --json`. Never pass `--force` unless asked: it
-   replaces files that differ.
+   replaces files that differ. The workflows pin each Mainfast action to a release commit SHA;
+   keep it unless the user wants `@v0`, which follows every v0 release.
 3. `npx mainfast doctor --json` and report `missing` in plain words.
 4. Leave committing, pushing and branch protection to the user. `init` does none of them.
 

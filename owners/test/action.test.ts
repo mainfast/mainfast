@@ -78,7 +78,8 @@ async function runAction(o: { routes?: Record<string, MockRoute>; event?: object
   return { fetch, outputs: () => parseOutputs(readFileSync(out, 'utf8')), summary: () => readFileSync(summary, 'utf8'), stdout: () => writes.join('') };
 }
 
-const posts = (w: World) => w.fetch.calls.filter((c) => c.method === 'POST' || c.method === 'PATCH');
+const posts = (w: World) => w.fetch.calls.filter((c) => (c.method === 'POST' || c.method === 'PATCH') && !c.path.endsWith('/check-runs'));
+const checkRuns = (w: World) => w.fetch.calls.filter((c) => c.method === 'POST' && c.path.endsWith('/check-runs'));
 
 describe('action, pull_request', () => {
   it('reads CODEOWNERS and .mainfast.yml from the base through the API, comments, fails', async () => {
@@ -137,6 +138,32 @@ describe('action, pull_request', () => {
     expect(posts(own).map((c) => `${c.method} ${c.path}`)).toEqual([`PATCH ${R}/issues/comments/10`]);
   });
 
+  it('posts the "Mainfast Owners" check run on the PR head: failure on an error, success when clean', async () => {
+    const failing = await runAction({ routes: { [`POST ${R}/check-runs`]: { status: 201, body: { id: 4 } } } });
+    expect(checkRuns(failing)).toHaveLength(1);
+    expect(checkRuns(failing)[0]!.body).toMatchObject({ name: PRODUCT, head_sha: HEAD, status: 'completed', conclusion: 'failure' });
+    process.exitCode = undefined;
+    const clean = await runAction({
+      routes: { [`POST ${R}/check-runs`]: { status: 201, body: { id: 5 } }, [`GET ${R}/pulls/5/files`]: { body: [{ filename: 'web/a.ts', status: 'modified' }] } },
+    });
+    expect(checkRuns(clean)[0]!.body).toMatchObject({ name: PRODUCT, conclusion: 'success', output: { title: 'Every changed file has a code owner' } });
+    expect(process.exitCode).toBeUndefined();
+    const off = await runAction({ inputs: { 'check-run': 'false' } });
+    expect(checkRuns(off)).toEqual([]);
+  });
+
+  it('without checks: write the check run is skipped with a note and the job result stands', async () => {
+    const w = await runAction({ routes: { [`POST ${R}/check-runs`]: { status: 403, body: { message: 'Resource not accessible by integration' } } } });
+    expect(checkRuns(w)).toHaveLength(1);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('a same-repository PR by an author shown as CONTRIBUTOR (private org membership) gets the full checks', async () => {
+    const w = await runAction({ event: prEvent({ assoc: 'CONTRIBUTOR' }), inputs: { 'org-token': 'org' } });
+    expect(JSON.parse(w.outputs().report!).orgChecks).not.toBe('untrusted-pr');
+    expect(w.fetch.calls.some((c) => c.path.startsWith('/orgs/'))).toBe(true);
+  });
+
   it('a read-only token: warning annotation, the result still stands', async () => {
     const w = await runAction({ routes: { [`POST ${R}/issues/5/comments`]: { status: 403, body: { message: 'Resource not accessible by integration' } } } });
     expect(w.stdout()).toContain('could not comment on the PR (403)');
@@ -152,7 +179,7 @@ describe('action, scheduled audit', () => {
     const w = await audit({ routes: { [`GET ${R}/contents/.github/CODEOWNERS?ref=main`]: file('* @dave @acme/platform\n') } });
     const report = JSON.parse(w.outputs().report!);
     expect(report.mode).toBe('audit');
-    expect(report.dormancy).toMatchObject({ days: 180, searches: 1 });
+    expect(report.dormancy).toMatchObject({ days: 180, searches: 2 }); // reviews, then opened PRs for the owner with none
     expect(report.findings.map((f: { code: string }) => f.code)).toEqual(['github-error', 'dormant-owner']);
     expect(w.summary()).toContain('needs a token with Organization → Members: read');
     expect(w.fetch.calls.some((c) => c.path.startsWith('/orgs/'))).toBe(false);

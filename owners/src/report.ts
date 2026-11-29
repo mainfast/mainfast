@@ -84,7 +84,7 @@ export function toMarkdown(r: OwnersReport, o: MarkdownOptions = {}): string {
       );
     out.push('');
   }
-  const current = r.findings.filter((f) => f.scope === 'current' && !(r.mode === 'pr' && f.code === 'unowned-files'));
+  const current = r.findings.filter((f) => f.scope === 'current' && !(r.mode === 'pr' && (f.code === 'unowned-files' || f.code === 'owned-after-merge')));
   if (current.length) out.push(...table(current), '');
   if (r.proposed) {
     const proposed = r.findings.filter((f) => f.scope === 'proposed');
@@ -110,7 +110,7 @@ export function toText(r: OwnersReport): string {
   const out = [t(`${PRODUCT}: ${r.repository}${r.pr ? ` #${r.pr}` : ''} — ${headline(r)}`)];
   for (const f of r.findings) {
     out.push(t(`${f.severity.toUpperCase()} [${f.code}]${f.scope === 'proposed' ? ' (this PR)' : ''} ${f.message}${f.preexisting ? ' (already on the base branch)' : ''}`));
-    if (f.code === 'unowned-files' && f.paths) for (const p of f.paths.slice(0, MAX_PATHS)) out.push(`  ${t(p)}`);
+    if ((f.code === 'unowned-files' || f.code === 'owned-after-merge') && f.paths) for (const p of f.paths.slice(0, MAX_PATHS)) out.push(`  ${t(p)}`);
     if (f.hint) out.push(t(`  fix: ${f.hint}`));
   }
   for (const n of r.notes) out.push(t(`note: ${n}`));

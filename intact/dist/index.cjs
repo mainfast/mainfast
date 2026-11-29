@@ -9205,7 +9205,7 @@ async function postCheckRun(gh, repo, headSha, report, failed, notice) {
   const annotations = findings.map(annotationFor);
   const s = report.summary;
   const reportable = s.findings.error + s.findings.warning > 0;
-  const title = failed || reportable ? `${count(s.findings.error, "error")}, ${count(s.findings.warning, "warning")} in ${count(s.withFindings, "merge commit")}` : `${count(s.merges, "merge commit")} intact`;
+  const title = failed || reportable ? `${count(s.findings.error, "error")}, ${count(s.findings.warning, "warning")} in ${count(s.withFindings, "merge commit")}` : s.merges === 0 ? "No merge commits, nothing to check" : `${count(s.merges, "merge commit")} intact`;
   const summary = (formatMarkdown(report) + (notice ? `
 
 ${notice}
@@ -9292,7 +9292,7 @@ async function runAction() {
 ${enforcement}
 ` : ""));
   let posted = false;
-  if (useCheckRun !== "false" && token && repo && report.merges.length > 0) {
+  if (useCheckRun !== "false" && token && repo) {
     try {
       posted = await postCheckRun(gh, repo, target.headSha, report, failed, enforcement || void 0);
     } catch (e) {

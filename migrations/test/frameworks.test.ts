@@ -1,7 +1,11 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { DEFAULT_OUT_OF_ORDER, parseConfig } from '../src/config.js';
 import { analyze } from '../src/engine.js';
-import { toMarkdown } from '../src/report.js';
+import { toMarkdown, toText } from '../src/report.js';
+import { migrationName } from '../src/frameworks/typeorm.js';
+import { publish } from '../src/publish.js';
+import { GitHub } from '@mainfast/shared/github';
+import { mockFetch } from '@mainfast/shared/mockfetch';
 import { parseAlembic } from '../src/frameworks/alembic.js';
 import { compareFlyway, normaliseVersion } from '../src/frameworks/flyway.js';
 import { alembicRev, cleanup, djangoMig, drizzleJournal, race, snapshot, TempRepo } from './helpers.js';
@@ -280,6 +284,75 @@ describe('flyway', () => {
   });
 });
 
+describe('typeorm', () => {
+  const M = 'api/src/migrations';
+  const mig = (cls: string, opts: { name?: string } = {}) =>
+    `import { MigrationInterface, QueryRunner } from 'typeorm';\n\nexport class ${cls} implements MigrationInterface {\n${opts.name ? `  name = '${opts.name}';\n` : ''}  public async up(queryRunner: QueryRunner): Promise<void> {\n    await queryRunner.addColumn('users', new TableColumn({ name: 'email', type: 'text' }));\n  }\n\n  public async down(): Promise<void> {}\n}\n`;
+  const base = { [`${M}/1700000000000-Init.ts`]: mig('Init1700000000000'), 'api/ormconfig.js': 'module.exports = {}' };
+
+  it('finds the ledger by its MigrationInterface classes, not by file names alone', () => {
+    const r = race({ ...base, 'scripts/1700000000000-notes.ts': 'export const x = 1;' }, {}, { [`${M}/1700000000500-AddEmail.ts`]: mig('AddEmail1700000000500') });
+    const rep = analyze({ repo: r.dir, mainRef: 'main', headRef: 'feature' });
+    expect(rep.roots).toEqual([{ framework: 'typeorm', root: M, touched: true }]);
+    expect(rep.checked).toBe(true);
+    expect(rep.findings).toEqual([]);
+  });
+
+  it('warns when the branch migration is older than main\'s newest one', () => {
+    const r = race(base, { [`${M}/1700000002000-MainThing.ts`]: mig('MainThing1700000002000') }, { [`${M}/1700000001000-BranchThing.ts`]: mig('BranchThing1700000001000') });
+    const rep = analyze({ repo: r.dir, mainRef: 'main', headRef: 'feature' });
+    expect(codes(rep)).toEqual(['typeorm:out-of-order:warning']);
+    expect(rep.ok).toBe(true);
+    const ok = race(base, { [`${M}/1700000001000-MainThing.ts`]: mig('MainThing1700000001000') }, { [`${M}/1700000002000-BranchThing.ts`]: mig('BranchThing1700000002000') });
+    expect(analyze({ repo: ok.dir, mainRef: 'main', headRef: 'feature' }).findings).toEqual([]);
+  });
+
+  it('fails on two migrations with the same name, which TypeORM refuses to load', () => {
+    const r = race(base, { [`${M}/1700000001000-AddEmail.ts`]: mig('AddEmail1700000001000') }, { [`${M}/1700000001000-AddEmail2.ts`]: mig('AddEmail1700000001000') });
+    const rep = analyze({ repo: r.dir, mainRef: 'main', headRef: 'feature' });
+    expect(codes(rep)).toEqual(['typeorm:duplicate-name:error', 'typeorm:out-of-order:warning']);
+    expect(rep.ok).toBe(false);
+  });
+
+  it('warns on a shared timestamp and fails on a name without one', () => {
+    const r = race(base, { [`${M}/1700000001000-A.ts`]: mig('A1700000001000') }, { [`${M}/1700000001000-B.ts`]: mig('B1700000001000'), [`${M}/1700000003000-C.ts`]: mig('CMigration') });
+    expect(codes(analyze({ repo: r.dir, mainRef: 'main', headRef: 'feature' }))).toEqual([
+      'typeorm:duplicate-timestamp:warning',
+      'typeorm:name-without-timestamp:error',
+      'typeorm:out-of-order:warning',
+    ]);
+  });
+
+  it('takes the name from the class, or from a `name` property before up()', () => {
+    expect(migrationName(mig('AddEmail1700000000500'), 'x.ts')).toBe('AddEmail1700000000500');
+    expect(migrationName(mig('AddEmail', { name: 'AddEmail1700000000500' }), 'x.ts')).toBe('AddEmail1700000000500');
+  });
+});
+
+describe('no supported migrations', () => {
+  it('says plainly that nothing was checked, and names a tool it does not read', () => {
+    const r = race({ 'knexfile.js': 'module.exports = {}', 'migrations/20260101000000_init.js': 'exports.up = () => {}' }, { 'a.txt': 'a' }, { 'b.txt': 'b' });
+    const rep = analyze({ repo: r.dir, mainRef: 'main', headRef: 'feature' });
+    expect(rep.ok).toBe(true);
+    expect(rep.checked).toBe(false);
+    expect(rep.unsupported).toEqual(['knex (knexfile.js)']);
+    const text = toText(rep);
+    expect(text).toContain('nothing checked: no migrations found for a supported framework');
+    expect(text).toContain('found knex (knexfile.js), which Mainfast Migrations does not read yet');
+    expect(text.split('\n').at(-1)).toBe('ok (nothing checked)');
+    expect(toMarkdown(rep)).toContain('**Nothing was checked:**');
+  });
+
+  it('the commit status says nothing was checked instead of "consistent"', async () => {
+    const r = race({ 'a.txt': 'a' }, { 'a.txt': 'a2' }, { 'b.txt': 'b' });
+    const rep = analyze({ repo: r.dir, mainRef: 'main', headRef: 'feature' });
+    const fetch = mockFetch({}, { echoWrites: true });
+    const gh = new GitHub({ token: 't', userAgent: 'test', fetch });
+    await publish(rep, { gh, owner: 'acme', repo: 'app', pr: 1, currentLabels: [], label: 'stale', comment: false, status: true });
+    expect(fetch.calls.find((c) => c.path.includes('/statuses/'))!.body).toMatchObject({ state: 'success', description: 'No migrations found for a supported framework: nothing checked' });
+  });
+});
+
 describe('drizzle', () => {
   const D = 'packages/db/migrations';
   const base = {
@@ -380,7 +453,7 @@ describe('outOfOrder severity per framework', () => {
 
   it('defaults: Rails and Flyway warning, Prisma and Drizzle error', () => {
     expect(ordering()).toEqual({ prisma: 'error', rails: 'warning', flyway: 'warning', drizzle: 'error' });
-    expect(DEFAULT_OUT_OF_ORDER).toEqual({ alembic: 'error', django: 'error', prisma: 'error', rails: 'warning', flyway: 'warning', drizzle: 'error' });
+    expect(DEFAULT_OUT_OF_ORDER).toEqual({ alembic: 'error', django: 'error', prisma: 'error', rails: 'warning', flyway: 'warning', drizzle: 'error', typeorm: 'warning' });
   });
 
   it('one value applies to every framework', () => {

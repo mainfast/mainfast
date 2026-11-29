@@ -1,6 +1,6 @@
 import type { Tree } from './git.js';
 
-export const FRAMEWORKS = ['alembic', 'django', 'prisma', 'rails', 'flyway', 'drizzle'] as const;
+export const FRAMEWORKS = ['alembic', 'django', 'prisma', 'rails', 'flyway', 'drizzle', 'typeorm'] as const;
 export type FrameworkId = (typeof FRAMEWORKS)[number];
 
 export type Severity = 'error' | 'warning';

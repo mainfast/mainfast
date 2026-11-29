@@ -50,13 +50,15 @@ export const touchesCodeowners = (files: PrFile[]): boolean =>
  * PR: the changed files, CODEOWNERS from the base branch (what GitHub uses to request reviews),
  * and, only when the PR edits a CODEOWNERS file, the PR's version and its tree at the head commit.
  */
-const TRUSTED_ASSOCIATIONS = ['OWNER', 'MEMBER', 'COLLABORATOR'];
-
-/** Same-repository PR by an OWNER / MEMBER / COLLABORATOR: may see org-private owner checks. */
+/**
+ * Same-repository PR: may see org-private owner checks. Its head branch lives in this repository,
+ * so whoever pushed it has write access here. `author_association` is not used: the event
+ * payload says CONTRIBUTOR for a member whose org membership is private, even for an org admin.
+ */
 export function isTrustedPr(pr: { author_association?: string; head?: { repo?: { full_name?: string } | null }; base?: { repo?: { full_name?: string } | null } } | undefined): boolean {
   const head = pr?.head?.repo?.full_name;
   const base = pr?.base?.repo?.full_name;
-  return Boolean(head && base && head.toLowerCase() === base.toLowerCase() && TRUSTED_ASSOCIATIONS.includes(String(pr?.author_association ?? '')));
+  return Boolean(head && base && head.toLowerCase() === base.toLowerCase());
 }
 
 export async function loadPr(api: OwnersApi, pr: { number: number; baseRef: string; headSha: string; trusted: boolean }): Promise<Loaded> {

@@ -13,7 +13,7 @@ Part of the [Mainfast suite](../README.md). Free for everyone, with no key, unde
 Add this as `.github/workflows/mainfast-owners.yml`. No checkout step is needed:
 
 ```yaml
-name: Code owners
+name: Mainfast Owners
 on:
   pull_request:
   schedule: [{ cron: "23 6 * * 1" }]   # weekly audit
@@ -21,6 +21,7 @@ on:
 permissions:
   contents: read
   pull-requests: write
+  checks: write
 jobs:
   owners:
     runs-on: ubuntu-latest
@@ -43,7 +44,7 @@ everything else still runs. Full examples and every input: [GitHub Action](#gith
 | PR edits CODEOWNERS | the PR's version is **checked separately** (in its own section): syntax GitHub ignores, unknown owners, patterns matching nothing, shadowed lines, GitHub's own errors at the head commit | — |
 | Dormant owners | **never** (to save the search API rate limit) | **on**, 180 days by default (`owners.dormantDays`, `0` off) |
 | `.mainfast.yml` | from the base branch | from the default branch |
-| Output | job summary, annotations, one sticky PR comment | job summary, annotations, outputs; fails at `fail-on` |
+| Output | job summary, annotations, one sticky PR comment, a `Mainfast Owners` check run (with `checks: write`) | job summary, annotations, outputs; fails at `fail-on` |
 
 Everything is read **through the API at those refs, never from a checkout**, so
 no `actions/checkout` step is needed and a PR cannot loosen its own check: a
@@ -52,8 +53,10 @@ PR's own `.mainfast.yml` or CODEOWNERS never decides its result.
 **Judged with the base.** A PR that adds `tools/` and a CODEOWNERS line for it
 still shows `tools/` as unowned: until the line is merged GitHub requests no
 review for it. The comment marks such paths "this PR's CODEOWNERS owns it once
-merged" and leaves them out of the suggested lines. Exception: a PR that adds
-the *first* CODEOWNERS file gets a warning, not an error. In the PR's own
+merged" and leaves them out of the suggested lines. Such paths are a warning,
+not an error, so a PR that adds a file together with its CODEOWNERS line passes;
+paths the PR's CODEOWNERS does not cover either stay an error. Likewise, a PR
+that adds the *first* CODEOWNERS file gets a warning, not an error. In the PR's own
 section, a problem already present on the base branch (same line, or same
 owner) is shown as "already on the base branch" and is never an error, so a PR
 that fixes one line is not blocked by an old one.
@@ -74,6 +77,7 @@ Every finding in the comment and summary carries its fix.
 | Code | Severity | Meaning | Fix |
 |---|---|---|---|
 | `unowned-files` | error on PRs (with `requireOwners`), warning in audits | Files whose deciding line has no owner, or only owners that cannot review. The audit groups them by directory. | Add a CODEOWNERS line for the paths (the comment suggests them), or list them under `owners.ignore`. |
+| `owned-after-merge` | warning | PR only: changed files the base CODEOWNERS does not cover but this PR's own CODEOWNERS does, once merged. | Nothing to do; GitHub requests no code owner review for them on this PR. |
 | `unknown-user` | error | `@user` does not exist (deleted or renamed). | Put the current login or a team in its place. |
 | `owner-left-org` | error | Not in the org any more and no write access (needs `org-token`; without it this shows as `owner-no-write`). | Remove the owner or replace them with a current member or team. |
 | `owner-no-write` | error | Has read/triage access or none; code owners need write. | Give write access (directly or via a team), or replace them. |
@@ -87,7 +91,7 @@ Every finding in the comment and summary carries its fix.
 | `no-codeowners` | error on PRs, else warning | No `.github/CODEOWNERS`, `CODEOWNERS` or `docs/CODEOWNERS`; on a PR also "this PR removes it". | Add `.github/CODEOWNERS` with a catch-all such as `* @org/maintainers`. |
 | `pattern-matches-nothing` | warning | Line matches no tracked file (moved or deleted). | Update the pattern or delete the line. |
 | `shadowed-rule` | warning | Line never decides a file: later lines claim everything it matches (last match wins). | Move the broad line above the specific ones, or delete it. |
-| `dormant-owner` / `dormant-team` | warning, audit only | No PR review in this repo in `dormantDays` (default 180). Teams with `expandTeams` and `org-token`. | Confirm they still own the code, or hand it to an active owner. |
+| `dormant-owner` / `dormant-team` | warning, audit only | No PR reviewed or opened in this repo in `dormantDays` (default 180); for a team, no review by a member. Teams with `expandTeams` and `org-token`. | Confirm they still own the code, or hand it to an active owner. |
 | `email-owner` | warning | Email owners cannot be verified through the API. | Use the @login. |
 
 Patterns follow GitHub's rules: gitignore-style, the last matching line wins, a
@@ -108,7 +112,8 @@ Because Owners never fetches or runs PR code, `pull_request_target` is safe too
 head to such a job.
 
 Inputs: `mode` (auto/pr/audit), `token`, `org-token`, `config` (workspace file
-instead of the API), `ref` (audit), `comment`, `comment-author`, `dormant-days`
+instead of the API), `ref` (audit), `comment`, `comment-author`, `check-run`
+(`auto` posts a `Mainfast Owners` check run on each PR, `false` none), `dormant-days`
 (audit), `fail-on`. Outputs: `ok`, `unowned` (one path per line),
 `report` (JSON).
 
@@ -118,6 +123,7 @@ instead of the API), `ref` (audit), `comment`, `comment-author`, `dormant-days`
 |---|---|---|
 | `contents: read` | CODEOWNERS and `.mainfast.yml` at the base/default branch and the PR head, git tree, GitHub's CODEOWNERS errors | the run stops (nothing to judge) |
 | `pull-requests: write` | the PR's changed files (read) and the one sticky comment | read only: no comment, a warning annotation, the result stands; none: PR mode stops |
+| `checks: write` | the `Mainfast Owners` check run on each PR, the name to require in branch protection | no check run, a log line; the job (`owners`) still passes or fails, so require the job instead |
 | *(metadata: read, always granted)* | `GET /users/{u}`, collaborator permission | — |
 | search (any token) | dormancy, audit only, at most `maxSearches` requests | — |
 | **`org-token`** with Organization → Members: read | org membership (`owner-left-org`), team existence and access, team-member dormancy | skipped with **one note** ("needs a token with Organization → Members: read"); teams count as valid, users are still checked for existence and write access |
