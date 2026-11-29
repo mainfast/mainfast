@@ -135,4 +135,5 @@ jobs:
           name: package
           path: pack
       - name: Publish
-        run: npm publish "pack/mainfast-$VERSION.tgz" --provenance --access public --ignore-scripts
+        # "./": npm reads a bare "dir/file.tgz" as GitHub shorthand (github.com/dir/file.tgz).
+        run: npm publish "./pack/mainfast-$VERSION.tgz" --provenance --access public --ignore-scripts
