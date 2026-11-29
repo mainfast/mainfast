@@ -5,6 +5,7 @@
 // links); table cells use mdCell; our detail strings put untrusted parts in `backticks`.
 import { mdCell, mdCode, mdText, oneLine, plainText, safeUrl } from '@mainfast/shared/markdown';
 import { DOCS_URL, PRODUCT } from './brand.js';
+import { tooManyFilesMessage } from './audit.js';
 import type { Finding, OwnersReport } from './types.js';
 
 const plural = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? "" : "s"}`;
@@ -38,7 +39,9 @@ export function headline(r: OwnersReport): string {
   const current = r.findings.filter((f) => f.scope === 'current');
   const proposed = r.findings.filter((f) => f.scope === 'proposed');
   if (r.mode === 'pr') {
-    const files = r.unowned.length ? `${r.unowned.length} of ${plural(r.checkedFiles, "changed file")} ${r.unowned.length === 1 ? "has" : "have"} no code owner` : 'every changed file has a code owner';
+    const files = r.filesNotChecked
+      ? tooManyFilesMessage(r.filesNotChecked, r.dialect)
+      : r.unowned.length ? `${r.unowned.length} of ${plural(r.checkedFiles, "changed file")} ${r.unowned.length === 1 ? "has" : "have"} no code owner` : 'every changed file has a code owner';
     const pe = errors(proposed);
     const pw = proposed.length - pe;
     const pr = r.dialect === 'gitlab' ? 'MR' : 'PR';

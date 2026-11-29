@@ -36,7 +36,7 @@ export async function run(): Promise<void> {
   if (!['auto', 'pr', 'audit'].includes(mode)) throw new Error(`input mode: expected auto, pr or audit, got "${mode}"`);
   if (mode === 'auto') mode = ctx.eventName.startsWith('pull_request') ? 'pr' : 'audit';
   const pull = ctx.event.pull_request as
-    | { number?: number; author_association?: string; base?: { ref?: string; sha?: string; repo?: { full_name?: string } }; head?: { sha?: string; repo?: { full_name?: string } } }
+    | { number?: number; author_association?: string; changed_files?: number; base?: { ref?: string; sha?: string; repo?: { full_name?: string } }; head?: { sha?: string; repo?: { full_name?: string } } }
     | undefined;
   if (mode === 'pr' && !pull?.number) throw new Error('pr mode needs a pull_request or pull_request_target event');
 
@@ -53,7 +53,7 @@ export async function run(): Promise<void> {
   const api = new OwnersApi(gh, owner, repo, { org, ownerType: ctx.event.repository?.owner?.type, maxSearches: cfg.maxSearches });
   const loaded =
     mode === 'pr'
-      ? await loadPr(api, { number: pull!.number!, baseRef, headSha: pull!.head?.sha ?? `refs/pull/${pull!.number}/head`, trusted: isTrustedPr(pull) })
+      ? await loadPr(api, { number: pull!.number!, baseRef, headSha: pull!.head?.sha ?? `refs/pull/${pull!.number}/head`, trusted: isTrustedPr(pull), changedFiles: typeof pull!.changed_files === 'number' ? pull!.changed_files : undefined })
       : await loadAudit(api, baseRef);
   const report = await auditOwners({ repository: `${owner}/${repo}`, ...loaded, api, config: cfg });
 

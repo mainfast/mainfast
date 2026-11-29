@@ -68,3 +68,38 @@ describe("pins shown in the docs and examples", () => {
       expect(readFileSync(join(ROOT, rel), "utf8")).toContain(`uses: mainfast/${slug}@${pins.actions[slug]} # v${pins.version}`);
   });
 });
+
+// Evidence and Owners show the pinned form in their READMEs and examples (and `init` copies the
+// examples). They must name the same release commits as pins.json: after a release bumps it, run
+// `UPDATE_PINS=1 npx vitest run --root . test/pins.test.ts` to rewrite them.
+describe("README and example pins (evidence, owners)", () => {
+  const files = [
+    "evidence/README.md",
+    "evidence/examples/workflows/evidence.yml",
+    "owners/README.md",
+    "owners/examples/owners.yml",
+    "owners/examples/owners-app-token.yml",
+  ];
+  const ref = /(mainfast\/(evidence|owners))@([0-9a-f]{40}) # v(\d+\.\d+\.\d+)/g;
+  const pinnedLine = /(Pinned to the v)(\d+\.\d+\.\d+)( release commit)/g;
+
+  if (process.env.UPDATE_PINS)
+    for (const f of files) {
+      const p = join(ROOT, f);
+      const text = readFileSync(p, "utf8")
+        .replace(ref, (_all, action: string, slug: string) => `${action}@${pins.actions[slug]} # v${pins.version}`)
+        .replace(pinnedLine, (_all, a: string, _v: string, b: string) => `${a}${pins.version}${b}`);
+      writeFileSync(p, text);
+    }
+
+  for (const f of files)
+    it(`${f} pins mainfast actions to pins.json (v${pins.version})`, () => {
+      const text = readFileSync(join(ROOT, f), "utf8");
+      const refs = [...text.matchAll(ref)];
+      expect(refs.length, `${f} shows no pinned mainfast action`).toBeGreaterThan(0);
+      for (const [, , slug, sha, version] of refs) expect([slug, sha, version], `run UPDATE_PINS=1 (see above)`).toEqual([slug, pins.actions[slug!], pins.version]);
+      for (const [, , version] of text.matchAll(pinnedLine)) expect(version).toBe(pins.version);
+      // `@v0` only as the opt-in alternative, never in a `uses:` line
+      expect(text).not.toMatch(/^\s*(- )?uses: mainfast\/(evidence|owners)@v\d/m);
+    });
+});

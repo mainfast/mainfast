@@ -44,7 +44,16 @@ export interface OwnersInput {
    * otherwise list arbitrary @users / @org/teams in CODEOWNERS and read private org membership,
    * secret-team existence or repository access back from it.
    */
-  pr?: { number: number; files: PrFile[]; proposed?: ProposedInput; trusted?: boolean };
+  pr?: {
+    number: number;
+    files: PrFile[];
+    proposed?: ProposedInput;
+    trusted?: boolean;
+    /** The file list is incomplete: GitHub offered more pages, or `total` (changed_files) is larger. */
+    truncated?: boolean;
+    /** `changed_files` from the PR record, when known. */
+    total?: number;
+  };
   api?: OwnersApi;
   config?: OwnersConfig;
   now?: Date;
@@ -67,8 +76,16 @@ export interface OwnerVerifier {
   note?(): string | undefined;
 }
 
+/** "PR changes more than N files; Owners cannot check all of them". */
+export function tooManyFilesMessage(t: { listed: number; total?: number }, dialect: Dialect = 'github'): string {
+  const pr = dialect === 'gitlab' ? 'MR' : 'PR';
+  const n = t.total !== undefined ? `${t.total.toLocaleString('en-US')} files (${HOST_NAME[dialect]} listed ${t.listed.toLocaleString('en-US')})` : `more than ${t.listed.toLocaleString('en-US')} files`;
+  return `${pr} changes ${n}; Owners cannot check all of them`;
+}
+
 /** One-line fix per finding code (README lists the same). */
 export const FIXES: Record<string, string> = {
+  'too-many-files': 'Split the PR so it changes fewer files than GitHub lists (3,000), or have a code owner review it by hand.',
   'unowned-files': 'Add a CODEOWNERS line for these paths (see the suggested lines), or list them under `owners.ignore`.',
   'owned-after-merge': 'Nothing to do: the CODEOWNERS line in this PR covers these paths once merged. Until then GitHub requests no code owner review for them.',
   'unknown-user': 'The account was deleted or renamed: put the current login or a team in its place.',
@@ -425,6 +442,19 @@ export async function auditOwners(input: OwnersInput): Promise<OwnersReport> {
   const effective = (o: Owner) => (checker ? checker.effective(o) : hostChecker ? hostChecker.effective(o) : true);
   const teams = dialect === 'bitbucket' ? teamsYamlNames(input.teamsYaml) : undefined;
 
+  // Fail closed: files past what GitHub listed were not checked, so "every changed file has an
+  // owner" cannot be said. One error, whatever the listed files show.
+  const prIn = input.pr;
+  if (prIn && (prIn.truncated || (prIn.total !== undefined && prIn.total > prIn.files.length))) {
+    const listed = prIn.files.length;
+    report.filesNotChecked = { listed, total: prIn.total !== undefined && prIn.total > listed ? prIn.total : undefined };
+    findings.push({
+      code: 'too-many-files',
+      severity: 'error',
+      scope: 'current',
+      message: tooManyFilesMessage(report.filesNotChecked, dialect),
+    });
+  }
   const targetFiles = input.pr ? input.pr.files.map((f) => f.filename) : input.files.filter((f) => !locations.includes(f));
   const needOwners = targetFiles.filter((f) => !matchesAny(f, cfg.ignore));
   report.checkedFiles = needOwners.length;

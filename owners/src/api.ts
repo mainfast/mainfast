@@ -34,12 +34,17 @@ export interface CodeownersFile {
   size?: number;
 }
 
+/** GitHub lists at most this many files of a pull request. */
+export const MAX_PR_FILES = 3000;
+
 export interface PullInfo {
   number: number;
   title?: string;
   author_association?: string;
   base: { ref: string; sha: string; repo?: { full_name?: string } | null };
   head: { sha: string; repo?: { full_name?: string } | null };
+  /** How many files the PR changes (the files list stops at 3,000). */
+  changed_files?: number;
 }
 
 export interface OwnersApiOptions {
@@ -279,9 +284,15 @@ export class OwnersApi {
     return this.memo(`pull:${n}`, () => this.gh.get<PullInfo>(`${this.base}/pulls/${n}`));
   }
 
-  /** GET /repos/{o}/{r}/pulls/{n}/files (paginated, capped by GitHub at 3000 files). */
-  prFiles(n: number): Promise<PrFile[]> {
-    return this.memo(`files:${n}`, () => this.gh.paginate<PrFile>(`${this.base}/pulls/${n}/files?per_page=100`));
+  /**
+   * GET /repos/{o}/{r}/pulls/{n}/files, every page up to GitHub's maximum (3,000 files, 30 pages of
+   * 100). `truncated`: GitHub offered more pages, or the list is at the 3,000-file maximum.
+   */
+  prFiles(n: number): Promise<{ files: PrFile[]; truncated: boolean }> {
+    return this.memo(`files:${n}`, async () => {
+      const { items, more } = await this.gh.paginatePages<PrFile>(`${this.base}/pulls/${n}/files?per_page=100`, { maxPages: Math.ceil(MAX_PR_FILES / 100) });
+      return { files: items, truncated: more || items.length >= MAX_PR_FILES };
+    });
   }
 
   /** GET /repos/{o}/{r}/git/trees/{ref}?recursive=1 -> blob paths. */

@@ -75,6 +75,8 @@ export interface OwnersReport {
   /** PR mode: unowned paths that the PR's own CODEOWNERS would own once merged. */
   ownedAfterMerge: string[];
   checkedFiles: number;
+  /** PR mode: the changed-file list is incomplete (GitHub lists at most 3,000), so not every file was checked. */
+  filesNotChecked?: { listed: number; total?: number };
   owners: OwnerStatus[];
   orgChecks: OrgChecks;
   dormancy: DormancyInfo;

@@ -7461,15 +7461,23 @@ var GitHub = class {
    * responses such as `{ total_count, check_runs: [...] }`.
    */
   async paginate(path, key2) {
+    return (await this.paginatePages(path, { key: key2 })).items;
+  }
+  /**
+   * `paginate` with its own page cap, saying whether the list went on past it (`more`: GitHub
+   * still offered a next page). For lists that must not be judged on a silent prefix.
+   */
+  async paginatePages(path, opts = {}) {
     const out = [];
+    const max = opts.maxPages ?? this.maxPages;
     let next = path;
-    for (let page = 0; next && page < this.maxPages; page++) {
+    for (let page = 0; next && page < max; page++) {
       const res = await this.request("GET", next);
-      const items = key2 ? res.data[key2] : res.data;
+      const items = opts.key ? res.data[opts.key] : res.data;
       if (Array.isArray(items)) out.push(...items);
       next = parseNextLink(res.headers.get("link"));
     }
-    return out;
+    return { items: out, more: next !== void 0 };
   }
   /**
    * A text file from the contents API at `ref` (default branch when omitted), or undefined
@@ -7526,6 +7534,54 @@ var LOCATIONS = {
 var CODEOWNERS_LOCATIONS = LOCATIONS.github;
 var MAX_CODEOWNERS_BYTES = 3 * 1024 * 1024;
 var escapeRe = (s) => s.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+var PatternError = class extends Error {
+};
+var tokRe = (k) => k.t === "lit" ? escapeRe(k.c) : k.t === "star" ? "[^/]*" : k.t === "q" ? "[^/]" : k.t === "cls" ? k.re.source.slice(1, -1) : k.t === "any" ? ".*" : k.t === "dirs" ? "(?:.*/)?" : "(?:/.*)?";
+function linearMatcher(toks, source) {
+  return {
+    source,
+    test(s) {
+      const n = s.length;
+      let next = new Uint8Array(n + 2);
+      next[n] = 1;
+      for (let t = toks.length - 1; t >= 0; t--) {
+        const k = toks[t];
+        const cur = new Uint8Array(n + 2);
+        if (k.t === "star" || k.t === "any") {
+          for (let i = n; i >= 0; i--) cur[i] = next[i] || i < n && (k.t === "any" || s[i] !== "/") && cur[i + 1] ? 1 : 0;
+        } else if (k.t === "dirs") {
+          let slashAhead = 0;
+          for (let i = n; i >= 0; i--) {
+            if (i < n && s[i] === "/" && next[i + 1]) slashAhead = 1;
+            cur[i] = next[i] || slashAhead ? 1 : 0;
+          }
+        } else if (k.t === "tail") {
+          for (let i = n; i >= 0; i--) cur[i] = i === n || s[i] === "/" ? 1 : 0;
+        } else {
+          for (let i = 0; i < n; i++) {
+            const c = s[i];
+            const ok = k.t === "lit" ? c === k.c : k.t === "q" ? c !== "/" : k.re.test(c);
+            cur[i] = ok && next[i + 1] ? 1 : 0;
+          }
+        }
+        next = cur;
+      }
+      return next[0] === 1;
+    }
+  };
+}
+function charClass(body) {
+  const negate = body.startsWith("!");
+  const inner = negate ? body.slice(1) : body;
+  for (let i = 0; i + 2 < inner.length; i++) {
+    if (inner[i + 1] === "-" && inner[i] > inner[i + 2]) throw new PatternError(`\`[${body}]\`: the range \`${inner[i]}-${inner[i + 2]}\` is out of order`);
+  }
+  try {
+    return new RegExp(`^[${negate ? "^" : ""}${inner.replace(/[\\\]]/g, "\\$&")}]$`);
+  } catch {
+    throw new PatternError(`\`[${body}]\` is not a valid character class`);
+  }
+}
 function patternToRegExp(pattern, dialect = "github") {
   let p = pattern;
   const trailingSlash = p.endsWith("/");
@@ -7535,30 +7591,33 @@ function patternToRegExp(pattern, dialect = "github") {
   const oneLevel = dialect === "gitlab" && /(^|\/)\*\*$/.test(p);
   if (oneLevel) p = p.slice(0, -2) + "*";
   const directOnly = /(^|\/)\*$/.test(p) && !p.endsWith("**");
-  let re = "";
+  const toks = anchored ? [] : [{ t: "dirs" }];
   for (let i = 0; i < p.length; i++) {
     const c = p[i];
     if (c === "*" && p[i + 1] === "*") {
       if (p[i + 2] === "/") {
-        re += "(?:.*/)?";
+        toks.push({ t: "dirs" });
         i += 2;
       } else {
-        re += ".*";
+        toks.push({ t: "any" });
         i += 1;
       }
-    } else if (c === "*") re += "[^/]*";
-    else if (c === "?") re += "[^/]";
+    } else if (c === "*") toks.push({ t: "star" });
+    else if (c === "?") toks.push({ t: "q" });
     else if (c === "[" && dialect === "gitlab" && p.indexOf("]", i + 2) > i) {
       const end = p.indexOf("]", i + 2);
-      const body = p.slice(i + 1, end);
-      re += `[${body.startsWith("!") ? "^" + body.slice(1).replace(/[\\\]]/g, "\\$&") : body.replace(/[\\\]]/g, "\\$&")}]`;
+      toks.push({ t: "cls", re: charClass(p.slice(i + 1, end)) });
       i = end;
-    } else if (c === "\\" && p[i + 1] && dialect !== "bitbucket") re += escapeRe(p[++i]);
-    else re += escapeRe(c);
+    } else if (c === "\\" && p[i + 1] && dialect !== "bitbucket") toks.push({ t: "lit", c: p[++i] });
+    else toks.push({ t: "lit", c });
   }
-  const prefix = anchored ? "^" : "^(?:.*/)?";
-  const suffix = directOnly ? "" : trailingSlash ? "/.*" : "(?:/.*)?";
-  return new RegExp(`${prefix}${re}${suffix}$`);
+  if (!directOnly) {
+    if (trailingSlash) toks.push({ t: "lit", c: "/" }, { t: "any" });
+    else toks.push({ t: "tail" });
+  }
+  const source = `^${toks.map(tokRe).join("")}$`;
+  const unbounded = toks.filter((k) => k.t === "any" || k.t === "dirs").length;
+  return unbounded >= 2 ? linearMatcher(toks, source) : new RegExp(source);
 }
 var GITLAB_ROLES = /* @__PURE__ */ new Set(["developer", "developers", "maintainer", "maintainers", "owner", "owners"]);
 var BB_STRATEGY = /:(all|random(\(\d+\))?|least_busy(\(\d+\))?)$/;
@@ -7689,7 +7748,15 @@ function parseCodeowners(text, path, dialect = "github") {
         return;
       }
     }
-    rules.push({ line, source: source.trim(), pattern, owners: exclude ? [] : owners, regex: patternToRegExp(pattern, dialect), section: dialect === "gitlab" ? section : void 0, exclude: exclude || void 0 });
+    let regex;
+    try {
+      regex = patternToRegExp(pattern, dialect);
+    } catch (e) {
+      if (!(e instanceof PatternError)) throw e;
+      problems.push({ line, source, message: `${e.message}; the pattern matches nothing and ${host} ignores this line` });
+      return;
+    }
+    rules.push({ line, source: source.trim(), pattern, owners: exclude ? [] : owners, regex, section: dialect === "gitlab" ? section : void 0, exclude: exclude || void 0 });
   });
   return { path: file, dialect, rules, problems, sections };
 }
@@ -7730,6 +7797,7 @@ function teamsYamlNames(text) {
 }
 
 // src/api.ts
+var MAX_PR_FILES = 3e3;
 var MAX_WAIT_MS = 65e3;
 var ROLES = ["admin", "maintain", "write", "triage", "read"];
 var enc2 = encodeURIComponent;
@@ -7933,9 +8001,15 @@ var OwnersApi = class {
   pull(n) {
     return this.memo(`pull:${n}`, () => this.gh.get(`${this.base}/pulls/${n}`));
   }
-  /** GET /repos/{o}/{r}/pulls/{n}/files (paginated, capped by GitHub at 3000 files). */
+  /**
+   * GET /repos/{o}/{r}/pulls/{n}/files, every page up to GitHub's maximum (3,000 files, 30 pages of
+   * 100). `truncated`: GitHub offered more pages, or the list is at the 3,000-file maximum.
+   */
   prFiles(n) {
-    return this.memo(`files:${n}`, () => this.gh.paginate(`${this.base}/pulls/${n}/files?per_page=100`));
+    return this.memo(`files:${n}`, async () => {
+      const { items, more } = await this.gh.paginatePages(`${this.base}/pulls/${n}/files?per_page=100`, { maxPages: Math.ceil(MAX_PR_FILES / 100) });
+      return { files: items, truncated: more || items.length >= MAX_PR_FILES };
+    });
   }
   /** GET /repos/{o}/{r}/git/trees/{ref}?recursive=1 -> blob paths. */
   treePaths(ref) {
@@ -8339,7 +8413,13 @@ function matchesAny(path, globs) {
 
 // src/audit.ts
 var plural = (n, noun) => `${n} ${noun}${n === 1 ? "" : "s"}`;
+function tooManyFilesMessage(t, dialect = "github") {
+  const pr = dialect === "gitlab" ? "MR" : "PR";
+  const n = t.total !== void 0 ? `${t.total.toLocaleString("en-US")} files (${HOST_NAME[dialect]} listed ${t.listed.toLocaleString("en-US")})` : `more than ${t.listed.toLocaleString("en-US")} files`;
+  return `${pr} changes ${n}; Owners cannot check all of them`;
+}
 var FIXES = {
+  "too-many-files": "Split the PR so it changes fewer files than GitHub lists (3,000), or have a code owner review it by hand.",
   "unowned-files": "Add a CODEOWNERS line for these paths (see the suggested lines), or list them under `owners.ignore`.",
   "owned-after-merge": "Nothing to do: the CODEOWNERS line in this PR covers these paths once merged. Until then GitHub requests no code owner review for them.",
   "unknown-user": "The account was deleted or renamed: put the current login or a team in its place.",
@@ -8662,6 +8742,17 @@ async function auditOwners(input) {
   const hostChecker = !api && input.verify ? new VerifierChecker(input.verify, skip, untrusted) : void 0;
   const effective = (o) => checker ? checker.effective(o) : hostChecker ? hostChecker.effective(o) : true;
   const teams = dialect === "bitbucket" ? teamsYamlNames(input.teamsYaml) : void 0;
+  const prIn = input.pr;
+  if (prIn && (prIn.truncated || prIn.total !== void 0 && prIn.total > prIn.files.length)) {
+    const listed = prIn.files.length;
+    report.filesNotChecked = { listed, total: prIn.total !== void 0 && prIn.total > listed ? prIn.total : void 0 };
+    findings.push({
+      code: "too-many-files",
+      severity: "error",
+      scope: "current",
+      message: tooManyFilesMessage(report.filesNotChecked, dialect)
+    });
+  }
   const targetFiles = input.pr ? input.pr.files.map((f) => f.filename) : input.files.filter((f) => !locations.includes(f));
   const needOwners = targetFiles.filter((f) => !matchesAny(f, cfg.ignore));
   report.checkedFiles = needOwners.length;
@@ -8839,16 +8930,15 @@ function isTrustedPr(pr) {
   return Boolean(head && base && head.toLowerCase() === base.toLowerCase());
 }
 async function loadPr(api, pr) {
-  const files = await api.prFiles(pr.number);
+  const { files, truncated } = await api.prFiles(pr.number);
   const codeowners = await codeownersAt(api, pr.baseRef);
   const notes = [];
-  if (files.length >= 3e3) notes.push("GitHub lists at most 3000 changed files per PR; files beyond that were not checked.");
   let proposed;
   if (touchesCodeowners(files)) {
     const tree = await api.treePaths(pr.headSha);
     proposed = { ref: pr.headSha, codeowners: await codeownersAt(api, pr.headSha), files: tree.paths, truncated: tree.truncated };
   }
-  return { ref: pr.baseRef, files: [], codeowners, pr: { number: pr.number, files, proposed, trusted: pr.trusted }, notes };
+  return { ref: pr.baseRef, files: [], codeowners, pr: { number: pr.number, files, proposed, trusted: pr.trusted, truncated, total: pr.changedFiles }, notes };
 }
 async function loadConfigFromRepo(gh, owner, repo, ref) {
   let file = CONFIG_FILE;
@@ -8938,7 +9028,7 @@ function headline(r) {
   const current = r.findings.filter((f) => f.scope === "current");
   const proposed = r.findings.filter((f) => f.scope === "proposed");
   if (r.mode === "pr") {
-    const files = r.unowned.length ? `${r.unowned.length} of ${plural2(r.checkedFiles, "changed file")} ${r.unowned.length === 1 ? "has" : "have"} no code owner` : "every changed file has a code owner";
+    const files = r.filesNotChecked ? tooManyFilesMessage(r.filesNotChecked, r.dialect) : r.unowned.length ? `${r.unowned.length} of ${plural2(r.checkedFiles, "changed file")} ${r.unowned.length === 1 ? "has" : "have"} no code owner` : "every changed file has a code owner";
     const pe = errors(proposed);
     const pw = proposed.length - pe;
     const pr = r.dialect === "gitlab" ? "MR" : "PR";
@@ -9129,7 +9219,7 @@ async function run() {
   const failOn = level("fail-on", getInput("fail-on") || cfg.failOn);
   console.log(`${PRODUCT}: ${mode} mode on ${owner}/${repo} ${mode === "pr" ? `#${pull.number} (base ${baseRef})` : baseRef}; config: ${source}`);
   const api = new OwnersApi(gh, owner, repo, { org, ownerType: ctx.event.repository?.owner?.type, maxSearches: cfg.maxSearches });
-  const loaded = mode === "pr" ? await loadPr(api, { number: pull.number, baseRef, headSha: pull.head?.sha ?? `refs/pull/${pull.number}/head`, trusted: isTrustedPr(pull) }) : await loadAudit(api, baseRef);
+  const loaded = mode === "pr" ? await loadPr(api, { number: pull.number, baseRef, headSha: pull.head?.sha ?? `refs/pull/${pull.number}/head`, trusted: isTrustedPr(pull), changedFiles: typeof pull.changed_files === "number" ? pull.changed_files : void 0 }) : await loadAudit(api, baseRef);
   const report = await auditOwners({ repository: `${owner}/${repo}`, ...loaded, api, config: cfg });
   const md = toMarkdown(report, { runUrl: ctx.runUrl });
   appendSummary(md);
