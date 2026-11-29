@@ -1,6 +1,11 @@
 # A variant of owners.yml: use one or the other, as .github/workflows/mainfast-owners.yml.
-# Here the org-token comes from a GitHub App (Organization > Members: read, Repository >
+# Here the audit's org-token comes from a GitHub App (Organization > Members: read, Repository >
 # Metadata: read) instead of a personal token, so it does not expire with a person's account.
+#
+# The App's key is used only by the audit job, on the default branch, from the
+# `mainfast-owners-audit` environment (limit its deployment branches to the default branch and
+# store the client id and key there). The pr job runs the workflow file from the PR's branch, so
+# it gets GITHUB_TOKEN only: on PRs, org membership and team checks are skipped with one note.
 name: Mainfast Owners (app token)
 on:
   pull_request:
@@ -8,14 +13,26 @@ on:
     - cron: "23 6 * * 1"
   workflow_dispatch:
 
-permissions:
-  contents: read
-  pull-requests: write
-  checks: write
+permissions: {}
 
 jobs:
-  owners:
+  pr:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+      checks: write
+    steps:
+      # Pinned to the v0.4.1 release commit. To follow every v0 release instead, use mainfast/owners@v0.
+      - uses: mainfast/owners@8a183f0d65f499a367b00751d5c987a6d9b79b20 # v0.4.1
+
+  audit:
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    environment: mainfast-owners-audit # deployment branches: the default branch only
+    permissions:
+      contents: read
     steps:
       - id: app
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
@@ -23,6 +40,7 @@ jobs:
           client-id: ${{ vars.OWNERS_APP_CLIENT_ID }}
           private-key: ${{ secrets.OWNERS_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
-      - uses: mainfast/owners@v0
+      # Pinned to the v0.4.1 release commit. To follow every v0 release instead, use mainfast/owners@v0.
+      - uses: mainfast/owners@8a183f0d65f499a367b00751d5c987a6d9b79b20 # v0.4.1
         with:
           org-token: ${{ steps.app.outputs.token }}

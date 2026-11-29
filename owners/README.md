@@ -16,8 +16,6 @@ Add this as `.github/workflows/mainfast-owners.yml`. No checkout step is needed:
 name: Mainfast Owners
 on:
   pull_request:
-  schedule: [{ cron: "23 6 * * 1" }]   # weekly audit
-  workflow_dispatch:
 permissions:
   contents: read
   pull-requests: write
@@ -26,13 +24,18 @@ jobs:
   owners:
     runs-on: ubuntu-latest
     steps:
-      - uses: mainfast/owners@v0
-        with:
-          org-token: ${{ secrets.MAINFAST_OWNERS_ORG_TOKEN }}   # optional, see "Creating the org-token"
+      - uses: mainfast/owners@8a183f0d65f499a367b00751d5c987a6d9b79b20 # v0.4.1
 ```
 
-Without the `org-token` secret, org membership and team checks are skipped with one note and
-everything else still runs. Full examples and every input: [GitHub Action](#github-action).
+The action is pinned to the commit of its release, so a moved tag cannot change what runs in
+your CI; [`cli/src/pins.json`](../cli/src/pins.json) lists the current one. To follow every
+v0 release instead, write `uses: mainfast/owners@v0`.
+
+On pull requests Owners uses `GITHUB_TOKEN` only. That token cannot read org membership, team
+existence or a team's access, so on PRs those checks are skipped with one note; everything else
+runs. The weekly audit can use an org token: [examples/owners.yml](examples/owners.yml) adds it
+in a separate job that runs only on the default branch (see
+[Where the org-token may go](#where-the-org-token-may-go)). Every input: [GitHub Action](#github-action).
 
 ## PR mode and audit mode
 
@@ -77,6 +80,7 @@ Every finding in the comment and summary carries its fix.
 | Code | Severity | Meaning | Fix |
 |---|---|---|---|
 | `unowned-files` | error on PRs (with `requireOwners`), warning in audits | Files whose deciding line has no owner, or only owners that cannot review. The audit groups them by directory. | Add a CODEOWNERS line for the paths (the comment suggests them), or list them under `owners.ignore`. |
+| `too-many-files` | error, PRs | GitHub lists at most 3,000 changed files per PR. When the PR changes more (or the list stops early), the files past the list were not checked, so the result is an error that says so, never "every changed file has a code owner". | Split the PR, or have a code owner review it by hand. |
 | `owned-after-merge` | warning | PR only: changed files the base CODEOWNERS does not cover but this PR's own CODEOWNERS does, once merged. | Nothing to do; GitHub requests no code owner review for them on this PR. |
 | `unknown-user` | error | `@user` does not exist (deleted or renamed). | Put the current login or a team in its place. |
 | `owner-left-org` | error | Not in the org any more and no write access (needs `org-token`; without it this shows as `owner-no-write`). | Remove the owner or replace them with a current member or team. |
@@ -101,11 +105,35 @@ examples from GitHub's CODEOWNERS docs.
 
 ## GitHub Action
 
-Full examples: [`examples/owners.yml`](examples/owners.yml) (PR + weekly audit,
-fine-grained token) and [`examples/owners-app-token.yml`](examples/owners-app-token.yml)
-(the org-token from a GitHub App, `actions/create-github-app-token` pinned to
-its v3.3.0 SHA). If you add a checkout step for something else, pin it:
-`actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0`.
+Full examples: [`examples/owners.yml`](examples/owners.yml) (PR job with
+`GITHUB_TOKEN`, weekly audit with a fine-grained token) and
+[`examples/owners-app-token.yml`](examples/owners-app-token.yml) (the audit's
+org-token from a GitHub App, `actions/create-github-app-token` pinned to its
+v3.3.0 SHA). If you add a checkout step for something else, pin it and drop
+its credentials:
+
+```yaml
+- uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+  with:
+    persist-credentials: false
+```
+
+### Where the org-token may go
+
+A `pull_request` run uses the workflow file **from the PR's branch**: whoever
+can push a branch can edit that file and do anything with the secrets the job
+is given. So the org-token (or App key) never goes into a PR job:
+
+- the PR job gets `GITHUB_TOKEN` only. Without org access it cannot tell a
+  missing team from a secret one, so team existence, team access and org
+  membership are skipped with one note (users are still checked for existence
+  and write access, and unowned files are found as usual);
+- the token goes into a separate audit job that runs on `schedule`, or on
+  `workflow_dispatch` started from the default branch;
+- that job reads the secret from an environment (`mainfast-owners-audit` in the
+  examples) whose deployment branches are limited to the default branch, so a
+  workflow edited on another branch cannot read it. A repository secret would
+  be readable by any branch's workflow.
 
 Because Owners never fetches or runs PR code, `pull_request_target` is safe too
 (it gives fork PRs a token that can comment). Do not add a checkout of the PR
@@ -134,7 +162,8 @@ findings); it says once what it did not check.
 
 ### Creating the org-token
 
-Either works; store the result as a secret (`MAINFAST_OWNERS_ORG_TOKEN`).
+Either works; store the result as a secret of the `mainfast-owners-audit`
+environment (`MAINFAST_OWNERS_ORG_TOKEN`), not as a repository secret.
 
 - **Fine-grained personal access token** (github.com → Settings → Developer
   settings → Fine-grained tokens → Generate): *Resource owner* = the
@@ -147,7 +176,7 @@ Either works; store the result as a secret (`MAINFAST_OWNERS_ORG_TOKEN`).
   webhook; Repository permissions → Metadata: Read-only; Organization
   permissions → **Members: Read-only**. Install it on the org for the same
   repositories, save its client ID as a variable and its private key as a
-  secret, and mint a token per run with `actions/create-github-app-token`
+  secret of the same environment, and mint a token per run with `actions/create-github-app-token`
   ([example](examples/owners-app-token.yml)). Does not expire with a person.
 
 Owners probes the token once (`GET /orgs/{org}/teams?per_page=1`); if GitHub
@@ -206,7 +235,7 @@ Without a token or a GitHub origin remote it lints offline. It only reads and po
 |---|---|
 | CODEOWNERS / config | `GET /repos/{o}/{r}/contents/{path}?ref=` (over 1 MB: `GET .../git/blobs/{sha}`) |
 | Tree | `GET /repos/{o}/{r}/git/trees/{ref}?recursive=1` |
-| PR files | `GET /repos/{o}/{r}/pulls/{n}/files` (GitHub caps at 3000) |
+| PR files | `GET /repos/{o}/{r}/pulls/{n}/files`, every page up to GitHub's 3,000-file maximum; more than that is the `too-many-files` error |
 | GitHub's errors | `GET /repos/{o}/{r}/codeowners/errors?ref=` |
 | Users | `GET /users/{u}`, `GET /repos/{o}/{r}/collaborators/{u}/permission` (`role_name`) |
 | Org (org-token) | `GET /orgs/{org}/teams?per_page=1` (probe), `GET /orgs/{org}/members/{u}`, `GET /orgs/{org}/teams/{slug}`, `GET /orgs/{org}/teams/{slug}/repos/{o}/{r}` (`application/vnd.github.v3.repository+json`), `GET /orgs/{org}/teams/{slug}/members` |

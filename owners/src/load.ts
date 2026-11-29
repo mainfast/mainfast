@@ -61,17 +61,16 @@ export function isTrustedPr(pr: { author_association?: string; head?: { repo?: {
   return Boolean(head && base && head.toLowerCase() === base.toLowerCase());
 }
 
-export async function loadPr(api: OwnersApi, pr: { number: number; baseRef: string; headSha: string; trusted: boolean }): Promise<Loaded> {
-  const files = await api.prFiles(pr.number);
+export async function loadPr(api: OwnersApi, pr: { number: number; baseRef: string; headSha: string; trusted: boolean; changedFiles?: number }): Promise<Loaded> {
+  const { files, truncated } = await api.prFiles(pr.number);
   const codeowners = await codeownersAt(api, pr.baseRef);
   const notes: string[] = [];
-  if (files.length >= 3000) notes.push('GitHub lists at most 3000 changed files per PR; files beyond that were not checked.');
   let proposed: NonNullable<OwnersInput['pr']>['proposed'];
   if (touchesCodeowners(files)) {
     const tree = await api.treePaths(pr.headSha);
     proposed = { ref: pr.headSha, codeowners: await codeownersAt(api, pr.headSha), files: tree.paths, truncated: tree.truncated };
   }
-  return { ref: pr.baseRef, files: [], codeowners, pr: { number: pr.number, files, proposed, trusted: pr.trusted }, notes };
+  return { ref: pr.baseRef, files: [], codeowners, pr: { number: pr.number, files, proposed, trusted: pr.trusted, truncated, total: pr.changedFiles }, notes };
 }
 
 /** `.mainfast.yml` (or `.mainfast.yaml`) at `ref` through the contents API, with `extends:` applied. */

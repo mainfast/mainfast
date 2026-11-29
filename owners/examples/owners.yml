@@ -2,6 +2,17 @@
 # No checkout step: Owners reads CODEOWNERS, .mainfast.yml and the tree through the API at the
 # right refs (the PR's base branch, the PR's head when it edits CODEOWNERS, the default branch
 # for the weekly audit), never from a checkout.
+#
+# Two jobs, two tokens:
+#  - pr: every pull request, with GITHUB_TOKEN only. A pull_request run uses the workflow file
+#    from the PR's branch, so whoever can push a branch can change what this job does with any
+#    secret it is given: never pass an org token or App token to it. GITHUB_TOKEN cannot read org
+#    membership, team existence or a team's access to the repository, so on PRs those checks are
+#    skipped with one note; unknown users, user write access and unowned files are still checked.
+#  - audit: weekly and on demand, on the default branch only, with the optional org token. It
+#    reads the token from the `mainfast-owners-audit` environment: create the environment, limit
+#    its deployment branches to the default branch, and store the secret there (not as a
+#    repository secret), so a workflow edited on another branch cannot read it.
 name: Mainfast Owners
 on:
   pull_request: # changed files judged with the base CODEOWNERS; a CODEOWNERS edit is linted on its own
@@ -9,22 +20,36 @@ on:
     - cron: "23 6 * * 1" # weekly full audit, with dormant owners (180 days by default)
   workflow_dispatch:
 
-permissions:
-  contents: read # CODEOWNERS, .mainfast.yml, git tree
-  pull-requests: write # PR files + the one sticky comment
-  checks: write # the "Mainfast Owners" check run on each PR
+permissions: {}
 
 concurrency:
   group: mainfast-owners-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
-  owners:
+  pr:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read # CODEOWNERS, .mainfast.yml, git tree
+      pull-requests: write # PR files + the one sticky comment
+      checks: write # the "Mainfast Owners" check run on each PR
     steps:
-      - uses: mainfast/owners@v0
+      # Pinned to the v0.4.1 release commit. To follow every v0 release instead, use mainfast/owners@v0.
+      - uses: mainfast/owners@8a183f0d65f499a367b00751d5c987a6d9b79b20 # v0.4.1
+
+  audit:
+    # schedule always runs on the default branch; workflow_dispatch only when started from it.
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    environment: mainfast-owners-audit # deployment branches: the default branch only
+    permissions:
+      contents: read # CODEOWNERS, .mainfast.yml, git tree
+    steps:
+      # Pinned to the v0.4.1 release commit. To follow every v0 release instead, use mainfast/owners@v0.
+      - uses: mainfast/owners@8a183f0d65f499a367b00751d5c987a6d9b79b20 # v0.4.1
         with:
-          # Optional: org membership, team existence and team access. GITHUB_TOKEN cannot read
-          # them; a fine-grained token (or GitHub App token) with Organization > Members: read
-          # can. Without it those checks are skipped with one note. Never used on fork PRs.
+          # Optional: org membership, team existence and team access. A fine-grained token (or
+          # GitHub App token, see owners-app-token.yml) with Organization > Members: read.
+          # Without it those checks are skipped with one note.
           org-token: ${{ secrets.MAINFAST_OWNERS_ORG_TOKEN }}
