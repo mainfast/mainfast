@@ -230,6 +230,16 @@ function migrationsOutcome(report: MigrationsReport, platform: Platform, failOn:
 
 const MAIN_REF = "refs/mainfast/main";
 
+/**
+ * Why a re-check on main must post nothing: main's tip on origin is no longer this pipeline's
+ * commit, or it cannot be read (a failed ls-remote counts as moved). Undefined when it is unchanged.
+ */
+function mainMoved(c: Ctx): string | undefined {
+  const live = gitTry(c.root, ["ls-remote", "origin", `refs/heads/${c.main}`])?.split("\t")[0];
+  if (live === c.ci.sha) return undefined;
+  return `${live ? `${c.main} moved to ${live.slice(0, 7)}` : `could not read ${c.main}'s tip on origin`} during this re-check: nothing is posted, the pipeline for that commit re-checks every ${CHANGE_NOUN[c.ci.platform]}`;
+}
+
 async function migrations(c: Ctx): Promise<Outcome[]> {
   const { root, ci } = c;
   const failOn = c.failOn ?? "error";
@@ -250,8 +260,8 @@ async function migrations(c: Ctx): Promise<Outcome[]> {
   }
   gitOut(root, ["update-ref", MAIN_REF, ci.sha]);
   const policy = migrationsConfig(configTextAt(root, MAIN_REF));
-  // Every open change (no 50 cap), up to what the host client pages through.
-  const open = await c.host.listChanges({ state: "open", target: c.main, max: Number.MAX_SAFE_INTEGER });
+  // Every open change: no 50 cap (the host client still stops at its maxPages).
+  const open = await c.host.listChanges({ state: "open", target: c.main, max: Infinity });
   const out: Outcome[] = [];
   // A change that could not be checked gets a failing status, so it never keeps an older success.
   const notChecked = (ch: ChangeInfo, why: string): Outcome & { change: ChangeInfo } => ({
@@ -264,9 +274,9 @@ async function migrations(c: Ctx): Promise<Outcome[]> {
       continue;
     }
     // main moved since this pipeline's commit: the pipeline for the newer commit re-checks every change.
-    const liveMain = gitTry(root, ["ls-remote", "origin", `refs/heads/${c.main}`])?.split("\t")[0];
-    if (liveMain && liveMain !== ci.sha) {
-      c.log.push(`${c.main} moved to ${liveMain.slice(0, 7)} during this re-check: nothing is posted, the pipeline for that commit re-checks every ${CHANGE_NOUN[ci.platform]}`);
+    const moved = mainMoved(c);
+    if (moved) {
+      c.log.push(moved);
       out.length = 0;
       break;
     }
@@ -564,6 +574,14 @@ export async function runCi(o: CiOptions): Promise<Result> {
     );
   for (const out of outcomes) {
     const target = (out as Outcome & { change?: ChangeInfo }).change ?? (ci.change && out.sha === ci.change.headSha ? ci.change : undefined);
+    // A migrations re-check posts each verdict only while main is still the commit it was judged against.
+    if (check === "migrations" && !ci.change && target && host.canWrite) {
+      const moved = mainMoved(c);
+      if (moved) {
+        posted.push(moved);
+        break;
+      }
+    }
     await post(c, out, target, posted);
   }
   if (check === "rollcall" && host instanceof GitLabHost && host.canWrite) posted.push(...(await trackingIssue(host, outcomes[0]!)));

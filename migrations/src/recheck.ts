@@ -113,7 +113,7 @@ export async function recheckOpenPrs(o: RecheckOptions): Promise<RecheckEntry[]>
   const mainSha = git(o.repoDir, ['rev-parse', MAIN_REF]).trim();
   const commentAuthor = (o.comment ?? true) && pulls.length ? await resolveCommentAuthor(o.gh, o.commentAuthor) : undefined;
 
-  /** main's and the PR's tips on the remote now; undefined when they cannot be read (or noFetch). */
+  /** main's and the PR's tips on the remote now; undefined when they cannot be read (or with noFetch, which has no remote to ask). */
   const live = (n: number): { main?: string; head?: string } | undefined => {
     if (o.noFetch) return undefined;
     try {
@@ -159,6 +159,12 @@ export async function recheckOpenPrs(o: RecheckOptions): Promise<RecheckEntry[]>
     const now = live(p.number);
     // the head that was fetched (and analysed); none when the fetch itself failed
     const analysedHead = entry.report?.head.sha ?? (fetchErrors.has(p.number) ? undefined : tryGit(o.repoDir, ['rev-parse', '--verify', '--quiet', `${prRef(p.number)}^{commit}`]));
+    // An unreadable tip counts as moved: a verdict is posted only for a main confirmed unchanged.
+    if (!o.noFetch && !now?.main) {
+      mainMoved = `could not read ${o.mainBranch}'s tip on ${remote} (git ls-remote failed), so nothing more is posted; the next re-check covers this PR`;
+      entry.skipped = mainMoved;
+      continue;
+    }
     if (now?.main && now.main !== mainSha) {
       mainMoved = `${o.mainBranch} moved to ${now.main.slice(0, 7)} during this re-check; the re-check for that push covers this PR`;
       entry.skipped = mainMoved;

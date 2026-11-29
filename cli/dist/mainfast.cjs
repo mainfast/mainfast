@@ -22025,17 +22025,18 @@ function mergeBase(repo, a, b) {
 var MAX_FILE_BYTES = 256 * 1024;
 var TimeBudgetError = class extends Error {
 };
+var oversizedBlobs = /* @__PURE__ */ new Map();
 var Tree = class _Tree {
-  constructor(repo, entries, label, readBlob = (sha) => git3(repo, ["cat-file", "blob", sha])) {
+  constructor(repo, entries, label, readBlob, blobSize) {
     this.repo = repo;
     this.entries = entries;
     this.label = label;
-    this.readBlob = readBlob;
+    this.readBlob = readBlob ?? ((sha) => git3(repo, ["cat-file", "blob", sha]));
+    this.blobSize = blobSize ?? (readBlob ? () => void 0 : (sha) => Number(git3(repo, ["cat-file", "-s", sha]).trim()));
   }
   repo;
   entries;
   label;
-  readBlob;
   cache = /* @__PURE__ */ new Map();
   /** Paths read() refused because they are over MAX_FILE_BYTES, with their size in bytes. */
   refused = /* @__PURE__ */ new Map();
@@ -22043,6 +22044,8 @@ var Tree = class _Tree {
   trusted;
   /** Date.now() after which read() throws TimeBudgetError. */
   deadline;
+  readBlob;
+  blobSize;
   /** The blob shas of every file in this tree. */
   shas() {
     const out = /* @__PURE__ */ new Set();
@@ -22050,13 +22053,13 @@ var Tree = class _Tree {
     return out;
   }
   static atRef(repo, ref, label = ref) {
-    const out = git3(repo, ["ls-tree", "-r", "-z", "--full-tree", ref]);
+    const out = git3(repo, ["ls-tree", "-r", "-z", "-l", "--full-tree", ref]);
     const entries = /* @__PURE__ */ new Map();
     for (const rec of out.split("\0")) {
       if (!rec) continue;
       const tab = rec.indexOf("	");
-      const [, type, sha] = rec.slice(0, tab).split(" ");
-      if (type === "blob" && sha) entries.set(rec.slice(tab + 1), { sha });
+      const [, type, sha, size] = rec.slice(0, tab).split(/ +/);
+      if (type === "blob" && sha) entries.set(rec.slice(tab + 1), /^\d+$/.test(size ?? "") ? { sha, size: Number(size) } : { sha });
     }
     return new _Tree(repo, entries, label);
   }
@@ -22070,20 +22073,26 @@ var Tree = class _Tree {
     if (this.deadline !== void 0 && Date.now() > this.deadline) throw new TimeBudgetError(`time budget exceeded while reading ${path}`);
     const blob = this.entries.get(path);
     if (!blob) return void 0;
-    let text;
-    if ("content" in blob) text = blob.content;
-    else {
-      const cached2 = this.cache.get(blob.sha);
-      if (cached2 !== void 0) return cached2;
-      if (this.refused.has(path)) return void 0;
-      text = this.readBlob(blob.sha, path);
-      if (this.trusted?.has(blob.sha) || !oversized(text)) {
-        this.cache.set(blob.sha, text);
-        return text;
-      }
+    if ("content" in blob) {
+      if (!oversized(blob.content)) return blob.content;
+      this.refused.set(path, Buffer.byteLength(blob.content));
+      return void 0;
     }
-    if (!oversized(text)) return text;
-    this.refused.set(path, Buffer.byteLength(text));
+    const cached2 = this.cache.get(blob.sha);
+    if (cached2 !== void 0) return cached2;
+    const trusted = this.trusted?.has(blob.sha) ?? false;
+    if (!trusted) {
+      const size = oversizedBlobs.get(blob.sha) ?? blob.size ?? this.blobSize(blob.sha);
+      if (size !== void 0 && size > MAX_FILE_BYTES) return this.refuse(path, blob.sha, size);
+    }
+    const text = this.readBlob(blob.sha, path);
+    if (!trusted && oversized(text)) return this.refuse(path, blob.sha, Buffer.byteLength(text));
+    this.cache.set(blob.sha, text);
+    return text;
+  }
+  refuse(path, sha, size) {
+    oversizedBlobs.set(sha, size);
+    this.refused.set(path, size);
     return void 0;
   }
   /** Files directly or recursively under `dir` ("" means the whole tree). */
@@ -22122,7 +22131,7 @@ function mergedTree(base, main7, head, dir, mergeFile) {
     if (!pick2) continue;
     entries.set(p, "sha" in pick2 ? pick2 : { content: pick2.content });
   }
-  const t = new Tree(main7.repo, entries, `merge(${main7.label}, ${head.label})`, main7.readBlob);
+  const t = new Tree(main7.repo, entries, `merge(${main7.label}, ${head.label})`, main7.readBlob, main7.blobSize);
   t.trusted = main7.trusted;
   t.deadline = main7.deadline ?? head.deadline;
   return t;
@@ -22300,6 +22309,7 @@ function toText2(r) {
 }
 
 // ../migrations/src/publish.ts
+var UNKNOWN_TIP = "unknown";
 var plural12 = (n2, noun) => `${n2} ${noun}${n2 === 1 ? "" : "s"}`;
 async function publish2(report, o) {
   const stale = !report.ok;
@@ -22341,7 +22351,7 @@ Resolved: migrations are consistent with ${mdCode(report.main.ref)} at ${report.
     const warnings = report.findings.length - errors2;
     const failed = stale || o.failOn === "warning" && warnings > 0;
     const state = failed ? "failure" : o.mainMovedTo ? "pending" : "success";
-    await postStatus(o, report.head.sha, state, stale ? `${plural12(errors2, "migration error")} against ${report.main.ref}` : failed ? `${plural12(warnings, "migration warning")} against ${report.main.ref} (fail-on: warning)` : o.mainMovedTo ? `${report.main.ref} moved to ${o.mainMovedTo.slice(0, 7)} during the check; re-run it` : report.roots.length ? `Migrations consistent with ${report.main.ref}` : "No migrations found for a supported framework: nothing checked");
+    await postStatus(o, report.head.sha, state, stale ? `${plural12(errors2, "migration error")} against ${report.main.ref}` : failed ? `${plural12(warnings, "migration warning")} against ${report.main.ref} (fail-on: warning)` : o.mainMovedTo === UNKNOWN_TIP ? `Could not confirm ${report.main.ref}'s tip after the check; re-run it` : o.mainMovedTo ? `${report.main.ref} moved to ${o.mainMovedTo.slice(0, 7)} during the check; re-run it` : report.roots.length ? `Migrations consistent with ${report.main.ref}` : "No migrations found for a supported framework: nothing checked");
     result.status = state;
   }
   return result;
@@ -22420,12 +22430,12 @@ async function recheckOpenPrs(o) {
     }
   };
   const out = [];
-  let mainMoved;
+  let mainMoved2;
   for (const p of pulls) {
     const entry = { number: p.number, title: p.title, stale: false };
     out.push(entry);
-    if (mainMoved) {
-      entry.skipped = mainMoved;
+    if (mainMoved2) {
+      entry.skipped = mainMoved2;
       continue;
     }
     if (fetchErrors.has(p.number)) entry.error = fetchErrors.get(p.number);
@@ -22442,9 +22452,14 @@ async function recheckOpenPrs(o) {
     }
     const now = live(p.number);
     const analysedHead = entry.report?.head.sha ?? (fetchErrors.has(p.number) ? void 0 : tryGit(o.repoDir, ["rev-parse", "--verify", "--quiet", `${prRef(p.number)}^{commit}`]));
+    if (!o.noFetch && !now?.main) {
+      mainMoved2 = `could not read ${o.mainBranch}'s tip on ${remote} (git ls-remote failed), so nothing more is posted; the next re-check covers this PR`;
+      entry.skipped = mainMoved2;
+      continue;
+    }
     if (now?.main && now.main !== mainSha) {
-      mainMoved = `${o.mainBranch} moved to ${now.main.slice(0, 7)} during this re-check; the re-check for that push covers this PR`;
-      entry.skipped = mainMoved;
+      mainMoved2 = `${o.mainBranch} moved to ${now.main.slice(0, 7)} during this re-check; the re-check for that push covers this PR`;
+      entry.skipped = mainMoved2;
       continue;
     }
     if (now?.head && analysedHead && now.head !== analysedHead) {
@@ -24705,6 +24720,11 @@ Resolved: migrations are consistent with \`${report.main.ref}\` at ${report.main
   };
 }
 var MAIN_REF2 = "refs/mainfast/main";
+function mainMoved(c) {
+  const live = gitTry(c.root, ["ls-remote", "origin", `refs/heads/${c.main}`])?.split("	")[0];
+  if (live === c.ci.sha) return void 0;
+  return `${live ? `${c.main} moved to ${live.slice(0, 7)}` : `could not read ${c.main}'s tip on origin`} during this re-check: nothing is posted, the pipeline for that commit re-checks every ${CHANGE_NOUN[c.ci.platform]}`;
+}
 async function migrations2(c) {
   const { root, ci } = c;
   const failOn = c.failOn ?? "error";
@@ -24724,7 +24744,7 @@ async function migrations2(c) {
   }
   gitOut(root, ["update-ref", MAIN_REF2, ci.sha]);
   const policy = parseConfig3(configTextAt(root, MAIN_REF2));
-  const open2 = await c.host.listChanges({ state: "open", target: c.main, max: Number.MAX_SAFE_INTEGER });
+  const open2 = await c.host.listChanges({ state: "open", target: c.main, max: Infinity });
   const out = [];
   const notChecked = (ch, why) => ({
     check: "migrations",
@@ -24746,9 +24766,9 @@ async function migrations2(c) {
       c.log.push(`#${ch.id}: from a fork; Bitbucket has no ref for it here, skipped`);
       continue;
     }
-    const liveMain = gitTry(root, ["ls-remote", "origin", `refs/heads/${c.main}`])?.split("	")[0];
-    if (liveMain && liveMain !== ci.sha) {
-      c.log.push(`${c.main} moved to ${liveMain.slice(0, 7)} during this re-check: nothing is posted, the pipeline for that commit re-checks every ${CHANGE_NOUN[ci.platform]}`);
+    const moved = mainMoved(c);
+    if (moved) {
+      c.log.push(moved);
       out.length = 0;
       break;
     }
@@ -25028,6 +25048,13 @@ async function runCi(o) {
     );
   for (const out of outcomes) {
     const target = out.change ?? (ci.change && out.sha === ci.change.headSha ? ci.change : void 0);
+    if (check === "migrations" && !ci.change && target && host.canWrite) {
+      const moved = mainMoved(c);
+      if (moved) {
+        posted.push(moved);
+        break;
+      }
+    }
     await post(c, out, target, posted);
   }
   if (check === "rollcall" && host instanceof GitLabHost && host.canWrite) posted.push(...await trackingIssue(host, outcomes[0]));

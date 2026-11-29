@@ -207,6 +207,25 @@ describe('action: fail-on and the commit status (L9), and a main that moves duri
   });
 });
 
+describe('action: main\'s tip unreadable before posting (M2)', () => {
+  it('a passing PR run posts pending, not success, when ls-remote fails', async () => {
+    const { ws } = world();
+    env({ ...prEvent(), pull_request: { number: 2, base: { ref: 'main' }, head: { ref: 'pr2' }, labels: [] } }, 'pull_request', ws.dir, { token: 't' });
+    const fetch = api({
+      'GET /user': () => {
+        ws.git('remote', 'set-url', 'origin', `${ws.dir}-gone`);
+        return { status: 403, body: {} };
+      },
+      'GET /repos/acme/app/issues/2/comments': { body: [] },
+      'POST /repos/acme/app/statuses': { status: 201, body: {} },
+    });
+    quiet();
+    await run();
+    const status = fetch.calls.find((c) => c.path.endsWith('/statuses'))!.body;
+    expect(status).toMatchObject({ state: 'pending', description: "Could not confirm main's tip after the check; re-run it" });
+  });
+});
+
 describe('test isolation', () => {
   it('the global fetch is a guard that throws (no test reaches the network)', async () => {
     await expect(fetch('http://api.test/x')).rejects.toThrow(/tried to reach the network/);
