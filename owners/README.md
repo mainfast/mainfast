@@ -24,7 +24,7 @@ jobs:
   owners:
     runs-on: ubuntu-latest
     steps:
-      - uses: mainfast/owners@8a183f0d65f499a367b00751d5c987a6d9b79b20 # v0.4.1
+      - uses: mainfast/owners@863dc7d53c295bb219d4f284f360c2adbf051b7c # v0.5.0
 ```
 
 The action is pinned to the commit of its release, so a moved tag cannot change what runs in
