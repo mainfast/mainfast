@@ -38,8 +38,8 @@ jobs:
       pull-requests: write # PR files + the one sticky comment
       checks: write # the "Mainfast Owners" check run on each PR
     steps:
-      # Pinned to the v0.5.0 release commit. To follow every v0 release instead, use mainfast/owners@v0.
-      - uses: mainfast/owners@863dc7d53c295bb219d4f284f360c2adbf051b7c # v0.5.0
+      # Pinned to the v0.5.1 release commit. To follow every v0 release instead, use mainfast/owners@v0.
+      - uses: mainfast/owners@67d5bfff56abc34898d5d9d3f46ad43c830d4872 # v0.5.1
 
   audit:
     # schedule always runs on the default branch; workflow_dispatch only when started from it.
@@ -49,8 +49,8 @@ jobs:
     permissions:
       contents: read # CODEOWNERS, .mainfast.yml, git tree
     steps:
-      # Pinned to the v0.5.0 release commit. To follow every v0 release instead, use mainfast/owners@v0.
-      - uses: mainfast/owners@863dc7d53c295bb219d4f284f360c2adbf051b7c # v0.5.0
+      # Pinned to the v0.5.1 release commit. To follow every v0 release instead, use mainfast/owners@v0.
+      - uses: mainfast/owners@67d5bfff56abc34898d5d9d3f46ad43c830d4872 # v0.5.1
         with:
           # Optional: org membership, team existence and team access. A fine-grained token (or
           # GitHub App token, see owners-app-token.yml) with Organization > Members: read.

@@ -1,15 +1,15 @@
 {
   "_comment": "The release commit of each action repository, written into the workflows `init` installs, and the commit of the GitLab CI/CD Catalog project's X.Y.Z tag, written into the components `init --platform gitlab` includes. Updated at each release once the action repositories and the Catalog project are tagged (see RELEASING.md).",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "actions": {
-    "intact": "cf14edc41a56096e719d9ca81f421a409bf22da8",
-    "migrations": "d4ffedc1ecddbeec9df7107534dbc45739950a28",
-    "rollcall": "3daba6ebe54bc414a2e8661181f55a6d96c92f81",
-    "owners": "863dc7d53c295bb219d4f284f360c2adbf051b7c",
-    "evidence": "4f6edb0a34a021284fd63bfd931dd2487139023b"
+    "intact": "278048e7fa618dd1172e139efd0e15601ecfe070",
+    "migrations": "3da9abd87cf509ab8bd6f52fea7a0bb02f57db9f",
+    "rollcall": "0e0d7ef12558baec4c1227d01318d1ad54c0ce25",
+    "owners": "67d5bfff56abc34898d5d9d3f46ad43c830d4872",
+    "evidence": "302402357653a166702f9e44a226e2c4cddbc514"
   },
   "gitlab": {
-    "version": "0.5.0",
-    "commit": "19e1abddcc7f2433eeb75861031b1f3607d1aa5d"
+    "version": "0.5.1",
+    "commit": "559cbedd17f800476660c3b517bda91527500334"
   }
 }

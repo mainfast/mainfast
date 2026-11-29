@@ -44,8 +44,8 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      # Pinned to the v0.5.0 release commit. To follow every v0 release instead, use mainfast/intact@v0.
-      - uses: mainfast/intact@cf14edc41a56096e719d9ca81f421a409bf22da8 # v0.5.0
+      # Pinned to the v0.5.1 release commit. To follow every v0 release instead, use mainfast/intact@v0.
+      - uses: mainfast/intact@278048e7fa618dd1172e139efd0e15601ecfe070 # v0.5.1
         # Report-only by default: a neutral check run, which GitHub counts as passing.
         # `with: { fail-on: error }` fails it on dropped changes; then require "Mainfast Intact".
 ```
@@ -69,17 +69,17 @@ move the tag then decides what code runs in your CI with your workflow's token. 
 you accept that trade-off. The release commits:
 
 <!-- pins:start -->
-| Action | v0.5.0 |
+| Action | v0.5.1 |
 | --- | --- |
-| `mainfast/intact` | `cf14edc41a56096e719d9ca81f421a409bf22da8` |
-| `mainfast/migrations` | `d4ffedc1ecddbeec9df7107534dbc45739950a28` |
-| `mainfast/rollcall` | `3daba6ebe54bc414a2e8661181f55a6d96c92f81` |
-| `mainfast/owners` | `863dc7d53c295bb219d4f284f360c2adbf051b7c` |
-| `mainfast/evidence` | `4f6edb0a34a021284fd63bfd931dd2487139023b` |
-| `gitlab.com/mainfast-ci/mainfast` (GitLab components, tag 0.5.0) | `19e1abddcc7f2433eeb75861031b1f3607d1aa5d` |
+| `mainfast/intact` | `278048e7fa618dd1172e139efd0e15601ecfe070` |
+| `mainfast/migrations` | `3da9abd87cf509ab8bd6f52fea7a0bb02f57db9f` |
+| `mainfast/rollcall` | `0e0d7ef12558baec4c1227d01318d1ad54c0ce25` |
+| `mainfast/owners` | `67d5bfff56abc34898d5d9d3f46ad43c830d4872` |
+| `mainfast/evidence` | `302402357653a166702f9e44a226e2c4cddbc514` |
+| `gitlab.com/mainfast-ci/mainfast` (GitLab components, tag 0.5.1) | `559cbedd17f800476660c3b517bda91527500334` |
 <!-- pins:end -->
 
-So a pinned line reads `uses: mainfast/intact@cf14edc41a56096e719d9ca81f421a409bf22da8 # v0.5.0`.
+So a pinned line reads `uses: mainfast/intact@278048e7fa618dd1172e139efd0e15601ecfe070 # v0.5.1`.
 
 ### Require the checks from a trusted source
 

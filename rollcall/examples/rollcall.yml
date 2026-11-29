@@ -26,7 +26,7 @@ jobs:
   rollcall:
     runs-on: ubuntu-latest
     steps:
-      # Pinned to the v0.5.0 release commit. To follow every v0 release instead, use mainfast/rollcall@v0.
-      - uses: mainfast/rollcall@3daba6ebe54bc414a2e8661181f55a6d96c92f81 # v0.5.0
+      # Pinned to the v0.5.1 release commit. To follow every v0 release instead, use mainfast/rollcall@v0.
+      - uses: mainfast/rollcall@0e0d7ef12558baec4c1227d01318d1ad54c0ce25 # v0.5.1
         with:
           pulls: 30

@@ -30,7 +30,7 @@ jobs:
           # persist-credentials stays on (the default): the action fetches refs/pull/<n>/head with
           # git, which needs the job token on a private repository. Only this pinned action runs
           # after the checkout, and the token can only read code, comment and set statuses.
-      # Pinned to the v0.5.0 release commit. To follow every v0 release instead, use mainfast/migrations@v0.
-      - uses: mainfast/migrations@d4ffedc1ecddbeec9df7107534dbc45739950a28 # v0.5.0
+      # Pinned to the v0.5.1 release commit. To follow every v0 release instead, use mainfast/migrations@v0.
+      - uses: mainfast/migrations@3da9abd87cf509ab8bd6f52fea7a0bb02f57db9f # v0.5.1
         # with:
         #   status: false   # no commit status: comment + label only (then nothing blocks the merge)
